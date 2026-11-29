@@ -78,19 +78,116 @@ async function uploadImage(file, kind){
   return r2Put(blob, ext, blob.type || 'application/octet-stream');
 }
 /** Sube un archivo a Cloudflare R2 con un enlace firmado que da la función "r2-upload" (solo el admin). */
-async function r2Put(blob, ext, type, onProgress){
-  let r2 = null;
-  try { const r = await S.sb.functions.invoke('r2-upload', { body: { ext, type } }); if (!r.error && r.data?.uploadUrl) r2 = r.data; } catch(_){}
-  if (!r2) throw new Error('No se pudo conectar con Cloudflare R2. Probá de nuevo en un rato.');
-  await new Promise((ok, ko) => {
-    const x = new XMLHttpRequest();
-    x.open('PUT', r2.uploadUrl); x.setRequestHeader('Content-Type', type);
-    x.upload.onprogress = ev => { if (ev.lengthComputable && onProgress) onProgress(Math.round(ev.loaded / ev.total * 100)); };
-    x.onload = () => x.status >= 200 && x.status < 300 ? ok() : ko(new Error('No se pudo subir a Cloudflare (' + x.status + ').'));
-    x.onerror = () => ko(new Error('No se pudo subir a Cloudflare: revisá el CORS del bucket R2.'));
+/* ---------- subidas a Cloudflare R2 ----------
+   Archivos chicos: un solo envío. Desde 64 MB: por partes (16 MB o más), 4 a la vez, y cada parte se reintenta
+   sola si se corta la conexión, así un MKV de varios GB no se pierde por un corte. */
+const R2_MPU_MIN = 64 * 1048576;
+const upSleep = ms => new Promise(r => setTimeout(r, ms));
+async function r2Fn(body){
+  const r = await S.sb.functions.invoke('r2-upload', { body });
+  if (r.error){ let m = ''; try { m = (await r.error.context?.json?.())?.error || ''; } catch(_){} throw new Error(m || 'No se pudo conectar con Cloudflare R2. Probá de nuevo en un rato.'); }
+  return r.data || {};
+}
+function xhrPut(url, blob, type, onBytes, signal){
+  return new Promise((ok, ko) => {
+    const x = new XMLHttpRequest(); x.open('PUT', url); if (type) x.setRequestHeader('Content-Type', type);
+    x.upload.onprogress = ev => { if (onBytes) onBytes(ev.loaded); };
+    x.onload = () => x.status >= 200 && x.status < 300 ? ok() : ko(Object.assign(new Error('Cloudflare respondió ' + x.status), { status: x.status }));
+    x.onerror = () => ko(new Error('Se cortó la conexión con Cloudflare (revisá internet o el CORS del bucket R2).'));
+    x.onabort = () => ko(new DOMException('Subida cancelada', 'AbortError'));
+    if (signal){ if (signal.aborted){ x.abort(); return; } signal.addEventListener('abort', () => x.abort(), { once: true }); }
     x.send(blob);
   });
-  return r2.publicUrl;
+}
+async function upRetry(fn, n, signal){
+  for (let i = 0; ; i++){
+    try { return await fn(); }
+    catch(e){ if (e.name === 'AbortError' || signal?.aborted || i >= n) throw e; await upSleep(Math.min(15000, 900 * 2 ** i)); }
+  }
+}
+async function r2Put(blob, ext, type, onProgress, opts = {}){
+  const { signal } = opts, total = blob.size || 1;
+  const report = loaded => { if (onProgress) onProgress(Math.min(100, Math.round(loaded / total * 100)), loaded, total); };
+  if (blob.size >= R2_MPU_MIN){
+    let mp = null; try { mp = await r2Fn({ action: 'mpu-create', ext, type }); } catch(_){}
+    if (mp && mp.uploadId) return r2Multipart(blob, mp, report, signal);
+  }
+  return upRetry(async () => {
+    const r2 = await r2Fn({ ext, type }); if (!r2.uploadUrl) throw new Error('No se pudo conectar con Cloudflare R2. Probá de nuevo en un rato.');
+    await xhrPut(r2.uploadUrl, blob, type, report, signal);
+    return r2.publicUrl;
+  }, 2, signal);
+}
+async function r2Multipart(blob, mp, report, signal){
+  const size = blob.size, MB = 1048576;
+  const ps = Math.max(16 * MB, Math.ceil(size / 9000 / MB) * MB), n = Math.ceil(size / ps);
+  const got = new Float64Array(n + 1), urls = {};
+  const sum = () => { let s = 0; for (let i = 1; i <= n; i++) s += got[i]; return s; };
+  let signing = null;   // un solo pedido de enlaces a la vez (los demás esperan ese)
+  const sign = async k => { if (signing) await signing; if (urls[k]) return;
+    const want = []; for (let i = k; i <= n && want.length < 40; i++) if (!urls[i]) want.push(i);
+    signing = r2Fn({ action: 'mpu-sign', key: mp.key, uploadId: mp.uploadId, parts: want }).then(r => { Object.assign(urls, r.urls || {}); }).finally(() => { signing = null; });
+    await signing; };
+  let next = 1;
+  const worker = async () => {
+    while (next <= n){
+      const k = next++;
+      await upRetry(async () => {
+        if (!urls[k]) await sign(k);
+        const part = blob.slice((k - 1) * ps, Math.min(size, k * ps));
+        try { await xhrPut(urls[k], part, '', l => { got[k] = l; report(sum()); }, signal); }
+        catch(e){ got[k] = 0; report(sum()); if (e.status === 403) delete urls[k]; throw e; }
+        got[k] = part.size; report(sum());
+      }, 6, signal);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(4, n) }, worker));
+    const r = await upRetry(() => r2Fn({ action: 'mpu-complete', key: mp.key, uploadId: mp.uploadId, count: n }), 3, signal);
+    return r.publicUrl || mp.publicUrl;
+  } catch(e){ r2Fn({ action: 'mpu-abort', key: mp.key, uploadId: mp.uploadId }).catch(() => {}); throw e; }
+}
+/* bandeja de subidas (abajo a la derecha): nombre, barra, velocidad, tiempo que falta, cancelar y copiar el enlace */
+const upFmt = b => b >= 1073741824 ? (b / 1073741824).toFixed(2).replace('.', ',') + ' GB' : (b / 1048576).toFixed(b >= 104857600 ? 0 : 1).replace('.', ',') + ' MB';
+const upEta = s => !isFinite(s) || s <= 0 ? '' : s < 60 ? `faltan ${Math.ceil(s)} s` : s < 3600 ? `faltan ${Math.ceil(s / 60)} min` : `faltan ${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min`;
+let upActive = 0;
+window.addEventListener('beforeunload', e => { if (upActive > 0){ e.preventDefault(); e.returnValue = ''; } });
+function upTray(){
+  let t = document.getElementById('upTray');
+  if (!t){ t = document.createElement('div'); t.id = 'upTray'; t.className = 'up-tray';
+    t.innerHTML = `<div class="up-hd"><strong>Subidas</strong><span class="up-sum"></span><button class="up-min" aria-label="Achicar">–</button><button class="up-close" aria-label="Cerrar" hidden>✕</button></div><div class="up-list"></div>`;
+    t.querySelector('.up-min').onclick = () => t.classList.toggle('min');
+    t.querySelector('.up-close').onclick = () => t.remove();
+    document.body.appendChild(t); }
+  return t;
+}
+function upTraySum(){
+  const t = document.getElementById('upTray'); if (!t) return;
+  const rows = [...t.querySelectorAll('.up-it')], run = rows.filter(r => r.dataset.st === 'run' || r.dataset.st === 'wait').length;
+  t.querySelector('.up-sum').textContent = run ? `${run} en curso` : 'listo';
+  t.querySelector('.up-close').hidden = !!run;
+}
+function upTask(name, size){
+  const t = upTray(), row = document.createElement('div'); row.className = 'up-it'; row.dataset.st = 'wait';
+  row.innerHTML = `<div class="up-n" title="${esc(name)}">${esc(name)}</div><div class="up-bar"><i></i></div><div class="up-meta"><span class="up-s">En espera · ${upFmt(size)}</span><button class="up-x">Cancelar</button></div>`;
+  t.querySelector('.up-list').appendChild(row); t.classList.remove('min'); upTraySum();
+  const ctl = new AbortController(); let t0 = 0, lastT = 0, lastB = 0, rate = 0, active = false;
+  row.querySelector('.up-x').onclick = () => { if (row.dataset.st === 'run' || row.dataset.st === 'wait') ctl.abort(); };
+  const end = (st, html) => { if (active){ active = false; upActive--; } row.dataset.st = st; row.querySelector('.up-s').innerHTML = html; row.querySelector('.up-x').remove(); upTraySum(); };
+  return {
+    signal: ctl.signal,
+    start(){ if (!active){ active = true; upActive++; } row.dataset.st = 'run'; t0 = lastT = performance.now(); row.querySelector('.up-s').textContent = 'Subiendo…'; upTraySum(); },
+    prog(p, loaded, total){
+      const now = performance.now(), dt = (now - lastT) / 1000;
+      if (dt >= .7){ const r = Math.max(0, (loaded - lastB) / dt); rate = rate ? rate * .7 + r * .3 : r; lastT = now; lastB = loaded; }
+      row.querySelector('.up-bar i').style.width = p + '%';
+      row.querySelector('.up-s').textContent = `${p}% · ${upFmt(loaded)} de ${upFmt(total)}${rate ? ` · ${upFmt(rate)}/s · ${upEta((total - loaded) / rate)}` : ''}`;
+    },
+    ok(url, note){ row.querySelector('.up-bar i').style.width = '100%';
+      end('ok', `✓ ${esc(note || 'Subido')}${url ? ` <button class="up-copy" data-u="${esc(url)}">Copiar enlace</button>` : ''}`);
+      row.querySelector('.up-copy')?.addEventListener('click', ev => { navigator.clipboard?.writeText(ev.target.dataset.u).then(() => { ev.target.textContent = 'Copiado'; }); }); },
+    fail(msg){ end(ctl.signal.aborted ? 'off' : 'err', esc(ctl.signal.aborted ? 'Cancelado' : msg || 'No se pudo subir')); }
+  };
 }
 async function dataUrlToStorage(dataUrl, kind){
   const blob = await (await fetch(dataUrl)).blob();
@@ -1896,8 +1993,8 @@ function lvStepPrograma(ch){
       ? `<button class="btn btn-primary btn-sm" data-lv-addt="${esc(pick.id)}" data-season="">+ Todas las temporadas</button>${(pick.seasons||[]).map(s => `<button class="btn btn-line btn-sm" data-lv-addt="${esc(pick.id)}" data-season="${esc(s.number)}">Temporada ${esc(s.number)}</button>`).join('')}`
       : `<button class="btn btn-primary btn-sm" data-lv-addt="${esc(pick.id)}" data-season="">+ Agregar película</button>`}</div>` : ''}
   </section>
-  <section class="lv-sec"><h2>Videos sueltos</h2><p class="lv-help">Performances, presentaciones de premios, videoclips… Se suben directo al canal, sin crear una película en el catálogo. Podés elegir varios a la vez (MP4). Después les ponés el nombre y el evento en la lista de abajo.</p>
-    <div class="lv-tools"><button class="btn btn-primary btn-sm" data-lv-clipup>Subir videos</button><button class="btn btn-line btn-sm" data-lv-clipurl>Pegar enlace</button></div>
+  <section class="lv-sec"><h2>Videos sueltos</h2><p class="lv-help">Performances, presentaciones de premios, videoclips… Se suben directo al canal, sin crear una película en el catálogo. Podés elegir varios a la vez: MKV, MP4, TS, MOV o WebM, de cualquier tamaño. Si elegís también el subtítulo (.vtt o .srt) con el mismo nombre que el video, se le pone solo. Mientras suben, podés seguir usando el panel. Después les ponés el nombre y el evento en la lista de abajo.</p>
+    <div class="lv-tools"><button class="btn btn-primary btn-sm" data-lv-clipup title="MKV, MP4, TS, MOV o WebM. Si elegís también el .vtt o .srt con el mismo nombre, se le ponen los subtítulos solos.">Subir videos</button><button class="btn btn-line btn-sm" data-lv-clipurl>Pegar enlace</button></div>
   </section>
   <section class="lv-sec"><div class="lv-sec-h"><h2>Programación</h2><span class="lv-chips"><i>${(ch.items||[]).length} programas</i>${nw ? `<i>ciclo de ${hm(nw.sc.cycle)}</i>` : ''}</span></div>
     ${(ch.items||[]).length ? `<div class="lv-tools">
@@ -2115,23 +2212,42 @@ document.addEventListener('click', async e => {
       it.thumb = await r2Put(f, ext, f.type || 'image/jpeg'); lvDirty(); rerenderPanel(); toast('Miniatura lista. Tocá Guardar canal.'); }
     catch(err){ toast(err.message || 'No se pudo subir', true); } return; }
   if ('lvClipup' in d){
-    const files = await new Promise(res => { const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = 'video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm'; inp.onchange = () => res([...inp.files]); inp.click(); });
+    // videos sueltos (performances, premios…): MKV, MP4, TS, MOV o WebM; si elegís también el .vtt/.srt con el mismo nombre, se le pone solo
+    const files = await new Promise(res => { const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = 'video/*,.mkv,.ts,.m2ts,.mp4,.m4v,.mov,.webm,.vtt,.srt'; inp.onchange = () => res([...inp.files]); inp.click(); });
     if (!files.length) return;
+    const VID = /\.(mkv|ts|m2ts|mts|mp4|m4v|mov|webm)$/i, SUB = /\.(vtt|srt)$/i;
+    const baseOf = n => n.replace(/\.[^.]+$/, '').replace(/[._-](es|spa|esp|español|es-419|es-la|lat|latino|forced)$/i, '').toLowerCase().trim();
+    const vids = files.filter(f => VID.test(f.name)), subs = files.filter(f => SUB.test(f.name));
+    files.filter(f => !VID.test(f.name) && !SUB.test(f.name)).forEach(f => toast(`${f.name}: no es un video ni un subtítulo`, true));
+    if (!vids.length){ toast('Elegí al menos un video (MKV, MP4, TS, MOV o WebM)', true); return; }
+    const jobs = vids.map(f => ({ f, sub: subs.find(s => baseOf(s.name) === baseOf(f.name)) || (vids.length === 1 && subs.length === 1 ? subs[0] : null) }));
+    jobs.forEach(j => { j.task = upTask(j.f.name, j.f.size + (j.sub ? j.sub.size : 0)); });
+    toast(`Subiendo ${jobs.length} video${jobs.length > 1 ? 's' : ''}: mirá el progreso abajo a la derecha. Podés seguir usando el panel.`);
     let ok = 0;
-    for (let n = 0; n < files.length; n++){ const f = files[n];
-      if (!/\.(mp4|m4v|mov|webm)$/i.test(f.name) && !/^video\/(mp4|webm|quicktime)$/.test(f.type)){ toast(`${f.name}: tiene que ser MP4`, true); continue; }
+    for (const j of jobs){
+      const { f, sub, task } = j;
+      if (task.signal.aborted){ task.fail(); continue; }
+      task.start();
       try {
-        const ext = (f.name.match(/\.(mp4|m4v|mov|webm)$/i)?.[1] || 'mp4').toLowerCase();
-        const url = await r2Put(f, ext, f.type || 'video/mp4', p => toast(`Subiendo ${n + 1}/${files.length}: ${f.name} · ${p}%`));
+        const ext = (f.name.match(VID)?.[1] || 'mp4').toLowerCase();
+        const type = { mkv: 'video/x-matroska', ts: 'video/mp2t', m2ts: 'video/mp2t', mts: 'video/mp2t', webm: 'video/webm', mov: 'video/quicktime' }[ext] || 'video/mp4';
+        const total = f.size + (sub ? sub.size : 0);
+        const url = await r2Put(f, ext, type, (p, l) => task.prog(Math.round(l / total * 100), l, total), { signal: task.signal });
+        let subsUrl = '';
+        if (sub){ const se = sub.name.match(SUB)[1].toLowerCase();
+          subsUrl = await r2Put(sub, se, se === 'vtt' ? 'text/vtt' : 'application/x-subrip', (p, l) => task.prog(Math.round((f.size + l) / total * 100), f.size + l, total), { signal: task.signal }); }
+        task.prog(100, total, total);
         const dur = await measureDur(url);
-        const label = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
-        ch.items = [...(ch.items || []), { id: uid('li'), titleId: '', season: 0, episode: 0, label, sub: '', url, subs: '', dur, breaks: [] }];
+        const label = f.name.replace(/\.[^.]+$/, '').replace(/[_.]+/g, ' ').replace(/\s+/g, ' ').trim();
+        const chNow = lvCh(ch.id) || ch;
+        chNow.items = [...(chNow.items || []), { id: uid('li'), titleId: '', season: 0, episode: 0, label, sub: '', url, subs: subsUrl, dur, breaks: [] }];
         ok++; lvDirty(); if (S.lvEd === E) rerenderPanel();
-      } catch(err){ toast(`${f.name}: ${err.message || 'no se pudo subir'}`, true); }
+        task.ok(url, `Agregado al canal${sub ? ' con subtítulos' : ''}${dur ? ' · ' + Math.round(dur / 60) + ' min' : ' · duración a mano'}${/^(mkv|ts|m2ts|mts)$/.test(ext) ? ' · copia web en unos minutos' : ''}`);
+      } catch(err){ task.fail(err.message); }
     }
     if (ok) toast(`${ok} video${ok > 1 ? 's' : ''} agregado${ok > 1 ? 's' : ''}. Ponéles nombre y tocá Guardar canal.`);
     return; }
-  if ('lvClipurl' in d){ const url = (prompt('Enlace directo al video (.mp4):') || '').trim(); if (!url) return; if (!isFileUrl(url)){ toast('Tiene que ser un enlace directo a un archivo de video', true); return; }
+  if ('lvClipurl' in d){ const url = (prompt('Enlace directo al video (.mkv, .mp4, .ts…):') || '').trim(); if (!url) return; if (!isFileUrl(url)){ toast('Tiene que ser un enlace directo a un archivo de video', true); return; }
     const dur = await measureDur(url); ch.items = [...(ch.items || []), { id: uid('li'), titleId: '', season: 0, episode: 0, label: '', sub: '', url, subs: '', dur, breaks: [] }];
     lvDirty(); rerenderPanel(); toast(dur ? 'Video agregado: ponele nombre y tocá Guardar canal' : 'No pude medir la duración: escribila a mano', !dur); return; }
   if (d.lvBugdel != null){ e.stopPropagation(); const L = E.d.bugs || []; const x = L.find(q => q.id === d.lvBugdel); E.d.bugs = L.filter(q => q.id !== d.lvBugdel);
