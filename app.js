@@ -4738,10 +4738,10 @@ function endPlayerSession(){
   if (ready() && tid && v.duration) savePos(tid, s, e, v.currentTime, v.duration);
   rv?.destroy(); v._hls?.destroy();
 }
-function openPlayer({ url, tid, s: season, e: episode, x, direct, restart }){
+function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trailer }){
   const [xt, xsn, xi] = x ? String(x).split(':') : [];
   const t = tid ? byId(tid) : xt ? byId(xt) : null;
-  if (!S.session && S.sb){ openAuth({ reason:'watch', href: t ? watchHref(t, season, episode, x ? { s: xsn, i: xi } : null) : '/', tid: tid || '', s: season ?? '', e: episode ?? '', x: x || '' }); return; }
+  if (!trailer && !S.session && S.sb){ openAuth({ reason:'watch', href: t ? watchHref(t, season, episode, x ? { s: xsn, i: xi } : null) : '/', tid: tid || '', s: season ?? '', e: episode ?? '', x: x || '' }); return; }
   if (!url) url = playUrl({ tid, s: season, e: episode, x });
   if (t && t.type === 'serie' && !x && (season === '' || season == null)){ const tg = playTarget(t); if (tg){ season = tg.season; episode = tg.episode; } }
   if (!url){ toast('Este video todavía no está disponible.', true); return; }
@@ -4758,7 +4758,9 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart }){
   if (t && t.type === 'serie' && season !== '' && season != null) skips = skipsOf(flatEpisodes(t).find(x => +x.s.number === +season && +x.e.number === +episode)?.e);
   else if (t && t.type !== 'serie') skips = skipsOf(t);
   if (x && t){ const xe = (t.seasons || []).find(z => +z.number === +xsn)?.extras?.[+xi]; sub = 'Extra' + (xe?.title ? ' · ' + xe.title : ''); subsUrl = safeUrl(xe?.subs); skips = skipsOf(xe); }
-  const nx = x ? null : nextAfter(t, season, episode);
+  // tráiler: mismo reproductor, sin guardar progreso ni capítulos
+  if (trailer){ sub = 'Tráiler'; subsUrl = safeUrl(t?.trailerSubs); skips = []; }
+  const nx = x || trailer ? null : nextAfter(t, season, episode);
   if (!playerRoot){ playerRoot = document.createElement('div'); playerRoot.id = 'playerRoot'; document.body.appendChild(playerRoot); }
   const media = emb.type === 'iframe'
     ? `<iframe src="${esc(emb.src)}" title="${esc(t?.title || 'Video')}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
@@ -4783,7 +4785,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart }){
     ${emb.generic && !/\.r2\.dev\//i.test(url) ? `<p class="pl-note">Si el video no carga, <a href="${esc(url)}" target="_blank" rel="noopener">abrilo en otra pestaña</a>.</p>` : ''}
   </div>`;
   document.body.style.overflow = 'hidden';
-  const vpath = t ? watchHref(t, season, episode, x ? { s: xsn, i: xi } : null) : location.pathname;
+  const vpath = t && !trailer ? watchHref(t, season, episode, x ? { s: xsn, i: xi } : null) : location.pathname;
   if (direct) S.playerDirect = true;
   if (!S.playerOpen && !direct) history.pushState({ player:true }, '', vpath); else history.replaceState(direct ? null : { player:true }, '', vpath);
   S.playerOpen = true;
@@ -4804,7 +4806,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart }){
     else if (v.canPlayType('application/vnd.apple.mpegurl')) v.src = emb.src;
     else loadHls().then(Hls => { if (!v.isConnected) return; const hls = new Hls(); hls.loadSource(emb.src); hls.attachMedia(v); v._hls = hls; }).catch(() => toast('No se pudo cargar el video', true));
     // volver al minuto donde lo dejaste, y guardar el minuto mientras mirás
-    const saved = tid && !restart ? getPos(tid, season, season === '' ? null : episode) : null;
+    const saved = tid && !restart && !trailer ? getPos(tid, season, season === '' ? null : episode) : null;
     // datos para la pantalla de carga, la pausa ("Estás viendo") y la lista de capítulos
     const isEp = t && t.type === 'serie' && season !== '' && season != null && !x;
     const curEp = isEp ? flatEpisodes(t).find(z => +z.s.number === +season && +z.e.number === +episode) : null;
@@ -4814,7 +4816,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart }){
       tid: t?.id || '', name: t?.title || '', logo: safeUrl(t?.logo),
       bg: safeUrl(t?.playerBg) || safeUrl(t?.backdrop) || safeUrl(t?.bannerImage) || safeUrl(t?.poster),
       line: sub, desc: (curEp ? curEp.e.description : xe ? xe.description : t?.description) || '',
-      mid: t ? `<b>${esc(t.title || '')}</b>${isEp ? ' · T' + esc(season) + ':E' + esc(episode) : x ? ' · Extra' : ''}` : '',
+      mid: t ? `<b>${esc(t.title || '')}</b>${trailer ? ' · Tráiler' : isEp ? ' · T' + esc(season) + ':E' + esc(episode) : x ? ' · Extra' : ''}` : '',
       resumeAt: posResumable(saved) ? saved.t : 0, skips,
       next: nx ? { s: nx.s.number, e: nx.e.number } : null,
       epsTitle: curSeason ? (curSeason.title ? curSeason.title : 'Temporada ' + curSeason.number) : '',
@@ -4826,7 +4828,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart }){
       if (posResumable(saved) && v.duration && saved.t < v.duration - 45) v.currentTime = saved.t;
       isReady = true;
     }, { once:true });
-    const save = () => { if (isReady && tid && v.duration) savePos(tid, season, episode, v.currentTime, v.duration); };
+    const save = () => { if (isReady && tid && !trailer && v.duration) savePos(tid, season, episode, v.currentTime, v.duration); };
     const hidden = () => { if (document.hidden) save(); };
     v.addEventListener('pause', save); v.addEventListener('ended', save);
     document.addEventListener('visibilitychange', hidden); window.addEventListener('pagehide', save);
@@ -4863,7 +4865,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart }){
     }
     // al terminar, si no arrancó otro capítulo (final de temporada, un extra, una película…), se cierra solo
     v.addEventListener('ended', () => setTimeout(() => { if (S.playerOpen && plSess?.v === v && v.ended) closePlayer(); }, 1500));
-    plSess = { v, tid, s: season, e: episode, rv, ready: () => isReady,
+    plSess = { v, tid: trailer ? '' : tid, s: season, e: episode, rv, ready: () => isReady,
       timer: setInterval(() => { if (!v.paused) save(); }, 15000),
       off: () => { v.removeEventListener('pause', save); v.removeEventListener('ended', save); document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', save); } };
   }
@@ -4895,6 +4897,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.playerOp
 function openTrailer(id){
   const t = byId(id); if (!t || !safeUrl(t.trailer)) return;
   const emb = embedFor(t.trailer); if (!emb) return;
+  // tráiler subido como archivo: se abre en el reproductor completo (con subtítulos, volumen, pantalla completa)
+  if (emb.type !== 'iframe'){ openPlayer({ url: t.trailer, tid: t.id, trailer: true }); return; }
   const box = document.createElement('div'); box.className = 'trailer-pop'; box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true'); box.setAttribute('aria-label','Tráiler de ' + (t.title||''));
   const media = emb.type === 'iframe'
     ? `<iframe src="${esc(emb.src)}" title="Tráiler" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
