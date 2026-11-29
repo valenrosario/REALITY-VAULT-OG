@@ -1243,6 +1243,42 @@ app.addEventListener('click', async e => {
     toast('Video subido. Tocá Guardar para publicarlo.');
   } catch(err){ toast(err.message || 'No se pudo subir el video', true); up.disabled = false; up.textContent = label; }
 });
+/* --- miniatura de un video suelto: subir una imagen o pegar un enlace (se guarda una copia en R2 si se puede) --- */
+function thOpen(it){
+  pvClose();
+  const box = document.createElement('div'); box.className = 'pv-pop th-pop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+  box.innerHTML = `<div class="pv-card th-card"><div class="pv-head"><strong>Miniatura · ${esc(it.label || 'video suelto')}</strong><button class="pv-x" data-pv-close aria-label="Cerrar">✕</button></div>
+    <div class="th-body"><div class="th-prev" ${it.thumb ? `style="background-image:url('${esc(it.thumb)}')"` : ''}>${it.thumb ? '' : '<span>Sin miniatura</span>'}</div>
+      <label class="th-lbl">Pegá el enlace de una imagen</label>
+      <div class="th-row"><input class="input th-in" placeholder="https://…/foto.jpg" autocomplete="off"><button class="btn btn-primary btn-sm th-use">Usar enlace</button></div>
+      <div class="th-row"><button class="btn btn-line btn-sm th-up">Subir desde la compu</button>${it.thumb ? '<button class="btn btn-line btn-sm th-del">Quitar miniatura</button>' : ''}<span class="th-msg"></span></div>
+      <p class="th-hint">Mejor una imagen horizontal (16:9). También podés pegar la imagen copiada (Ctrl+V).</p></div></div>`;
+  document.body.appendChild(box);
+  const prev = box.querySelector('.th-prev'), msg = box.querySelector('.th-msg'), inp = box.querySelector('.th-in');
+  const say = (t, bad) => { msg.textContent = t; msg.classList.toggle('bad', !!bad); };
+  const set = u => { it.thumb = u; lvDirty(); rerenderPanel(); toast('Miniatura lista. Tocá Guardar canal.'); pvClose(); };
+  const upFile = async f => {
+    if (!f || !/^image\//.test(f.type)){ say('Tiene que ser una imagen (JPG, PNG o WebP)', true); return; }
+    say('Subiendo…'); prev.style.backgroundImage = `url('${URL.createObjectURL(f)}')`; prev.textContent = '';
+    try { const ext = ({ 'image/png': 'png', 'image/webp': 'webp' })[f.type] || 'jpg'; set(await r2Put(f, ext, f.type)); } catch(err){ say(err.message || 'No se pudo subir', true); } };
+  const useLink = async () => {
+    const u = inp.value.trim(); if (!/^https?:\/\//i.test(u)){ say('Pegá un enlace que empiece con https://', true); return; }
+    say('Revisando la imagen…');
+    const ok = await new Promise(r => { const im = new Image(); im.onload = () => r(im.naturalWidth > 0); im.onerror = () => r(false); im.src = u; });
+    if (!ok){ say('Ese enlace no es una imagen (abrí la imagen sola y copiá ese enlace)', true); return; }
+    prev.style.backgroundImage = `url('${u.replace(/'/g, '%27')}')`; prev.textContent = '';
+    // si la página lo permite, se guarda una copia en R2 (así no se rompe si borran la original)
+    try { const r = await fetch(u, { mode: 'cors' }); if (!r.ok) throw 0; const bl = await r.blob(); if (!/^image\//.test(bl.type)) throw 0;
+      say('Guardando una copia…'); set(await r2Put(bl, ({ 'image/png': 'png', 'image/webp': 'webp' })[bl.type] || 'jpg', bl.type)); }
+    catch(_){ set(u); } };
+  box.querySelector('.th-use').onclick = useLink;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') useLink(); });
+  box.querySelector('.th-up').onclick = async () => upFile(await pickFile('image/jpeg,image/png,image/webp'));
+  box.querySelector('.th-del')?.addEventListener('click', () => { delete it.thumb; lvDirty(); rerenderPanel(); pvClose(); });
+  box.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type)); if (f){ e.preventDefault(); upFile(f); } });
+  box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-pv-close]')) pvClose(); });
+  setTimeout(() => inp.focus(), 30);
+}
 /* --- ver un video en una ventanita, sin salir del panel (publicidades, videos sueltos, programas del canal) --- */
 function pvClose(){ const b = document.querySelector('.pv-pop'); if (!b) return; const v = b.querySelector('video'); if (v){ v.pause(); v.removeAttribute('src'); try { v.load(); } catch(_){} } b.remove(); }
 function pvOpen(url, title, subs){
@@ -2226,11 +2262,7 @@ document.addEventListener('click', async e => {
   if (d.lvKdel != null){ const k = d.lvKdel; const match = x => k === 'clip:' ? !x.titleId : lvKey(x) === k; const n = ch.items.filter(match).length;
     return lvTwoTap(b, '¿Quitar?', () => { ch.items = ch.items.filter(x => !match(x)); lvDirty(); rerenderPanel(); toast(`Quitados ${n} programas. Tocá Guardar canal.`); }); }
   if (d.lvClipthumbdel != null){ e.stopPropagation(); const it = ch.items[+d.lvClipthumbdel]; if (it){ delete it.thumb; lvDirty(); rerenderPanel(); } return; }
-  if (d.lvClipthumb != null){ const it = ch.items[+d.lvClipthumb]; if (!it) return;
-    const f = await pickFile('image/jpeg,image/png,image/webp'); if (!f) return;
-    try { toast('Subiendo miniatura…'); const ext = (f.name.match(/\.(jpe?g|png|webp)$/i)?.[1] || 'jpg').toLowerCase().replace('jpeg', 'jpg');
-      it.thumb = await r2Put(f, ext, f.type || 'image/jpeg'); lvDirty(); rerenderPanel(); toast('Miniatura lista. Tocá Guardar canal.'); }
-    catch(err){ toast(err.message || 'No se pudo subir', true); } return; }
+  if (d.lvClipthumb != null){ const it = ch.items[+d.lvClipthumb]; if (!it) return; thOpen(it); return; }
   if (d.lvPv){ const [k, i] = d.lvPv.split(':');
     if (k === 'ad'){ const a = E.d.ads[+i]; if (a?.url) pvOpen(a.url, a.name || 'Publicidad'); }
     else { const it = ch.items[+i]; const r = it && lvResolve(it); if (r?.url) pvOpen(r.url, it.titleId ? `${lvName(it)} · ${lvSub(it)}` : [it.label, it.sub].filter(Boolean).join(' · ') || 'Video', r.subs || it.subs); else toast('Este programa no tiene un video cargado', true); }
