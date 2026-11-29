@@ -1243,6 +1243,26 @@ app.addEventListener('click', async e => {
     toast('Video subido. Tocá Guardar para publicarlo.');
   } catch(err){ toast(err.message || 'No se pudo subir el video', true); up.disabled = false; up.textContent = label; }
 });
+/* --- ver un video en una ventanita, sin salir del panel (publicidades, videos sueltos, programas del canal) --- */
+function pvClose(){ const b = document.querySelector('.pv-pop'); if (!b) return; const v = b.querySelector('video'); if (v){ v.pause(); v.removeAttribute('src'); try { v.load(); } catch(_){} } b.remove(); }
+function pvOpen(url, title, subs){
+  pvClose();
+  const box = document.createElement('div'); box.className = 'pv-pop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', title);
+  box.innerHTML = `<div class="pv-card"><div class="pv-head"><strong>${esc(title)}</strong><button class="pv-x" data-pv-close aria-label="Cerrar">✕</button></div>
+    <div class="pv-frame"><video controls autoplay playsinline ${subs ? 'crossorigin="anonymous"' : ''}></video><p class="pv-err" hidden></p></div></div>`;
+  document.body.appendChild(box);
+  const v = box.querySelector('video'), err = box.querySelector('.pv-err');
+  const isMkv = /\.(mkv|ts|m2ts|mts)([?#]|$)/i.test(url);
+  v.addEventListener('error', () => { err.hidden = false; err.textContent = isMkv ? 'La copia para la web todavía se está preparando (tarda unos minutos después de subirlo). En la tele ya se ve.' : 'No se pudo cargar este video.'; });
+  const addSubs = () => { if (subs) lvLoadSubs(subs).then(cues => { if (!v.isConnected || !cues.length) return; const tr = v.addTextTrack('subtitles', 'Español', 'es'); tr.mode = 'showing'; cues.forEach(c => { try { tr.addCue(new VTTCue(c.s, c.e, c.text)); } catch(_){} }); }); };
+  if (/\.(ts|m2ts|mts)([?#]|$)/i.test(url)) setTsSource(v, url);           // TS: usa su copia web si ya está
+  else if (/\.mkv([?#]|$)/i.test(url)) fetch(webAlt(url), { method: 'HEAD' }).then(r => r.ok, () => false).then(ok => { if (v.isConnected) v.src = ok ? webAlt(url) : url; });
+  else v.src = url;
+  addSubs();
+  box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-pv-close]')) pvClose(); });
+  box.querySelector('[data-pv-close]').focus();
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.pv-pop')) pvClose(); });
 /* --- subir el tráiler (MKV, MP4, WebM o MOV) a Cloudflare R2 --- */
 app.addEventListener('click', async e => {
   const up = e.target.closest('[data-trupload]'); if (!up || !S.editing) return;
@@ -2024,7 +2044,7 @@ function lvItemRow(ch, ii, nw){ const it = ch.items[ii];
       ${it.titleId ? `<span class="lv-pi-t"><b>${esc(lvName(it))}</b><small>${esc(lvSub(it))}${nw?.b?.i === ii ? ' · <em>al aire</em>' : ''}</small></span>`
         : `<span class="lv-pi-t lv-clip"><input class="input" data-lv-item="${ii}" data-lv-k="label" value="${esc(it.label || '')}" placeholder="Nombre (ej: Britney Spears – I'm a Slave 4 U)" aria-label="Nombre"><input class="input" data-lv-item="${ii}" data-lv-k="sub" value="${esc(it.sub || '')}" placeholder="Evento (ej: VMAs 2001)" aria-label="Evento">${nw?.b?.i === ii ? '<small><em>al aire</em></small>' : ''}</span>`}
       <label class="lv-pi-d">${(+it.dur||0) < 5 ? '<small>Sin duración</small>' : ''}<input class="input" data-lv-item="${ii}" data-lv-k="dur" value="${it.dur ? mmss(it.dur) : ''}" placeholder="mm:ss" aria-label="Duración"></label>
-      <span class="lv-act"><button class="iconbtn" data-lv-imove="${ii}" data-d="-1" ${ii===0?'disabled':''} aria-label="Subir">↑</button><button class="iconbtn" data-lv-imove="${ii}" data-d="1" ${ii===(ch.items.length-1)?'disabled':''} aria-label="Bajar">↓</button><button class="iconbtn" data-lv-idel="${ii}" aria-label="Quitar">✕</button></span>
+      <span class="lv-act"><button class="iconbtn" data-lv-pv="it:${ii}" aria-label="Ver" title="Ver"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 4.8v14.4a.7.7 0 0 0 1 .6l12-7.2a.7.7 0 0 0 0-1.2L8 4.2a.7.7 0 0 0-1 .6z"/></svg></button><button class="iconbtn" data-lv-imove="${ii}" data-d="-1" ${ii===0?'disabled':''} aria-label="Subir">↑</button><button class="iconbtn" data-lv-imove="${ii}" data-d="1" ${ii===(ch.items.length-1)?'disabled':''} aria-label="Bajar">↓</button><button class="iconbtn" data-lv-idel="${ii}" aria-label="Quitar">✕</button></span>
     </div>`;
 }
 function lvGroupHtml(ch, g, nw){
@@ -2055,10 +2075,10 @@ function lvStepTandas(ch){
   return `<section class="lv-sec"><h2>Publicidades</h2><p class="lv-help">Se comparten entre todos los canales y rotan en este orden. MP4 con audio AAC.</p>
     <div class="lv-tools"><button class="btn btn-primary btn-sm" data-lv-adup>Subir publicidad</button><button class="btn btn-line btn-sm" data-lv-adurl>Pegar enlace</button></div>
     <div class="lv-ads">${A.map((a, ai) => `<div class="lv-ad ${(+a.dur||0) < 1 ? 'bad' : ''}">
-      <video src="${esc(a.url)}#t=1" preload="metadata" muted playsinline></video>
+      <button class="lv-adpv" data-lv-pv="ad:${ai}" title="Ver publicidad" aria-label="Ver publicidad"><video src="${esc(lvWebUrl(a.url))}#t=1" preload="metadata" muted playsinline></video><i><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 4.8v14.4a.7.7 0 0 0 1 .6l12-7.2a.7.7 0 0 0 0-1.2L8 4.2a.7.7 0 0 0-1 .6z"/></svg></i></button>
       <input class="input" data-lv-ad="${ai}" data-lv-k="name" value="${esc(a.name||'')}" placeholder="Nombre (ej: Coca-Cola 2003)">
       <input class="input lv-ad-d" data-lv-ad="${ai}" data-lv-k="dur" value="${a.dur ? mmss(a.dur) : ''}" placeholder="mm:ss" aria-label="Duración">
-      <span class="lv-act"><button class="iconbtn" data-lv-admove="${ai}" data-d="-1" ${ai===0?'disabled':''} aria-label="Subir">↑</button><button class="iconbtn" data-lv-addel="${ai}" aria-label="Quitar">✕</button></span>
+      <span class="lv-act"><button class="iconbtn" data-lv-admove="${ai}" data-d="-1" ${ai===0?'disabled':''} aria-label="Subir">↑</button><button class="iconbtn" data-lv-pv="ad:${ai}" aria-label="Ver" title="Ver"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 4.8v14.4a.7.7 0 0 0 1 .6l12-7.2a.7.7 0 0 0 0-1.2L8 4.2a.7.7 0 0 0-1 .6z"/></svg></button><button class="iconbtn" data-lv-addel="${ai}" aria-label="Quitar">✕</button></span>
     </div>`).join('') || '<p class="lv-help">Sin publicidades todavía: el canal se emite sin tandas.</p>'}</div>
   </section>
   <section class="lv-sec"><h2>Publicidades por tanda</h2>
@@ -2155,7 +2175,7 @@ async function lvMeasureItems(items, onStep){
 function lvTwoTap(b, label, fn){ if (!b.dataset.sure){ b.dataset.sure = '1'; const t = b.textContent; b.textContent = label; setTimeout(() => { if (b.isConnected){ delete b.dataset.sure; b.textContent = t; } }, 3000); return; } fn(); }
 window.addEventListener('beforeunload', e => { if (S.lvEd?.dirty){ e.preventDefault(); e.returnValue = ''; } });
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-lv-new],[data-lv-open],[data-lv-back],[data-lv-save],[data-lv-discard],[data-lv-del],[data-lv-step],[data-lv-pick],[data-lv-addt],[data-lv-imove],[data-lv-idel],[data-lv-shuffle],[data-lv-measure],[data-lv-restart],[data-lv-clear],[data-lv-adup],[data-lv-adurl],[data-lv-addel],[data-lv-admove],[data-lv-per],[data-lv-auto],[data-lv-nocuts],[data-lv-mk],[data-lv-bar],[data-lv-pos],[data-lv-cc],[data-lv-bug],[data-lv-bugup],[data-lv-bugdel],[data-lv-clipup],[data-lv-clipurl],[data-lv-clipthumb],[data-lv-clipthumbdel],[data-lv-gopen],[data-lv-gmove],[data-lv-gdel],[data-lv-kdel]');
+  const b = e.target.closest('[data-lv-new],[data-lv-open],[data-lv-back],[data-lv-save],[data-lv-discard],[data-lv-del],[data-lv-step],[data-lv-pick],[data-lv-addt],[data-lv-imove],[data-lv-idel],[data-lv-shuffle],[data-lv-measure],[data-lv-restart],[data-lv-clear],[data-lv-adup],[data-lv-adurl],[data-lv-addel],[data-lv-admove],[data-lv-per],[data-lv-auto],[data-lv-nocuts],[data-lv-mk],[data-lv-bar],[data-lv-pos],[data-lv-cc],[data-lv-bug],[data-lv-bugup],[data-lv-bugdel],[data-lv-clipup],[data-lv-clipurl],[data-lv-clipthumb],[data-lv-clipthumbdel],[data-lv-gopen],[data-lv-gmove],[data-lv-gdel],[data-lv-kdel],[data-lv-pv]');
   if (!b || !S.owner) return; const d = b.dataset; const E = S.lvEd; const ch = E && lvCh(E.id);
   if ('lvNew' in d){ const L = liveData(); const n = Math.max(0, ...L.channels.map(c => +c.number || 0)) + 1;
     const c = { id: uid('ch'), name: 'Nuevo canal', number: n, logo: '', guideImage: '', logoPos: 'br', logoOpacity: .35, logoSize: 56, active: true, epoch: Date.now(), captions: true, ccStyle: 'cc608', adsPerBreak: 2, podBetween: false, items: [] };
@@ -2211,6 +2231,10 @@ document.addEventListener('click', async e => {
     try { toast('Subiendo miniatura…'); const ext = (f.name.match(/\.(jpe?g|png|webp)$/i)?.[1] || 'jpg').toLowerCase().replace('jpeg', 'jpg');
       it.thumb = await r2Put(f, ext, f.type || 'image/jpeg'); lvDirty(); rerenderPanel(); toast('Miniatura lista. Tocá Guardar canal.'); }
     catch(err){ toast(err.message || 'No se pudo subir', true); } return; }
+  if (d.lvPv){ const [k, i] = d.lvPv.split(':');
+    if (k === 'ad'){ const a = E.d.ads[+i]; if (a?.url) pvOpen(a.url, a.name || 'Publicidad'); }
+    else { const it = ch.items[+i]; const r = it && lvResolve(it); if (r?.url) pvOpen(r.url, it.titleId ? `${lvName(it)} · ${lvSub(it)}` : [it.label, it.sub].filter(Boolean).join(' · ') || 'Video', r.subs || it.subs); else toast('Este programa no tiene un video cargado', true); }
+    return; }
   if ('lvClipup' in d){
     // videos sueltos (performances, premios…): MKV, MP4, TS, MOV o WebM; si elegís también el .vtt/.srt con el mismo nombre, se le pone solo
     const files = await new Promise(res => { const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = 'video/*,.mkv,.ts,.m2ts,.mp4,.m4v,.mov,.webm,.vtt,.srt'; inp.onchange = () => res([...inp.files]); inp.click(); });
