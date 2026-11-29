@@ -975,7 +975,7 @@ function renderEditor(){
     </div>
     <div data-epanel="extra" ${et==='extra'?'':'hidden'}>
     <div class="fs"><h3>Extras y publicación</h3><div class="fgrid">
-      <label class="field span2"><span>Enlace al tráiler</span><input class="input" id="f-trailer" data-k="trailer" value="${esc(E.trailer)}" placeholder="https://www.youtube.com/watch?v=…"><span class="hint">Aparece el ícono de claqueta al lado de los botones y el tráiler se abre en una ventana encima de la página. Sirve YouTube, Vimeo, Google Drive o un .mp4.</span></label>
+      <label class="field span2"><span>Enlace al tráiler</span><span class="tr-row"><input class="input" id="f-trailer" data-k="trailer" value="${esc(E.trailer)}" placeholder="https://www.youtube.com/watch?v=… o subí el archivo"><button type="button" class="btn btn-line btn-sm" data-trupload>${/\.(mkv|mp4|webm|mov|m4v)([?#]|$)/i.test(E.trailer || '') && /r2\.dev/i.test(E.trailer || '') ? 'Cambiar archivo' : 'Subir archivo'}</button></span><span class="hint">Pegá un enlace (YouTube, Vimeo, Google Drive) o subí el archivo del tráiler: MKV, MP4, WebM o MOV. Los MKV se pasan solos a una copia para la web en unos minutos; la tele y el celular usan el MKV original.</span></label>
       <label class="check"><input type="checkbox" id="f-feat" data-k="featured" ${E.featured?'checked':''}> Mostrar en Destacados</label>
       <label class="check"><input type="checkbox" id="f-pub" data-k="published" ${E.status!=='borrador'?'checked':''}> Publicado (visible en el sitio)</label>
     </div></div>
@@ -1111,6 +1111,21 @@ app.addEventListener('click', async e => {
     S.editing[key] = url; markDirty(); rerenderPanel();
     toast('Video subido. Tocá Guardar para publicarlo.');
   } catch(err){ toast(err.message || 'No se pudo subir el video', true); up.disabled = false; up.textContent = label; }
+});
+/* --- subir el tráiler (MKV, MP4, WebM o MOV) a Cloudflare R2 --- */
+app.addEventListener('click', async e => {
+  const up = e.target.closest('[data-trupload]'); if (!up || !S.editing) return;
+  e.preventDefault();
+  const file = await pickFile('video/x-matroska,video/mp4,video/webm,video/quicktime,.mkv,.mp4,.webm,.mov,.m4v'); if (!file) return;
+  const ext = (file.name.match(/\.(mkv|mp4|webm|mov|m4v)$/i)?.[1] || '').toLowerCase();
+  if (!ext){ toast('Elegí un archivo MKV, MP4, WebM o MOV.', true); return; }
+  const type = { mkv: 'video/x-matroska', webm: 'video/webm', mov: 'video/quicktime' }[ext] || 'video/mp4';
+  const label = up.textContent; up.disabled = true; up.textContent = 'Subiendo… 0%';
+  try {
+    const url = await r2Put(file, ext, type, p => { up.textContent = 'Subiendo… ' + p + '%'; });
+    S.editing.trailer = url; markDirty(); rerenderPanel();
+    toast(ext === 'mkv' ? 'Tráiler subido. Tocá Guardar. La copia para la web se prepara sola en unos minutos.' : 'Tráiler subido. Tocá Guardar para publicarlo.');
+  } catch(err){ toast(err.message || 'No se pudo subir el tráiler', true); up.disabled = false; up.textContent = label; }
 });
 /* --- Miniaturas desde Apple TV --- */
 document.addEventListener('input', e => { if (e.target.id === 'atv-url' && S.atv) S.atv.url = e.target.value; });
@@ -4878,6 +4893,14 @@ function openTrailer(id){
   const v = box.querySelector('video');
   if (v && emb.type === 'ts') setTsSource(v, emb.src);
   if (v && emb.type === 'hls'){ v.removeAttribute('src'); if (v.canPlayType('application/vnd.apple.mpegurl')) v.src = emb.src; else loadHls().then(Hls => { const h = new Hls(); h.loadSource(emb.src); h.attachMedia(v); v._hls = h; }); }
+  if (v && emb.type === 'video' && /\.mkv([?#]|$)/i.test(emb.src)){
+    // MKV: se usa la copia para la web (".web.mp4") si ya está; si no, el MKV tal cual
+    v.removeAttribute('src');
+    const alt = emb.src.replace(/\.mkv(?=[?#]|$)/i, '.web.mp4');
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
+    fetch(alt, { method: 'HEAD', signal: ctl.signal }).then(r => r.ok, () => false).then(ok => { clearTimeout(tm); if (v.isConnected) v.src = ok ? alt : emb.src; });
+    v.addEventListener('error', () => { const f = box.querySelector('.tp-frame'); if (f && !f.querySelector('.tp-err')) f.insertAdjacentHTML('beforeend', '<p class="tp-err">El tráiler se está preparando para la web. Probá en unos minutos o miralo en la app.</p>'); });
+  }
   box.querySelector('[data-trailer-close]').focus();
 }
 function closeTrailer(){
