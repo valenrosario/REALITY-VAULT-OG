@@ -1243,40 +1243,85 @@ app.addEventListener('click', async e => {
     toast('Video subido. Tocá Guardar para publicarlo.');
   } catch(err){ toast(err.message || 'No se pudo subir el video', true); up.disabled = false; up.textContent = label; }
 });
-/* --- miniatura de un video suelto: subir una imagen o pegar un enlace (se guarda una copia en R2 si se puede) --- */
+/* --- miniatura de un video suelto: subir una imagen, pegar un enlace o pegar la imagen copiada,
+       y acomodarla (arrastrar y acercar) dentro del cuadro 16:9. Se guarda recortada en R2 (así se ve igual
+       en la web, la tele y el celular) y se guarda también la original para poder volver a acomodarla. --- */
 function thOpen(it){
   pvClose();
   const box = document.createElement('div'); box.className = 'pv-pop th-pop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
   box.innerHTML = `<div class="pv-card th-card"><div class="pv-head"><strong>Miniatura · ${esc(it.label || 'video suelto')}</strong><button class="pv-x" data-pv-close aria-label="Cerrar">✕</button></div>
-    <div class="th-body"><div class="th-prev" ${it.thumb ? `style="background-image:url('${esc(it.thumb)}')"` : ''}>${it.thumb ? '' : '<span>Sin miniatura</span>'}</div>
+    <div class="th-body">
+      <div class="th-prev"><img alt="" draggable="false" hidden><span class="th-empty">Sin miniatura</span><span class="th-grab" hidden>Arrastrá para acomodar</span></div>
+      <div class="th-zoom" hidden><span>−</span><input type="range" min="1" max="3" step="0.01" value="1" aria-label="Acercar"><span>+</span><button class="btn btn-line btn-sm th-reset">Centrar</button></div>
       <label class="th-lbl">Pegá el enlace de una imagen</label>
-      <div class="th-row"><input class="input th-in" placeholder="https://…/foto.jpg" autocomplete="off"><button class="btn btn-primary btn-sm th-use">Usar enlace</button></div>
-      <div class="th-row"><button class="btn btn-line btn-sm th-up">Subir desde la compu</button>${it.thumb ? '<button class="btn btn-line btn-sm th-del">Quitar miniatura</button>' : ''}<span class="th-msg"></span></div>
-      <p class="th-hint">Mejor una imagen horizontal (16:9). También podés pegar la imagen copiada (Ctrl+V).</p></div></div>`;
+      <div class="th-row"><input class="input th-in" placeholder="https://…/foto.jpg" autocomplete="off"><button class="btn btn-line btn-sm th-use">Usar enlace</button></div>
+      <div class="th-row"><button class="btn btn-line btn-sm th-up">Subir desde la compu</button>${it.thumb ? '<button class="btn btn-line btn-sm th-del">Quitar miniatura</button>' : ''}</div>
+      <p class="th-hint">También podés pegar una imagen copiada (Ctrl+V).</p>
+      <div class="th-foot"><span class="th-msg"></span><button class="btn btn-primary btn-sm th-save" disabled>Guardar miniatura</button></div></div></div>`;
   document.body.appendChild(box);
-  const prev = box.querySelector('.th-prev'), msg = box.querySelector('.th-msg'), inp = box.querySelector('.th-in');
+  const $ = q => box.querySelector(q), prev = $('.th-prev'), img = $('.th-prev img'), msg = $('.th-msg'), inp = $('.th-in'), zoom = $('.th-zoom input'), save = $('.th-save');
   const say = (t, bad) => { msg.textContent = t; msg.classList.toggle('bad', !!bad); };
-  const set = u => { it.thumb = u; lvDirty(); rerenderPanel(); toast('Miniatura lista. Tocá Guardar canal.'); pvClose(); };
-  const upFile = async f => {
-    if (!f || !/^image\//.test(f.type)){ say('Tiene que ser una imagen (JPG, PNG o WebP)', true); return; }
-    say('Subiendo…'); prev.style.backgroundImage = `url('${URL.createObjectURL(f)}')`; prev.textContent = '';
-    try { const ext = ({ 'image/png': 'png', 'image/webp': 'webp' })[f.type] || 'jpg'; set(await r2Put(f, ext, f.type)); } catch(err){ say(err.message || 'No se pudo subir', true); } };
-  const useLink = async () => {
-    const u = inp.value.trim(); if (!/^https?:\/\//i.test(u)){ say('Pegá un enlace que empiece con https://', true); return; }
-    say('Revisando la imagen…');
-    const ok = await new Promise(r => { const im = new Image(); im.onload = () => r(im.naturalWidth > 0); im.onerror = () => r(false); im.src = u; });
-    if (!ok){ say('Ese enlace no es una imagen (abrí la imagen sola y copiá ese enlace)', true); return; }
-    prev.style.backgroundImage = `url('${u.replace(/'/g, '%27')}')`; prev.textContent = '';
-    // si la página lo permite, se guarda una copia en R2 (así no se rompe si borran la original)
-    try { const r = await fetch(u, { mode: 'cors' }); if (!r.ok) throw 0; const bl = await r.blob(); if (!/^image\//.test(bl.type)) throw 0;
-      say('Guardando una copia…'); set(await r2Put(bl, ({ 'image/png': 'png', 'image/webp': 'webp' })[bl.type] || 'jpg', bl.type)); }
-    catch(_){ set(u); } };
-  box.querySelector('.th-use').onclick = useLink;
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') useLink(); });
-  box.querySelector('.th-up').onclick = async () => upFile(await pickFile('image/jpeg,image/png,image/webp'));
-  box.querySelector('.th-del')?.addEventListener('click', () => { delete it.thumb; lvDirty(); rerenderPanel(); pvClose(); });
-  box.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type)); if (f){ e.preventDefault(); upFile(f); } });
+  // fuente actual: url para mostrar, archivo local (si hay), url remota original, y si se puede recortar
+  let src = null, crop = { x: .5, y: .5, z: 1 }, changed = false;
+  const layout = () => {
+    if (!src || !img.naturalWidth) return;
+    const W = prev.clientWidth, H = prev.clientHeight, s0 = Math.max(W / img.naturalWidth, H / img.naturalHeight) * crop.z;
+    const dw = img.naturalWidth * s0, dh = img.naturalHeight * s0;
+    img.style.width = dw + 'px'; img.style.height = dh + 'px';
+    img.style.left = -(dw - W) * crop.x + 'px'; img.style.top = -(dh - H) * crop.y + 'px';
+  };
+  const show = async (s, keepCrop) => {
+    src = s; crop = keepCrop ? { ...crop } : { x: .5, y: .5, z: 1 }; zoom.value = crop.z;
+    img.hidden = true; $('.th-empty').hidden = false; $('.th-empty').textContent = 'Cargando…';
+    const ok = await new Promise(r => { img.onload = () => r(true); img.onerror = () => r(false); if (s.cors) img.crossOrigin = 'anonymous'; else img.removeAttribute('crossorigin'); img.src = s.view; });
+    if (!ok && s.cors){ s.cors = false; return show(s, true); }   // la página no deja recortar: se muestra igual
+    if (!ok){ $('.th-empty').textContent = 'No se pudo cargar esa imagen'; say('Ese enlace no es una imagen (abrí la imagen sola y copiá ese enlace)', true); src = null; save.disabled = true; return; }
+    img.hidden = false; $('.th-empty').hidden = true; $('.th-grab').hidden = false; $('.th-zoom').hidden = false; save.disabled = false; say(''); layout();
+  };
+  // abrir con la que ya tiene (desde la original, con el encuadre que se había elegido)
+  if (it.thumb){ if (it.thumbCrop) crop = { ...it.thumbCrop }; show({ view: it.thumbSrc || it.thumb, remote: it.thumbSrc || it.thumb, cors: true }, true).then(() => { changed = false; save.disabled = true; }); }
+  const fromFile = f => { if (!f || !/^image\//.test(f.type)){ say('Tiene que ser una imagen (JPG, PNG o WebP)', true); return; } changed = true; show({ view: URL.createObjectURL(f), file: f, cors: false }); };
+  const fromLink = () => { const u = inp.value.trim(); if (!/^https?:\/\//i.test(u)){ say('Pegá un enlace que empiece con https://', true); return; } changed = true; show({ view: u, remote: u, cors: true }); };
+  $('.th-use').onclick = fromLink; inp.addEventListener('keydown', e => { if (e.key === 'Enter') fromLink(); });
+  $('.th-up').onclick = async () => fromFile(await pickFile('image/jpeg,image/png,image/webp'));
+  $('.th-del')?.addEventListener('click', () => { delete it.thumb; delete it.thumbSrc; delete it.thumbCrop; lvDirty(); rerenderPanel(); pvClose(); });
+  box.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type)); if (f){ e.preventDefault(); fromFile(f); } });
+  // arrastrar y acercar
+  let drag = null;
+  prev.addEventListener('pointerdown', e => { if (!src) return; drag = { x: e.clientX, y: e.clientY, c: { ...crop } }; prev.setPointerCapture(e.pointerId); prev.classList.add('drag'); });
+  prev.addEventListener('pointermove', e => { if (!drag) return;
+    const W = prev.clientWidth, H = prev.clientHeight, s0 = Math.max(W / img.naturalWidth, H / img.naturalHeight) * crop.z;
+    const ox = img.naturalWidth * s0 - W, oy = img.naturalHeight * s0 - H;
+    crop.x = ox > 0 ? Math.min(1, Math.max(0, drag.c.x - (e.clientX - drag.x) / ox)) : .5;
+    crop.y = oy > 0 ? Math.min(1, Math.max(0, drag.c.y - (e.clientY - drag.y) / oy)) : .5;
+    changed = true; save.disabled = false; layout(); });
+  const endDrag = () => { drag = null; prev.classList.remove('drag'); };
+  prev.addEventListener('pointerup', endDrag); prev.addEventListener('pointercancel', endDrag);
+  zoom.addEventListener('input', () => { crop.z = +zoom.value; changed = true; save.disabled = false; layout(); });
+  prev.addEventListener('wheel', e => { if (!src) return; e.preventDefault(); crop.z = Math.min(3, Math.max(1, crop.z - e.deltaY * .0015)); zoom.value = crop.z; changed = true; save.disabled = false; layout(); }, { passive: false });
+  $('.th-reset').onclick = () => { crop = { x: .5, y: .5, z: 1 }; zoom.value = 1; changed = true; save.disabled = false; layout(); };
+  // guardar: se recorta a 1280×720 y se sube; la original queda guardada para volver a acomodarla
+  save.onclick = async () => {
+    if (!src) return; if (!changed){ pvClose(); return; }
+    save.disabled = true; say('Guardando…');
+    try {
+      let original = src.remote || '';
+      if (src.file){ const ext = ({ 'image/png': 'png', 'image/webp': 'webp' })[src.file.type] || 'jpg'; original = await r2Put(src.file, ext, src.file.type); }
+      let thumb = original;
+      const def = crop.z === 1 && crop.x === .5 && crop.y === .5;
+      if (src.file || src.cors){
+        const W = 1280, H = 720, c = document.createElement('canvas'); c.width = W; c.height = H;
+        const s0 = Math.max(W / img.naturalWidth, H / img.naturalHeight) * crop.z, dw = img.naturalWidth * s0, dh = img.naturalHeight * s0;
+        c.getContext('2d').drawImage(img, -(dw - W) * crop.x, -(dh - H) * crop.y, dw, dh);
+        const bl = await new Promise(r => c.toBlob(r, 'image/jpeg', .9));
+        thumb = await r2Put(bl, 'jpg', 'image/jpeg');
+      } else if (!def){ say('Esta página no deja acomodar su imagen. Descargala y subila desde la compu.', true); save.disabled = false; return; }
+      it.thumb = thumb; it.thumbSrc = original; it.thumbCrop = { ...crop };
+      lvDirty(); rerenderPanel(); toast('Miniatura lista. Tocá Guardar canal.'); pvClose();
+    } catch(err){ say(err.message || 'No se pudo guardar', true); save.disabled = false; }
+  };
   box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-pv-close]')) pvClose(); });
+  new ResizeObserver(layout).observe(prev);
   setTimeout(() => inp.focus(), 30);
 }
 /* --- ver un video en una ventanita, sin salir del panel (publicidades, videos sueltos, programas del canal) --- */
