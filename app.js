@@ -976,6 +976,7 @@ function renderEditor(){
     <div data-epanel="extra" ${et==='extra'?'':'hidden'}>
     <div class="fs"><h3>Extras y publicación</h3><div class="fgrid">
       <label class="field span2"><span>Enlace al tráiler</span><span class="tr-row"><input class="input" id="f-trailer" data-k="trailer" value="${esc(E.trailer)}" placeholder="https://www.youtube.com/watch?v=… o subí el archivo"><button type="button" class="btn btn-line btn-sm" data-trupload>${/\.(mkv|mp4|webm|mov|m4v)([?#]|$)/i.test(E.trailer || '') && /r2\.dev/i.test(E.trailer || '') ? 'Cambiar archivo' : 'Subir archivo'}</button></span><span class="hint">Pegá un enlace (YouTube, Vimeo, Google Drive) o subí el archivo del tráiler: MKV, MP4, WebM o MOV. Los MKV se pasan solos a una copia para la web en unos minutos; la tele y el celular usan el MKV original.</span></label>
+      <label class="field span2"><span>Subtítulos del tráiler (.vtt o .srt)</span><span class="tr-row"><input class="input" id="f-trsubs" data-k="trailerSubs" value="${esc(E.trailerSubs || '')}" placeholder="https://…/trailer.es.vtt o subí el archivo"><button type="button" class="btn btn-line btn-sm" data-trsubup>${(E.trailerSubs || '').trim() ? 'Cambiar archivo' : 'Subir archivo'}</button></span><span class="hint">Opcional. Se ven con el mismo estilo que los capítulos, en la web, la tele y el celular. Solo con tráileres subidos como archivo (no YouTube).</span></label>
       <label class="check"><input type="checkbox" id="f-feat" data-k="featured" ${E.featured?'checked':''}> Mostrar en Destacados</label>
       <label class="check"><input type="checkbox" id="f-pub" data-k="published" ${E.status!=='borrador'?'checked':''}> Publicado (visible en el sitio)</label>
     </div></div>
@@ -1126,6 +1127,16 @@ app.addEventListener('click', async e => {
     S.editing.trailer = url; markDirty(); rerenderPanel();
     toast(ext === 'mkv' ? 'Tráiler subido. Tocá Guardar. La copia para la web se prepara sola en unos minutos.' : 'Tráiler subido. Tocá Guardar para publicarlo.');
   } catch(err){ toast(err.message || 'No se pudo subir el tráiler', true); up.disabled = false; up.textContent = label; }
+});
+app.addEventListener('click', async e => {
+  const up = e.target.closest('[data-trsubup]'); if (!up || !S.editing) return;
+  e.preventDefault();
+  const file = await pickFile('.vtt,.srt,text/vtt'); if (!file) return;
+  const ext = (file.name.match(/\.(vtt|srt)$/i)?.[1] || '').toLowerCase();
+  if (!ext){ toast('Elegí un archivo .vtt o .srt.', true); return; }
+  up.disabled = true; up.textContent = 'Subiendo…';
+  try { S.editing.trailerSubs = await r2Put(file, ext, ext === 'vtt' ? 'text/vtt' : 'application/x-subrip'); markDirty(); rerenderPanel(); toast('Subtítulos subidos. Tocá Guardar.'); }
+  catch(err){ toast(err.message || 'No se pudieron subir los subtítulos', true); up.disabled = false; up.textContent = 'Subir archivo'; }
 });
 /* --- Miniaturas desde Apple TV --- */
 document.addEventListener('input', e => { if (e.target.id === 'atv-url' && S.atv) S.atv.url = e.target.value; });
@@ -4900,6 +4911,23 @@ function openTrailer(id){
     const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
     fetch(alt, { method: 'HEAD', signal: ctl.signal }).then(r => r.ok, () => false).then(ok => { clearTimeout(tm); if (v.isConnected) v.src = ok ? alt : emb.src; });
     v.addEventListener('error', () => { const f = box.querySelector('.tp-frame'); if (f && !f.querySelector('.tp-err')) f.insertAdjacentHTML('beforeend', '<p class="tp-err">El tráiler se está preparando para la web. Probá en unos minutos o miralo en la app.</p>'); });
+  }
+  // subtítulos del tráiler (mismo estilo que los capítulos)
+  const sU = safeUrl(t.trailerSubs);
+  if (v && sU){
+    const layer = document.createElement('div'); layer.className = 'rvp-subs tp-subs'; box.querySelector('.tp-frame').appendChild(layer);
+    lvLoadSubs(sU).then(cues => {
+      let last = '';
+      const draw = () => {
+        const tt = v.currentTime, txt = cues.filter(c => tt >= c.s && tt < c.e).map(c => c.text).join('\n');
+        if (txt === last) return; last = txt;
+        const cfg = subCfg(); layer.classList.toggle('cc', cfg.style !== 'classic');
+        if (!txt){ layer.innerHTML = ''; return; }
+        if (cfg.style !== 'classic'){ const st = ccStyleOf(cfg.style); layer.innerHTML = `<div class="lvp-43">${ccHtml({ ...st, bottom: st.bottom + cfg.lift }, false, ccLinesWeb(txt, st.max || (st.mono ? 32 : 42), !!st.upper), cfg.scale)}</div>`; }
+        else layer.innerHTML = txt.split('\n').map(l => `<div class="ln">${esc(l)}</div>`).join('');
+      };
+      v.addEventListener('timeupdate', draw); v.addEventListener('seeked', draw);
+    });
   }
   box.querySelector('[data-trailer-close]').focus();
 }

@@ -534,7 +534,10 @@ private fun TitleVideo(doc: Doc, serie: Boolean) {
         AField("Subtítulos en español (.vtt)", doc.str("subs"), { doc.set("subs", it) }, "https://…/pelicula.es.vtt")
         SkipsEditor(doc, doc.o)
     }
-    ACard("Tráiler") { AField("Enlace del tráiler", doc.str("trailer"), { doc.set("trailer", cleanLink(it)) }, "YouTube o archivo de video") }
+    ACard("Tráiler") {
+        AField("Enlace del tráiler", doc.str("trailer"), { doc.set("trailer", cleanLink(it)) }, "YouTube o archivo de video")
+        AField("Subtítulos del tráiler", doc.str("trailerSubs"), { doc.set("trailerSubs", it.trim()) }, "Enlace a un .vtt o .srt (opcional)")
+    }
     ACard("Video del banner", "Video corto sin sonido que arranca en el banner de la web (no YouTube).") {
         AField("Computadora (16:9)", doc.str("previewVideo"), { doc.set("previewVideo", it) }, "https://…/video.mp4")
         AField("Celular (4:5, opcional)", doc.str("previewVideoMobile"), { doc.set("previewVideoMobile", it) }, "https://…/video-celular.mp4")

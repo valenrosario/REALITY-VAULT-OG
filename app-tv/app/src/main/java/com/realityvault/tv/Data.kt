@@ -67,6 +67,7 @@ data class Title(
     val trailer: String, val featured: Boolean, val status: String, val availability: String,
     val releaseDate: String, val createdAt: Long, val seasons: List<Season>,
     val cast: List<CastMember> = emptyList(), val bannerTv: String = "", val backdropTv: String = "", val subs: String = "",
+    val trailerSubs: String = "",
     val formats: Formats = Formats(),
     // El mismo video silencioso que se reproduce en los banners de la versión web al
     // quedarse encima de un título (campo "previewVideo" del panel) — NO es el tráiler
@@ -177,7 +178,7 @@ fun parseTitle(o: JSONObject): Title {
         availability = o.s("availability"), releaseDate = o.s("releaseDate"), createdAt = o.optLong("createdAt"),
         seasons = seasons.sortedBy { it.number },
         cast = o.optJSONArray("cast")?.let { a -> (0 until a.length()).mapNotNull { k -> a.optJSONObject(k)?.let { c -> CastMember(c.s("name"), c.s("role"), c.s("photo")).takeIf { it.name.isNotBlank() } } } } ?: emptyList(),
-        bannerTv = o.s("bannerImageTv"), backdropTv = o.s("backdropTv"), subs = o.s("subs").trim(),
+        bannerTv = o.s("bannerImageTv"), backdropTv = o.s("backdropTv"), subs = o.s("subs").trim(), trailerSubs = o.s("trailerSubs").trim(),
         formats = o.optJSONObject("formats")?.let { f -> Formats(f.optBoolean("uhd4k"), f.optBoolean("hdr"), f.optBoolean("atmos"), f.optBoolean("surround51"), f.optBoolean("hd")) } ?: Formats(),
         previewVideo = o.s("previewVideo").trim(),
         bannerMobile = o.s("bannerImageMobile"), backdropMobile = o.s("backdropMobile"),

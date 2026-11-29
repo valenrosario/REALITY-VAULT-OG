@@ -158,7 +158,8 @@ fun PlayerScreen(s: Screen.Player, nav: Nav) {
         when {
             episode != null -> safeSub(episode.subs)
             t != null && s.extra -> safeSub(t.seasons.flatMap { it.extras }.firstOrNull { it.url == s.url }?.subs ?: "")
-            t != null && !s.trailer -> safeSub(t.subs)
+            t != null && s.trailer -> safeSub(t.trailerSubs)
+            t != null -> safeSub(t.subs)
             else -> ""
         }
     }
