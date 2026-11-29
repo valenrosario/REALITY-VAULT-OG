@@ -10,6 +10,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/buscar",
+      "destination": "/index.html"
+    },
+    {
       "source": "/coleccion/:slug",
       "destination": "/index.html"
     },

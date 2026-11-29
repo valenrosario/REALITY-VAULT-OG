@@ -651,6 +651,39 @@ function renderSearch(){
     ${list.length ? `<div class="grid">${list.map(card).join('')}</div>` : `<p class="empty-note">No encontramos nada con “${esc(S.q.trim())}”. Probá con otra palabra, el nombre de un participante o un género.</p>${row('Mientras tanto, lo más nuevo', more)}`}</main>`;
 }
 
+/* ---------- búsqueda (como Peacock): página propia con el texto grande ---------- */
+function srTile(t){
+  const bg = t.backdrop || t.bannerImage || t.thumbWide || t.poster || '';
+  return `<a class="sr-t" href="${esc(titlePath(t))}" aria-label="${esc(t.title)}"><span class="sr-bg" data-src="${esc(bg)}"></span><span class="sr-sh"></span>${t.logo ? `<img class="sr-logo" alt="${esc(t.title)}" data-img="${esc(t.logo)}" hidden><strong class="sr-name logo-fallback" hidden>${esc(t.title)}</strong>` : `<strong class="sr-name">${esc(t.title)}</strong>`}</a>`;
+}
+function srPopular(){
+  const pub = published(), seen = new Set(), out = [];
+  const add = t => { if (t && !seen.has(t.id) && t.status !== 'borrador' && out.length < 12){ seen.add(t.id); out.push(t); } };
+  S.top10.map(byId).forEach(add);
+  pub.filter(t => t.featured).forEach(add);
+  [...pub].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).forEach(add);
+  return out;
+}
+function srResults(){
+  const q = S.q.trim();
+  if (!q) return `<h2 class="sr-h">Búsquedas populares</h2><div class="sr-grid">${srPopular().map(srTile).join('')}</div>`;
+  const list = searchTitles(q);
+  return `<h2 class="sr-h y">Resultados</h2>${list.length ? `<div class="sr-grid">${list.map(srTile).join('')}</div>`
+    : `<p class="sr-empty">No encontramos nada con “${esc(q)}”. Probá con otra palabra, el nombre de un participante o un género.</p>`}`;
+}
+function renderSearchPage(){
+  return `<main class="sr"><div class="sr-bar"><input id="sq" type="search" value="${esc(S.q)}" placeholder="Buscá por título, participante o género" autocomplete="off" spellcheck="false" aria-label="Buscar">
+    <button class="sr-x" data-sr-clear aria-label="Borrar la búsqueda" ${S.q ? '' : 'hidden'}><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
+    <div id="srRes">${srResults()}</div></main>`;
+}
+function srRefresh(){
+  const r = document.getElementById('srRes'); if (!r) return;
+  r.innerHTML = srResults(); hydrate(r); logoFallbacks(r);
+  const x = document.querySelector('[data-sr-clear]'); if (x) x.hidden = !S.q;
+}
+document.addEventListener('input', e => { if (e.target.id === 'sq'){ S.q = e.target.value; clearTimeout(S.srT); S.srT = setTimeout(srRefresh, 90); } });
+document.addEventListener('click', e => { if (e.target.closest('[data-sr-clear]')){ S.q = ''; const i = document.getElementById('sq'); if (i){ i.value = ''; i.focus(); } srRefresh(); } });
+
 /* ---------- detail ---------- */
 let detailSeason = 0;
 function showDetail(id, seasonIdx){
@@ -3872,66 +3905,62 @@ function nmKeys(){
 function pfGateDraw(){
   const gate = document.getElementById('pfGate'); if (!gate || !pfG) return;
   const el = gate.querySelector('.pf-body'); const L = pfList(), d = pfG.draft;
-  gate.dataset.screen = pfG.screen; gate.classList.remove('plus');
-  const pill = (txt, attrs, cls = '') => `<button class="pp ${cls}" ${attrs}>${esc(txt)}</button>`;
+  gate.dataset.screen = pfG.screen; gate.classList.remove('plus'); gate.classList.add('pc');
+  clearInterval(pfFeatTimer);
+  const pill = (txt, attrs, cls = '') => `<button class="pc-pill ${cls}" ${attrs}>${esc(txt)}</button>`;
+  const back = `<button class="pc-back" data-pf-back aria-label="Volver"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 7.5 12l7 7"/></svg></button>`;
+  const pencil = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
+  // ¿Quién está mirando? (como Peacock en la web)
   if (pfG.screen === 'pick'){
-    const cur = S.profile || L[0];
-    const feats = shuffled(published().filter(t => t.backdrop && t.logo), 'pf-feat').slice(0, 8), feat = feats[0];
-    el.innerHTML = `<div class="pk ${feat ? '' : 'nofeat'}">
-      ${feats.map((f, i) => `<div class="pk-bg ${i ? '' : 'on'} ${i % 2 ? 'l' : ''}" data-i="${i}" ${i ? `data-bg="${esc(f.backdrop)}"` : `style="background-image:url('${esc(f.backdrop)}')"`}></div>`).join('')}
-      ${feats.map((f, i) => `<div class="pk-ft ${i ? '' : 'on'}" data-i="${i}"><img src="${esc(f.logo)}" alt="${esc(f.title)}" loading="${i ? 'lazy' : 'eager'}"><small>${esc([(f.genres || [])[0], f.year].filter(Boolean).join('  ·  '))}</small></div>`).join('')}
-      <div class="pk-blue"><i style="left:22%;top:24%"></i><i style="left:44%;top:58%"></i><i style="left:30%;top:80%"></i><i style="left:64%;top:20%"></i><i style="left:82%;top:72%"></i>
-        <div class="pk-new"><h2>Creá hasta ${PF_MAX} perfiles</h2><p>Cada persona de tu casa va a tener sus propias recomendaciones según lo que le gusta mirar.</p></div></div>
-      <div class="pk-shade"></div>
-      <h1 class="pk-h">¿Quién está mirando?</h1>
-      <div class="pk-list" data-cur="${esc(cur?.id || '')}">${L.map(p => `<div class="pk-it ${p.id === cur?.id ? 'cur' : ''}"><button class="pk-ed" data-pf-edit="${esc(p.id)}" aria-label="Editar ${esc(p.name)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg></button>
-          <button class="pk-p" data-pf-use="${esc(p.id)}" data-glow="${esc(p.avatar || '')}"><span class="pk-halo"></span>${pfAv(p, 'xl')}<span class="pk-n">${esc(p.name)}</span></button></div>`).join('')}
-        ${L.length < PF_MAX ? `<div class="pk-it"><span class="pk-ed-sp"></span><button class="pk-p pk-add" data-pf-gate="new" data-plus="1" aria-label="Agregar perfil"><span class="pf-av xl pf-add">+</span></button></div>` : ''}</div>
-      <img class="pk-logo" src="${esc(S.site.logo || LANDING_LOGO)}" alt="">
-      ${Store_askable() ? '' : `<div class="pk-tr">${pill('⚙  Mi cuenta', 'data-pf-gate="close"')}</div>`}
+    el.innerHTML = `<div class="pc-scr pc-blue">
+      <img class="pc-logo" src="${esc(S.site.logo || LANDING_LOGO)}" alt="">
+      ${Store_askable() ? '' : `<button class="pc-acc" data-pf-gate="close"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>MI CUENTA</button>`}
+      <h1 class="pc-title">¿Quién está mirando?</h1>
+      <div class="pc-row">${L.map(p => `<div class="pc-it">
+          <button class="pc-p" data-pf-use="${esc(p.id)}" data-glow="${esc(p.avatar || '')}"><span class="pc-ring">${pfAv(p, 'xl')}</span><span class="pc-n">${esc(p.name)}</span></button>
+          <button class="pc-ed" data-pf-edit="${esc(p.id)}" aria-label="Editar ${esc(p.name)}" title="Editar perfil">${pencil}</button></div>`).join('')}
+        ${L.length < PF_MAX ? `<div class="pc-it"><button class="pc-p" data-pf-gate="new"><span class="pc-ring"><span class="pf-av xl pc-plus"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M12 3v18M3 12h18"/></svg></span></span><span class="pc-n">Nuevo perfil</span></button></div>` : ''}</div>
     </div>`;
-    pfSetGlow(cur?.avatar);
-    clearInterval(pfFeatTimer);
-    if (feats.length > 1){ let fi = 0;
-      const prep = i => { const b = el.querySelector(`.pk-bg[data-i="${i}"]`); if (b?.dataset.bg){ b.style.backgroundImage = `url('${b.dataset.bg}')`; delete b.dataset.bg; } };
-      prep(1);
-      pfFeatTimer = setInterval(() => { if (!el.isConnected){ clearInterval(pfFeatTimer); return; }
-        const nx = (fi + 1) % feats.length; prep(nx); prep((nx + 1) % feats.length);
-        el.querySelectorAll('.pk-bg,.pk-ft').forEach(x => x.classList.toggle('on', +x.dataset.i === nx)); fi = nx; }, 9000); }
-    el.querySelectorAll('.pk-p[data-glow]').forEach(b => pfGlow(b.dataset.glow).then(c => b.style.setProperty('--c', c)));
+    el.querySelectorAll('.pc-p[data-glow]').forEach(b => pfGlow(b.dataset.glow).then(c => b.style.setProperty('--c', c)));
     return;
   }
+  // elegí tu avatar: fila grande que se recorre con las flechas
   if (pfG.screen === 'avatar'){
     const all = [...new Set(pfAvatars())];
-    el.innerHTML = `<div class="av-step"><div class="st-h"><button class="pf-backbtn" data-pf-back aria-label="Volver">←</button><h1>Elegí tu foto</h1></div>
-      <div class="av-glow"></div>
-      <div class="av-car">${all.map(u => `<button class="av-o ${u === d.avatar ? 'on' : ''}" data-pf-av="${esc(u)}" data-glow="${esc(u)}"><span class="pf-av" style="background-image:url('${esc(u)}')"></span></button>`).join('')}</div>
-      <p class="av-hint">Pasá por las fotos y tocá la que quieras</p></div>`;
-    pfSetGlow(d.avatar);
-    requestAnimationFrame(() => { const on = el.querySelector('.av-o.on'); on?.scrollIntoView({ inline: 'center', block: 'nearest' }); pfAvGlowAt(on); });
+    el.innerHTML = `<div class="pc-scr pc-blue">${back}
+      <h1 class="pc-h">Elegí tu avatar</h1>
+      <div class="pc-car-w"><button class="pc-arr l" data-pc-scroll="-1" aria-label="Anteriores"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M15 4 7 12l8 8"/></svg></button>
+        <div class="pc-car">${all.map(u => `<button class="pc-av ${u === d.avatar ? 'on' : ''}" data-pf-av="${esc(u)}" aria-label="Elegir esta foto"><span class="pf-av xl" style="background-image:url('${esc(u)}')"></span></button>`).join('')}</div>
+        <button class="pc-arr r" data-pc-scroll="1" aria-label="Siguientes"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m9 4 8 8-8 8"/></svg></button></div>
+    </div>`;
+    const car = el.querySelector('.pc-car'), sync = () => { el.querySelector('.pc-arr.l').hidden = car.scrollLeft < 8; el.querySelector('.pc-arr.r').hidden = car.scrollLeft + car.clientWidth > car.scrollWidth - 8; };
+    car.addEventListener('scroll', sync, { passive: true });
+    requestAnimationFrame(() => { el.querySelector('.pc-av.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }); sync(); });
     return;
   }
+  // nombre: el color de la foto entra desde la derecha
   if (pfG.screen === 'name'){
-
-    el.innerHTML = `<div class="nm-step"><div class="nm-tint"></div><div class="st-h"><button class="pf-backbtn" data-pf-back aria-label="Volver">←</button><h1>${d.isNew ? '¿Cómo se llama el perfil?' : 'Editar perfil'}</h1></div>
-      <button class="nm-av" data-pf-pick aria-label="Cambiar la foto">${pfAv({ ...d, name: d.name || '?' }, 'xl')}<small>CAMBIAR FOTO</small></button>
-      <div class="nm-line"><input class="nm-in" maxlength="20" value="${esc(d.name)}" placeholder="" data-pf-name autocomplete="off" spellcheck="false"></div>
-      <div class="nm-kb">${nmKeys()}</div>
-      <div class="nm-foot">${d.isNew ? pill('Siguiente', 'data-pf-next') : pill('Guardar', 'data-pf-save') + pill('Gustos', 'data-pf-next') + (d.id !== 'main' ? pill('Eliminar perfil', 'data-pf-del', 'danger') : '')}</div></div>`;
+    el.innerHTML = `<div class="pc-scr pc-tint">${back}
+      <h1 class="pc-h">${d.isNew ? '¿Cómo se llama el perfil?' : 'Editar perfil'}</h1>
+      <button class="pc-bigav" data-pf-pick aria-label="Cambiar la foto">${pfAv({ ...d, name: d.name || '?' }, 'xl')}<small>CAMBIAR FOTO</small></button>
+      <div class="pc-name"><input maxlength="20" value="${esc(d.name)}" data-pf-name autocomplete="off" spellcheck="false" aria-label="Nombre del perfil"></div>
+      <div class="pc-foot nm-foot ${d.isNew && !d.name.trim() ? 'empty' : ''}">${d.isNew ? pill('Siguiente', 'data-pf-next') : pill('Guardar', 'data-pf-save') + pill('Gustos', 'data-pf-next') + (d.id !== 'main' ? pill('Eliminar perfil', 'data-pf-del', 'danger') : '')}</div>
+    </div>`;
     pfSetGlow(d.avatar);
     const inp = el.querySelector('[data-pf-name]'); setTimeout(() => { inp?.focus(); inp?.setSelectionRange(inp.value.length, inp.value.length); }, 60);
     return;
   }
-  // gustos: hasta 5, en bloques de 3 × 2 por género que se recorren para el costado
+  // gustos: hasta 5, una fila de 6 por género
   const pub = published().filter(t => t.poster);
   const used = new Set();
   const gs = Object.entries(pub.flatMap(t => t.genres || []).reduce((m, g) => (m[g] = (m[g] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]).map(x => x[0]);
   if (!pfG.groups) pfG.groups = gs.map(g => { const l = shuffled(pub.filter(t => (t.genres || []).includes(g) && !used.has(t.id)), 'pfg-' + g).slice(0, 6); l.forEach(t => used.add(t.id)); return l.length >= 3 ? { g, l } : null; }).filter(Boolean).slice(0, 8);
   const G = pfG.groups, n = d.likes.length;
-  el.innerHTML = `<div class="ts-step"><div class="ts-tint"></div><div class="st-h"><button class="pf-backbtn" data-pf-back aria-label="Volver">←</button><h1>Elegí hasta 5 títulos que te interesen<br>para tener mejores recomendaciones</h1></div>
-    <div class="ts-g">${G.map((x, i) => `<button class="${i === (pfG.gi || 0) ? 'on' : ''}" data-pf-genre="${i}">${esc(x.g)}</button>`).join('')}</div>
-    <div class="ts-row">${G.map((x, i) => `<div class="ts-blk" data-blk="${i}">${x.l.map(t => `<button class="pf-po ${d.likes.includes(t.id) ? 'on' : ''}" data-pf-like="${esc(t.id)}" aria-pressed="${d.likes.includes(t.id)}" title="${esc(t.title)}"><span style="background-image:url('${esc(t.poster)}')"></span><i>✓</i></button>`).join('')}</div>`).join('')}</div>
-    <div class="ts-foot">${pill(n ? 'Listo' : 'Saltear', 'data-pf-save', n ? 'y' : '')}<span class="pf-sp"></span><span class="pf-count"><b>${n}</b> ${n === 1 ? 'título elegido' : 'títulos elegidos'}</span></div></div>`;
+  el.innerHTML = `<div class="pc-scr pc-tint pc-taste">${back}
+    <h1 class="pc-title sm">Elegí hasta 5 títulos que te interesen<br>para tener mejores recomendaciones</h1>
+    ${G.map(x => `<section class="pc-g"><h2>${esc(x.g)}</h2><div class="pc-gl">${x.l.map(t => `<button class="pc-po ${d.likes.includes(t.id) ? 'on' : ''}" data-pf-like="${esc(t.id)}" aria-pressed="${d.likes.includes(t.id)}" title="${esc(t.title)}"><span style="background-image:url('${esc(t.poster)}')"></span><i><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></i></button>`).join('')}</div></section>`).join('')}
+    <div class="pc-bar"><span class="pf-count"><b>${n}</b> ${n === 1 ? 'título elegido' : 'títulos elegidos'}</span><span class="pf-sp"></span>${pill('Saltear', 'data-pf-skip')}${pill('Listo', 'data-pf-save', 'y pc-done' + (n ? '' : ' dim'))}</div>
+  </div>`;
   pfSetGlow(d.avatar);
 }
 function pfAvGlowAt(b){ const g = document.getElementById('pfGate'); if (!b || !g) return; const r = b.getBoundingClientRect(); g.style.setProperty('--gx', (r.left + r.width / 2) + 'px'); g.style.setProperty('--gy', (r.top + r.height / 2) + 'px'); }
@@ -3946,10 +3975,10 @@ document.addEventListener('focusin', e => { const b = e.target.closest?.('#pfGat
 document.addEventListener('scroll', e => { if (e.target.classList?.contains('av-car')) pfAvGlowAt(e.target.querySelector('.av-o.on')); }, true);
 document.addEventListener('input', e => {
   if (!pfG) return;
-  if (e.target.dataset.pfName != null){ pfG.draft.name = e.target.value.trimStart(); }
+  if (e.target.dataset.pfName != null){ pfG.draft.name = e.target.value.trimStart(); document.querySelector('.pc-foot')?.classList.toggle('empty', pfG.draft.isNew && !e.target.value.trim()); }
   if (e.target.dataset.pfQ != null){ pfG.q = e.target.value; const pos = e.target.selectionStart; pfGateDraw(); const n = document.querySelector('[data-pf-q]'); if (n){ n.focus(); n.setSelectionRange(pos, pos); } }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Enter' && pfG && e.target.dataset?.pfName != null){ e.preventDefault(); document.querySelector('.nm-foot .pp')?.click(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && pfG && e.target.dataset?.pfName != null){ e.preventDefault(); document.querySelector('.nm-foot button')?.click(); } });
 async function pfSaveDraft(btn){
   const dr = pfG.draft; dr.name = (dr.name || '').trim().slice(0, 20); if (!dr.name){ toast('Ponele un nombre', true); pfG.screen = 'name'; pfGateDraw(); return; }
   pfG.busy = true; if (btn) btn.disabled = true;
@@ -3962,13 +3991,15 @@ async function pfSaveDraft(btn){
   catch(err){ pfG.busy = false; if (btn) btn.disabled = false; toast('No se pudo guardar el perfil', true); }
 }
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-pf-use],[data-pf-gate],[data-pf-edit],[data-pf-av],[data-pf-pick],[data-pf-next],[data-pf-back],[data-pf-like],[data-pf-save],[data-pf-del],[data-pf-genre],[data-pf-key]');
+  const b = e.target.closest('[data-pf-use],[data-pf-gate],[data-pf-edit],[data-pf-av],[data-pf-pick],[data-pf-next],[data-pf-back],[data-pf-like],[data-pf-save],[data-pf-del],[data-pf-genre],[data-pf-key],[data-pf-skip],[data-pc-scroll]');
   if (!b || !S.session) return;
   const d = b.dataset;
   if (d.pfUse){ const p = pfList().find(x => x.id === d.pfUse); if (p){ S.profileChosen = true; pfUse(p, !!b.closest('#pfGate')); } return; }
   if (d.pfGate){ if (d.pfGate === 'close'){ pfGateClose(); try { sessionStorage.setItem('rv.pf.ok', '1'); } catch(_){} return; } pfGateOpen(d.pfGate === 'manage' ? 'pick' : d.pfGate); return; }
   if (!pfG) return;
   if (d.pfEdit){ pfGateOpen('edit', d.pfEdit); return; }
+  if (d.pcScroll){ const c = document.querySelector('.pc-car'); if (c) c.scrollBy({ left: +d.pcScroll * c.clientWidth * .8, behavior: 'smooth' }); return; }
+  if ('pfSkip' in d){ pfG.draft.likes = []; pfSaveDraft(b); return; }
   if (d.pfAv){ pfG.draft.avatar = d.pfAv; pfG.screen = 'name'; pfGateDraw(); return; }
   if ('pfPick' in d){ pfG.screen = 'avatar'; pfGateDraw(); return; }
   if ('pfBack' in d){ const s = pfG.screen, dr = pfG.draft;
@@ -3985,7 +4016,7 @@ document.addEventListener('click', async e => {
   if (d.pfLike){ const L = pfG.draft.likes; const i = L.indexOf(d.pfLike); if (i < 0 && L.length >= 5){ toast('Podés elegir hasta 5'); return; }
     i < 0 ? L.push(d.pfLike) : L.splice(i, 1); document.querySelectorAll(`[data-pf-like="${CSS.escape(d.pfLike)}"]`).forEach(x => { x.classList.toggle('on', i < 0); x.setAttribute('aria-pressed', i < 0); });
     const c = document.querySelector('.pf-count'); if (c) c.innerHTML = `<b>${L.length}</b> ${L.length === 1 ? 'título elegido' : 'títulos elegidos'}`;
-    const sv = document.querySelector('.ts-foot [data-pf-save]'); if (sv){ sv.textContent = L.length ? 'Listo' : 'Saltear'; sv.classList.toggle('y', !!L.length); } return; }
+    document.querySelector('.pc-done')?.classList.toggle('dim', !L.length); return; }
   if ('pfDel' in d){ if (!b.dataset.sure){ b.dataset.sure = 1; b.textContent = '¿Seguro? Se borra su lista y su progreso'; return; }
     const id = pfG.draft.id; const L = pfList().filter(p => p.id !== id);
     try { await pfSave(L);
@@ -5088,7 +5119,7 @@ function routeFromPath(){
   if (parts.length === 2 && parts[0] === 'persona'){ S.personSlug = parts[1]; return 'persona'; }
   if (parts.length === 2 && parts[0] === 'coleccion'){ S.collSlug = parts[1]; return 'coleccion'; }
   if (parts.length === 2 && (parts[0] === 'serie' || parts[0] === 'pelicula')){ S.titleKind = parts[0]; S.titleSlug = parts[1]; return 'title'; }
-  if (parts.length === 1 && ['series','peliculas','admin','mi-lista','activar','en-vivo'].includes(parts[0])) return parts[0];
+  if (parts.length === 1 && ['series','peliculas','admin','mi-lista','activar','en-vivo','buscar'].includes(parts[0])) return parts[0];
   return 'home';
 }
 function currentTitleId(){
@@ -5098,7 +5129,7 @@ function currentTitleId(){
 function onRoute(){
   const r = routeFromPath();
   S.route = r; S.genre=''; S.tpTab=''; S.tpSeason=0;
-  if (r==='admin'){ S.q=''; document.getElementById('q').value=''; }
+  if (r !== 'buscar'){ S.q=''; document.getElementById('q').value=''; }
   render(); window.scrollTo(0,0);
 }
 function navigate(path){
@@ -5175,6 +5206,7 @@ function render(){
   else if ((shutPending || !S.loaded.t || (S.sb && !S.authReady && S.route==='home')) && S.route!=='admin') html = `<div class="skel" aria-hidden="true"><div class="skel-hero"></div><div class="skel-row"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>`;
   else if (S.route==='admin') html = renderAdmin();
   else if (isLanding()) html = renderLanding();
+  else if (S.route==='buscar') html = renderSearchPage();
   else if (S.q.trim()) html = renderSearch();
   else if (S.route==='title'){ const tid = currentTitleId(); html = renderTitlePage(tid); trackView(tid); }
   else if (S.route==='mi-lista') html = renderMyList();
@@ -5188,6 +5220,8 @@ function render(){
   if (landNow && app.firstElementChild && app.firstElementChild.classList.contains('landing')){ const tpl = document.createElement('div'); tpl.innerHTML = html; try { morph(app, tpl); } catch { app.innerHTML = html; } }
   else app.innerHTML = html + (S.route==='admin' || landNow ? '' : renderFooter());
   hydrate(app); logoFallbacks(app); applyTints(app); startHero(); startLanding(); slideChips(); slideNav();
+  if (S.route==='buscar' && !S.playerOpen && !document.getElementById('pfGate')){ const i = document.getElementById('sq'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+  document.getElementById('searchToggle')?.classList.toggle('on', S.route==='buscar');
 }
 
 document.getElementById('q').addEventListener('input', e => { S.q = e.target.value; if (S.route==='admin'){ history.pushState(null,'','/'); S.route='home'; } render(); });
@@ -5205,8 +5239,7 @@ syncTop();
 
 /* ---------- boot ---------- */
 document.getElementById('searchToggle')?.addEventListener('click', () => {
-  const top = document.querySelector('.top'); const on = !top.classList.contains('searching');
-  top.classList.toggle('searching', on); if (on) document.getElementById('q').focus(); else { const q = document.getElementById('q'); if (q.value){ q.value=''; S.q=''; render(); } }
+  if (S.route === 'buscar'){ if (history.length > 1) history.back(); else navigate('/'); } else navigate('/buscar');
 });
 
 try { localStorage.removeItem('rv-theme2'); } catch {}
