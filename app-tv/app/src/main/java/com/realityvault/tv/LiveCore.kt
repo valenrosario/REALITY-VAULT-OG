@@ -43,6 +43,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
@@ -340,6 +341,53 @@ fun ccLines(text: String, max: Int = 32, upper: Boolean = true): List<String> {
 
 private class LiveQ { var next = 0; var tag = 0L }
 
+/**
+ * Qué archivo usa la emisión en vivo para cada video. Los MKV y TS tienen al lado su copia ".web.mp4"
+ * (H.264 + AAC estéreo, la arma GitHub solo) que cualquier tele reproduce sin problemas: se usa esa.
+ * Si un archivo falla, se prueba el otro; si fallan los dos, ese video se saltea un rato (no se queda en negro).
+ */
+object LiveUrls {
+    private val use = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val tried = java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+    private val deadAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val noWebAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val rx = Regex("\\.(mkv|ts|m2ts|mts|mp4|m4v|mov)(?=[?#]|$)", RegexOption.IGNORE_CASE)
+    private fun webOf(u: String): String? = if (rx.containsMatchIn(u) && !u.substringBefore('?').lowercase().endsWith(".web.mp4")) rx.replace(u, ".web.mp4") else null
+    fun pick(u: String): String = use[u] ?: u
+    /** Un video que no se pudo reproducir de ninguna forma (se vuelve a probar a los 10 minutos). */
+    fun isDead(u: String): Boolean {
+        val t = deadAt[u] ?: return false
+        if (System.currentTimeMillis() - t > 600_000) { deadAt.remove(u); tried.remove(u); use.remove(u); return false }
+        return true
+    }
+    /** Revisa una sola vez qué copias para la web existen. */
+    suspend fun ensure(urls: Collection<String>) = kotlinx.coroutines.withTimeoutOrNull(5000) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.coroutineScope {
+            val now = System.currentTimeMillis()
+            // las que no tenían copia se vuelven a mirar cada 15 minutos (la copia se arma sola en la nube)
+            urls.distinct().filter { webOf(it) != null && (it !in use || (noWebAt[it]?.let { t -> now - t > 900_000 } == true)) }.map { u ->
+                async {
+                    val w = webOf(u)!!
+                    if (exists(w)) { use[u] = w; noWebAt.remove(u); tried[u]?.remove(w) }
+                    else { if (u !in use) use[u] = u; noWebAt[u] = now; tried.getOrPut(u) { java.util.concurrent.ConcurrentHashMap.newKeySet() } += w }
+                }
+            }.forEach { it.await() }
+        }
+    } }
+    private fun exists(u: String): Boolean = runCatching {
+        val c = java.net.URL(u).openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "HEAD"; c.connectTimeout = 6000; c.readTimeout = 6000
+        try { c.responseCode in 200..299 } finally { c.disconnect() }
+    }.getOrDefault(false)
+    /** El archivo de u falló: pasa al otro. Devuelve false si ya no queda ninguno para probar. */
+    fun failed(u: String): Boolean {
+        val cur = pick(u)
+        val t = tried.getOrPut(u) { java.util.concurrent.ConcurrentHashMap.newKeySet() }; t += cur
+        val other = listOfNotNull(webOf(u), u).firstOrNull { it !in t }
+        return if (other != null) { use[u] = other; true } else { deadAt[u] = System.currentTimeMillis(); false }
+    }
+}
+
 /** Caché en disco solo para las publicidades (son cortas y se repiten): el resto de los videos va directo. */
 @OptIn(UnstableApi::class)
 private object AdCache {
@@ -406,6 +454,7 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
     DisposableEffect(player) { onDispose { player.release() } }
     // trae la grilla y la hora del servidor al sintonizar y cada 2 minutos (si cambió, se resintoniza sola)
     LaunchedEffect(Unit) { while (true) { Store.refreshLive(); delay(120_000) } }
+    LaunchedEffect(schedKey) { while (true) { delay(300_000); LiveUrls.ensure(sc.segs.map { it.url }) } }
     val q = remember { LiveQ() }
     var segIdx by remember { mutableIntStateOf(-1) }
     var cue by remember { mutableStateOf("") }
@@ -419,7 +468,7 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
         val clip = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionMs((sg.from * 1000).toLong())
             .setEndPositionMs(if (sg.to > sg.from) (sg.to * 1000).toLong() else M3C.TIME_END_OF_SOURCE).build()
-        val b = MediaItem.Builder().setUri(sg.url).setMediaId("${q.tag++}:$i").setClippingConfiguration(clip)
+        val b = MediaItem.Builder().setUri(LiveUrls.pick(sg.url)).setMediaId("${q.tag++}:$i").setClippingConfiguration(clip)
         if (sg.url.substringBefore('?').lowercase().endsWith(".m3u8")) b.setMimeType(MimeTypes.APPLICATION_M3U8)
         if (!sg.ad && ch.captions && sg.subs.startsWith("http")) {
             val mime = if (sg.subs.substringBefore('?').lowercase().endsWith(".srt")) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT
@@ -436,7 +485,9 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
     /** Sintoniza: arranca en el tramo y el segundo que se están emitiendo ahora mismo. */
     fun tune() {
         if (sc.segs.isEmpty()) return
-        val (i, off, _) = liveAt(sc, ch)
+        var (i, off, _) = liveAt(sc, ch)
+        // si lo que va al aire no se puede reproducir, se pasa al video siguiente que sí
+        run { val n0 = sc.segs.size; var k = 0; while (k < n0 && LiveUrls.isDead(sc.segs[i].url)) { i = (i + 1) % n0; off = 0.0; k++ } }
         failed = false; cue = ""
         q.next = i
         player.clearMediaItems()
@@ -457,13 +508,25 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
             override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) {
                 cue = cueGroup.cues.joinToString("\n") { it.text?.toString().orEmpty() }.trim()
             }
-            override fun onPlayerError(error: PlaybackException) { failed = true }
+            override fun onPlayerError(error: PlaybackException) {
+                // ese archivo no anduvo: la próxima vez se usa el otro (o se saltea ese video)
+                sc.segs.getOrNull(idxOf(player.currentMediaItem))?.let { LiveUrls.failed(it.url) }
+                failed = true
+            }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                // el aparato no puede mostrar ese video (solo se escucharía con la pantalla en negro): se cambia de archivo
+                val vids = tracks.groups.filter { it.type == M3C.TRACK_TYPE_VIDEO }
+                if (vids.isNotEmpty() && vids.none { it.isSupported }) {
+                    sc.segs.getOrNull(idxOf(player.currentMediaItem))?.let { LiveUrls.failed(it.url) }
+                    failed = true
+                }
+            }
         }
         player.addListener(l)
         onDispose { player.removeListener(l) }
     }
     // al cambiar de canal (o si cambió la programación en el panel) se vuelve a sintonizar
-    LaunchedEffect(schedKey) { tune(); onTune() }
+    LaunchedEffect(schedKey) { LiveUrls.ensure(sc.segs.map { it.url }); tune(); onTune() }
     // Control de sincronía con el horario. Nunca vuelve para atrás en medio de un programa (eso repetía escenas):
     //  - en una tanda o en los primeros segundos de un bloque corrige enseguida (no se nota);
     //  - en medio de un programa solo salta si quedó muy atrasado (internet lento) o muy desfasado;
@@ -472,7 +535,7 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
         var stuck = 0
         while (true) {
             delay(4000)
-            if (failed) { delay(3000); tune(); continue }
+            if (failed) { delay(800); tune(); continue }
             val st = player.playbackState
             stuck = if (st == M3Player.STATE_BUFFERING) stuck + 1 else 0
             val i = idxOf(player.currentMediaItem)
@@ -480,7 +543,8 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
             if (st == M3Player.STATE_READY) {
                 val pos = player.currentPosition / 1000.0
                 val actual = sc.starts[i] + pos
-                val (_, _, exp) = liveAt(sc, ch)
+                val (ei, _, exp) = liveAt(sc, ch)
+                if (LiveUrls.isDead(sc.segs[ei].url)) continue   // lo que va al aire se salteó: no se vuelve ahí
                 var diff = exp - actual
                 if (diff > sc.cycle / 2) diff -= sc.cycle
                 if (diff < -sc.cycle / 2) diff += sc.cycle

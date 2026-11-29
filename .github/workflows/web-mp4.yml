@@ -24,6 +24,28 @@ jobs:
       - name: Herramientas
         run: |
           curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+      - name: Revisar copias web viejas (que la tele las pueda pasar sin cortes)
+        run: |
+          # Las copias de antes copiaban el video tal cual: algunas quedaron en 4K, entrelazadas o con
+          # muchísimos Mbps y la tele no las pasaba bien. Se revisan de a 60 por vez (las que ya están bien
+          # se anotan en _rv/web-ok.txt) y las que no cumplen se borran para que se vuelvan a hacer abajo.
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg jq >/dev/null
+          rclone cat "r2:$BUCKET/_rv/web-ok.txt" > ok.txt 2>/dev/null || : > ok.txt
+          rclone lsf "r2:$BUCKET" -R --files-only --format "sp" --separator "|" | grep -i '\.web\.mp4$' > webs.txt || true
+          n=0; : > newok.txt
+          while IFS='|' read -r size f <&3; do
+            grep -qxF "$f" ok.txt && continue
+            n=$((n+1)); [ $n -gt 60 ] && break
+            info=$(rclone cat --count 12000000 "r2:$BUCKET/$f" </dev/null | ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,field_order:format=duration -of json -i pipe:0 2>/dev/null || echo '{}')
+            v=$(echo "$info" | jq -r '.streams[0].codec_name // ""'); w=$(echo "$info" | jq -r '.streams[0].width // 0'); h=$(echo "$info" | jq -r '.streams[0].height // 0')
+            fo=$(echo "$info" | jq -r '.streams[0].field_order // ""'); d=$(echo "$info" | jq -r '.format.duration // "0"' | cut -d. -f1)
+            [ -z "$v" ] && { echo "sin datos: $f"; continue; }
+            br=0; [ "${d:-0}" -gt 0 ] && br=$(( size * 8 / d ))
+            if [ "$v" != "h264" ] || [ "$w" -gt 1920 ] || [ "$h" -gt 1088 ] || [ "$br" -gt 14000000 ] || [[ "$fo" =~ ^(tt|bb|tb|bt)$ ]]; then
+              echo "Rehacer: $f ($v ${w}x${h} $fo $((br/1000000)) Mbps)"; rclone deletefile "r2:$BUCKET/$f" </dev/null || true
+            else echo "$f" >> newok.txt; fi
+          done 3< webs.txt
+          if [ -s newok.txt ]; then cat ok.txt newok.txt > ok2.txt; rclone copyto ok2.txt "r2:$BUCKET/_rv/web-ok.txt" </dev/null; fi
       - name: Buscar MKV y TS sin versión web
         id: todo
         run: |
@@ -35,13 +57,26 @@ jobs:
             if echo "$f" | grep -qiE '\.(ts|m2ts|mts)$' && grep -qxF "$d" hlsdirs.txt; then continue; fi
             grep -qxF "${f%.*}.web.mp4" all.txt || echo "$f"
           done > todo.txt
+          # MP4 subidos desde el panel (videos sueltos, tráileres, publicidades): si están en 4K o no son H.264,
+          # también se les hace la copia liviana para la tele. Cada uno se revisa una sola vez.
+          rclone cat "r2:$BUCKET/_rv/web-ok.txt" > ok.txt 2>/dev/null || : > ok.txt
+          : > mp4ok.txt; n=0
+          grep -iE '^banners/.*\.(mp4|m4v|mov)$' all.txt | grep -viE '\.web\.mp4$' | while IFS= read -r f; do
+            grep -qxF "$f" ok.txt && continue
+            grep -qxF "${f%.*}.web.mp4" all.txt && continue
+            n=$((n+1)); [ $n -gt 80 ] && break
+            info=$(rclone cat --count 12000000 "r2:$BUCKET/$f" </dev/null | ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height -of csv=p=0 -i pipe:0 2>/dev/null | head -1)
+            [ -z "$info" ] && { echo "$f" >> mp4ok.txt; continue; }
+            IFS=, read -r v w h <<< "$info"
+            if [ "$v" != "h264" ] || [ "${w:-0}" -gt 1920 ] || [ "${h:-0}" -gt 1088 ]; then echo "$f" >> todo.txt; else echo "$f" >> mp4ok.txt; fi
+          done
+          if [ -s mp4ok.txt ]; then cat ok.txt mp4ok.txt > ok3.txt; rclone copyto ok3.txt "r2:$BUCKET/_rv/web-ok.txt" </dev/null; fi
           echo "Pendientes: $(wc -l < todo.txt)"
           echo "n=$(wc -l < todo.txt)" >> "$GITHUB_OUTPUT"
       - name: Liberar espacio
         if: steps.todo.outputs.n != '0'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
           df -h . | tail -1
       - name: Convertir
         if: steps.todo.outputs.n != '0'
@@ -58,13 +93,22 @@ jobs:
             fi
             v=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 in.vid)
             a=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 in.vid)
-            case "$v" in
-              h264|vp9|av1) VO=(-c:v copy) ;;
-              hevc) VO=(-c:v copy -tag:v hvc1) ;;
-              *) VO=(-c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p) ;;
-            esac
+            w=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 in.vid); w=${w:-0}
+            h=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 in.vid); h=${h:-0}
+            fo=$(ffprobe -v error -select_streams v:0 -show_entries stream=field_order -of csv=p=0 in.vid)
+            d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 in.vid | cut -d. -f1)
+            br=0; [ "${d:-0}" -gt 0 ] && br=$(( $(stat -c %s in.vid) * 8 / d ))
+            # Se copia el video solo si es H.264 hasta 1080p, no entrelazado y liviano (hasta 14 Mbps):
+            # así la tele, el celular y el navegador lo pasan sin cortes. Si no, se recomprime a H.264 1080p.
+            if [ "$v" = "h264" ] && [ "$w" -le 1920 ] && [ "$h" -le 1088 ] && [ "$br" -le 14000000 ] && ! [[ "$fo" =~ ^(tt|bb|tb|bt)$ ]]; then
+              VO=(-c:v copy)
+            else
+              VF="scale='min(1920,iw)':'min(1080,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
+              [[ "$fo" =~ ^(tt|bb|tb|bt)$ ]] && VF="bwdif=0:-1:0,$VF"
+              VO=(-vf "$VF" -c:v libx264 -preset veryfast -crf 21 -maxrate 8M -bufsize 16M -profile:v high -level:v 4.1 -pix_fmt yuv420p -g 96)
+            fi
             if [ "$a" = "aac" ]; then AO=(-c:a copy); else AO=(-c:a aac -ac 2 -b:a 192k); fi
-            echo "video=$v audio=$a"
+            echo "video=$v ${w}x${h} $fo $((br/1000000)) Mbps audio=$a → ${VO[*]:0:2}"
             if ffmpeg -nostdin -hide_banner -loglevel error -y -i in.vid -avoid_negative_ts make_zero -map 0:v:0 -map 0:a:0? "${VO[@]}" "${AO[@]}" -sn -dn -map_chapters -1 -movflags +faststart out.mp4; then
               if rclone copyto out.mp4 "r2:$BUCKET/$out" --header-upload "Content-Type: video/mp4" </dev/null; then echo "OK"
               else echo "::warning::No se pudo subir $out"; fails=$((fails+1)); fi
