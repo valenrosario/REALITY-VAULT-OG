@@ -27,15 +27,17 @@ jobs:
       - name: Revisar copias web viejas (que la tele las pueda pasar sin cortes)
         run: |
           # Las copias de antes copiaban el video tal cual: algunas quedaron en 4K, entrelazadas o con
-          # muchísimos Mbps y la tele no las pasaba bien. Se revisan de a 60 por vez (las que ya están bien
+          # muchísimos Mbps y la tele no las pasaba bien. Se revisan de a 200 por vez (las que ya están bien
           # se anotan en _rv/web-ok.txt) y las que no cumplen se borran para que se vuelvan a hacer abajo.
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg jq >/dev/null
           rclone cat "r2:$BUCKET/_rv/web-ok.txt" > ok.txt 2>/dev/null || : > ok.txt
-          rclone lsf "r2:$BUCKET" -R --files-only --format "sp" --separator "|" | grep -i '\.web\.mp4$' > webs.txt || true
+          rclone lsf "r2:$BUCKET" -R --files-only --format "sp" --separator "|" | grep -i '\.web\.mp4$' > webs0.txt || true
+          # primero lo subido desde el panel (videos sueltos del canal en vivo, tráileres, publicidades)
+          { grep '|banners/' webs0.txt || true; grep -v '|banners/' webs0.txt || true; } > webs.txt
           n=0; : > newok.txt
           while IFS='|' read -r size f <&3; do
             grep -qxF "$f" ok.txt && continue
-            n=$((n+1)); [ $n -gt 60 ] && break
+            n=$((n+1)); [ $n -gt 200 ] && break
             info=$(rclone cat --count 12000000 "r2:$BUCKET/$f" </dev/null | ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,field_order:format=duration -of json -i pipe:0 2>/dev/null || echo '{}')
             v=$(echo "$info" | jq -r '.streams[0].codec_name // ""'); w=$(echo "$info" | jq -r '.streams[0].width // 0'); h=$(echo "$info" | jq -r '.streams[0].height // 0')
             fo=$(echo "$info" | jq -r '.streams[0].field_order // ""'); d=$(echo "$info" | jq -r '.format.duration // "0"' | cut -d. -f1)
