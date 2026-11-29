@@ -365,11 +365,11 @@ object LiveUrls {
         kotlinx.coroutines.coroutineScope {
             val now = System.currentTimeMillis()
             // las que no tenían copia se vuelven a mirar cada 15 minutos (la copia se arma sola en la nube)
-            urls.distinct().filter { webOf(it) != null && (it !in use || (noWebAt[it]?.let { t -> now - t > 900_000 } == true)) }.map { u ->
+            urls.distinct().filter { webOf(it) != null && (!use.containsKey(it) || (noWebAt[it]?.let { t -> now - t > 900_000 } == true)) }.map { u ->
                 async {
                     val w = webOf(u)!!
                     if (exists(w)) { use[u] = w; noWebAt.remove(u); tried[u]?.remove(w) }
-                    else { if (u !in use) use[u] = u; noWebAt[u] = now; tried.getOrPut(u) { java.util.concurrent.ConcurrentHashMap.newKeySet() } += w }
+                    else { if (!use.containsKey(u)) use[u] = u; noWebAt[u] = now; tried.getOrPut(u) { java.util.concurrent.ConcurrentHashMap.newKeySet() } += w }
                 }
             }.forEach { it.await() }
         }
