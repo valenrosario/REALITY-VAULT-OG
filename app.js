@@ -5261,6 +5261,122 @@ function nextAfter(t, season, episode){
   return i >= 0 && i + 1 < eps.length ? eps[i + 1] : null;
 }
 /* ============ Reproductor propio de Reality Vault ============ */
+/* ---------- Chromecast (y AirPlay en Safari) ----------
+   El SDK de Google Cast se carga solo cuando abrís el reproductor. Se manda la copia web (MP4 H.264) cuando existe,
+   que es lo que cualquier Chromecast pasa sin problemas, con los subtítulos .vtt y la imagen del título. */
+let castReady = null;
+function loadCast(){
+  if (castReady) return castReady;
+  castReady = new Promise(res => {
+    window.__onGCastApiAvailable = ok => {
+      if (!ok || !window.cast?.framework){ res(null); return; }
+      try {
+        cast.framework.CastContext.getInstance().setOptions({ receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID, autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED });
+        res(cast.framework.CastContext.getInstance());
+      } catch { res(null); }
+    };
+    const sc = document.createElement('script'); sc.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1'; sc.async = true;
+    sc.onerror = () => res(null); document.head.appendChild(sc);
+    setTimeout(() => res(null), 12000);
+  });
+  return castReady;
+}
+function rvCastAttach(video, rvp, o){
+  const btn = rvp.querySelector('[data-a=cast]'); if (!btn) return null;
+  const c = o.cast; let alive = true, ctx = null, player = null, ctl = null, saveT = 0;
+  const fmt = t => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+  // AirPlay (Safari / iPhone): el mismo botón abre la lista de televisores de Apple
+  const air = !!window.WebKitPlaybackTargetAvailabilityEvent;
+  if (air){
+    video.disableRemotePlayback = false; video.setAttribute('x-webkit-airplay', 'allow');
+    video.addEventListener('webkitplaybacktargetavailabilitychanged', e => { btn.hidden = e.availability !== 'available'; });
+  }
+  const ov = document.createElement('div'); ov.className = 'rvc'; ov.hidden = true;
+  ov.innerHTML = `${c.image ? `<span class="rvc-bg" style="background-image:url('${esc(c.image)}')"></span>` : ''}<div class="rvc-c">
+    <span class="rvc-k"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2.5 17.5a3.5 3.5 0 0 1 3.5 3.5M2.5 13.6a7.4 7.4 0 0 1 7.4 7.4M2.5 9.7A11.3 11.3 0 0 1 13.8 21"/><path d="M5 6.5V5.4A1.4 1.4 0 0 1 6.4 4h13.2A1.4 1.4 0 0 1 21 5.4v13.2a1.4 1.4 0 0 1-1.4 1.4h-3.1"/></svg> <span class="rvc-dev">Transmitiendo</span></span>
+    <b class="rvc-t">${esc(c.title)}</b>${c.sub ? `<span class="rvc-s">${esc(c.sub)}</span>` : ''}
+    <div class="rvc-bar"><span class="rvc-cur">0:00</span><input type="range" min="0" max="1000" value="0" aria-label="Progreso"><span class="rvc-dur">0:00</span></div>
+    <div class="rvc-btns"><button data-c="back" aria-label="Retroceder 10 segundos">−10</button><button data-c="play" class="rvc-play" aria-label="Pausar">❚❚</button><button data-c="fwd" aria-label="Adelantar 10 segundos">+10</button></div>
+    <button class="rvc-stop" data-c="stop">Dejar de transmitir</button></div>`;
+  rvp.appendChild(ov);
+  const range = ov.querySelector('input'); let seeking = false;
+  const paint = () => {
+    if (!player || !alive) return;
+    const d = player.duration || 0, t = player.currentTime || 0;
+    ov.querySelector('.rvc-cur').textContent = fmt(t); ov.querySelector('.rvc-dur').textContent = fmt(d);
+    if (!seeking && d) range.value = Math.round(t / d * 1000);
+    ov.querySelector('.rvc-play').textContent = player.isPaused ? '▶' : '❚❚';
+  };
+  const show = on => {
+    ov.hidden = !on; rvp.classList.toggle('casting', on); btn.classList.toggle('on', on);
+    if (on){ ov.querySelector('.rvc-dev').textContent = 'Transmitiendo a ' + (ctx.getCurrentSession()?.getCastDevice()?.friendlyName || 'tu televisor'); }
+  };
+  const loadMedia = async session => {
+    const url = c.url;
+    if (!url){ toast('Este video no se puede transmitir', true); return; }
+    const mi = new chrome.cast.media.MediaInfo(url, c.hls ? 'application/x-mpegurl' : 'video/mp4');
+    mi.streamType = chrome.cast.media.StreamType.BUFFERED;
+    const md = new chrome.cast.media.GenericMediaMetadata(); md.title = c.title; if (c.sub) md.subtitle = c.sub;
+    if (c.image) md.images = [new chrome.cast.Image(c.image)];
+    mi.metadata = md;
+    const req = new chrome.cast.media.LoadRequest(mi);
+    if (c.subs){
+      const tr = new chrome.cast.media.Track(1, chrome.cast.media.TrackType.TEXT);
+      tr.trackContentId = c.subs; tr.trackContentType = 'text/vtt'; tr.subtype = chrome.cast.media.TextTrackType.SUBTITLES; tr.name = 'Español'; tr.language = 'es';
+      mi.tracks = [tr];
+      const st = new chrome.cast.media.TextTrackStyle(); st.backgroundColor = '#00000000'; st.edgeType = chrome.cast.media.TextTrackEdgeType.DROP_SHADOW; st.edgeColor = '#000000CC'; st.fontScale = 1.1;
+      mi.textTrackStyle = st;
+      const showing = [...(video.textTracks || [])].some(t => t.mode === 'showing' || t.mode === 'hidden');
+      if (showing) req.activeTrackIds = [1];
+    }
+    req.currentTime = video.currentTime || 0; req.autoplay = true;
+    try { await session.loadMedia(req); video.pause(); show(true); }
+    catch (err){ toast('El televisor no pudo abrir este video' + (/\.(mkv|ts)([?#]|$)/i.test(url) ? ' (todavía se está preparando la versión liviana)' : ''), true); }
+  };
+  const onSession = e => {
+    if (!alive) return;
+    const S_ = cast.framework.SessionState;
+    if (e.sessionState === S_.SESSION_STARTED) loadMedia(ctx.getCurrentSession());
+    else if (e.sessionState === S_.SESSION_RESUMED){ if (player?.isMediaLoaded) show(true); }
+    else if (e.sessionState === S_.SESSION_ENDED){
+      const t = player?.savedPlayerState?.currentTime ?? player?.currentTime;
+      show(false);
+      if (t && isFinite(t)){ try { video.currentTime = t; } catch {} }
+    }
+  };
+  const onChange = () => {
+    paint();
+    if (player?.isMediaLoaded && player.duration && Date.now() - saveT > 8000){ saveT = Date.now(); c.save(player.currentTime, player.duration); }
+  };
+  loadCast().then(cx => {
+    if (!alive) return;
+    if (!cx){ if (!air) btn.hidden = true; return; }
+    ctx = cx; player = new cast.framework.RemotePlayer(); ctl = new cast.framework.RemotePlayerController(player);
+    const upd = () => { btn.hidden = ctx.getCastState() === cast.framework.CastState.NO_DEVICES_AVAILABLE && !air; };
+    ctx.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, upd); upd();
+    ctx.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, onSession);
+    ctl.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, onChange);
+    // si ya había una transmisión abierta, se manda este video
+    if (ctx.getCurrentSession()) loadMedia(ctx.getCurrentSession());
+    btn._cleanup = () => { ctx.removeEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, upd); ctx.removeEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, onSession); ctl.removeEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, onChange); };
+  });
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    if (ctx){ if (ctx.getCurrentSession()) loadMedia(ctx.getCurrentSession()); else ctx.requestSession().catch(() => {}); return; }
+    if (air && video.webkitShowPlaybackTargetPicker) video.webkitShowPlaybackTargetPicker();
+  });
+  ov.addEventListener('click', e => {
+    const b = e.target.closest('[data-c]'); if (!b || !ctl) return; e.stopPropagation();
+    const a = b.dataset.c;
+    if (a === 'play') ctl.playOrPause();
+    else if (a === 'back' || a === 'fwd'){ player.currentTime = Math.max(0, Math.min(player.duration || 0, player.currentTime + (a === 'fwd' ? 10 : -10))); ctl.seek(); }
+    else if (a === 'stop'){ if (player.duration) c.save(player.currentTime, player.duration); ctx.endCurrentSession(true); }
+  });
+  range.addEventListener('input', () => { seeking = true; if (player?.duration) ov.querySelector('.rvc-cur').textContent = fmt(range.value / 1000 * player.duration); });
+  range.addEventListener('change', () => { seeking = false; if (player?.duration){ player.currentTime = range.value / 1000 * player.duration; ctl.seek(); } });
+  ['pointerdown', 'dblclick', 'keydown'].forEach(ev => ov.addEventListener(ev, e => e.stopPropagation()));
+  return () => { alive = false; if (player?.isMediaLoaded && player.duration) c.save(player.currentTime, player.duration); btn._cleanup?.(); ov.remove(); };
+}
 function rvPlayer(video, o = {}){
   const rvp = video.parentElement, root = video.closest('.player') || rvp;
   video.controls = false; video.removeAttribute('controls');
@@ -5316,6 +5432,7 @@ function rvPlayer(video, o = {}){
         <span class="rvp-sp">${o.mid ? `<span class="rvp-mid">${o.mid}</span>` : ''}</span>
         ${o.next ? `<button class="rvp-b" data-a="next" data-pl-next="${esc(o.tid)}" data-s="${esc(o.next.s)}" data-e="${esc(o.next.e)}" aria-label="Siguiente episodio" title="Siguiente episodio">${I.next}</button>` : ''}
         ${o.eps && o.eps.length ? `<button class="rvp-b" data-a="eps" aria-label="Capítulos" title="Capítulos">${I.eps}</button>` : ''}
+        ${o.cast ? `<button class="rvp-b" data-a="cast" aria-label="Transmitir al televisor" title="Transmitir (Chromecast)" hidden><svg viewBox="0 0 24 24"><path d="M2.5 17.5a3.5 3.5 0 0 1 3.5 3.5M2.5 13.6a7.4 7.4 0 0 1 7.4 7.4M2.5 9.7A11.3 11.3 0 0 1 13.8 21"/><path d="M5 6.5V5.4A1.4 1.4 0 0 1 6.4 4h13.2A1.4 1.4 0 0 1 21 5.4v13.2a1.4 1.4 0 0 1-1.4 1.4h-3.1"/><circle cx="2.9" cy="20.6" r=".6" fill="currentColor"/></svg></button>` : ''}
         <button class="rvp-b" data-a="cc" aria-label="Subtítulos" hidden>${I.cc}</button>
         <button class="rvp-b" data-a="speed" aria-label="Velocidad">${I.speed}</button>
         <button class="rvp-b" data-a="full" aria-label="Pantalla completa"></button>
@@ -5531,7 +5648,8 @@ function rvPlayer(video, o = {}){
   }, 3500); });
 
   syncVol();sync();bFull.innerHTML=I.fs;loadTracks();wake();
-  return {destroy(){L.forEach(([t,e,f,oo])=>t.removeEventListener(e,f,oo));cancelAnimationFrame(raf);clearTimeout(idleT);clearTimeout(clickT);clearTimeout(busyT);clearTimeout(pinfoT);clearTimeout(pvT);try{pv.removeAttribute('src');pv.load()}catch(_){}tracks.forEach(t=>{t.oncuechange=null});root.classList.remove('idle')}};
+  const castOff = o.cast ? rvCastAttach(video, rvp, o) : null;
+  return {destroy(){castOff&&castOff();L.forEach(([t,e,f,oo])=>t.removeEventListener(e,f,oo));cancelAnimationFrame(raf);clearTimeout(idleT);clearTimeout(clickT);clearTimeout(busyT);clearTimeout(pinfoT);clearTimeout(pvT);try{pv.removeAttribute('src');pv.load()}catch(_){}tracks.forEach(t=>{t.oncuechange=null});root.classList.remove('idle')}};
 }
 let playerRoot = null;
 let plSess = null;
@@ -5601,14 +5719,14 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
       const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
       fetch(alt, { method: 'HEAD', signal: ctl.signal }).then(r => r.ok, () => false).then(ok => {
         clearTimeout(tm); if (!v.isConnected) return;
-        v.src = ok ? alt : emb.src;
+        v.src = ok ? alt : emb.src; v.dataset.castSrc = v.src;
         if (!ok && isMkv) toast('La versión web de este video se está preparando. Si no se escucha, probá en unos minutos.');
       });
     }
-    else if (emb.type === 'video') v.src = emb.src;
-    else if (emb.type === 'ts') setTsSource(v, emb.src);
-    else if (v.canPlayType('application/vnd.apple.mpegurl')) v.src = emb.src;
-    else loadHls().then(Hls => { if (!v.isConnected) return; const hls = new Hls(); hls.loadSource(emb.src); hls.attachMedia(v); v._hls = hls; }).catch(() => toast('No se pudo cargar el video', true));
+    else if (emb.type === 'video'){ v.src = emb.src; v.dataset.castSrc = emb.src; }
+    else if (emb.type === 'ts'){ setTsSource(v, emb.src); v.dataset.castSrc = emb.src.replace(/\.(ts|m2ts|mts)(?=[?#]|$)/i, '.web.mp4'); }
+    else if (v.canPlayType('application/vnd.apple.mpegurl')){ v.src = emb.src; v.dataset.castSrc = emb.src; }
+    else if ((v.dataset.castSrc = emb.src, v.dataset.castHls = '1')) loadHls().then(Hls => { if (!v.isConnected) return; const hls = new Hls(); hls.loadSource(emb.src); hls.attachMedia(v); v._hls = hls; }).catch(() => toast('No se pudo cargar el video', true));
     // volver al minuto donde lo dejaste, y guardar el minuto mientras mirás
     const saved = tid && !restart && !trailer ? getPos(tid, season, season === '' ? null : episode) : null;
     // datos para la pantalla de carga, la pausa ("Estás viendo") y la lista de capítulos
@@ -5617,6 +5735,13 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
     const xe = x && t ? (t.seasons || []).find(z => +z.number === +xsn)?.extras?.[+xi] : null;
     const curSeason = curEp ? curEp.s : null;
     const rv = rvPlayer(v, {
+      cast: {
+        get url(){ return v.dataset.castSrc || (v.currentSrc && !v.currentSrc.startsWith('blob:') ? v.currentSrc : ''); },
+        get hls(){ return v.dataset.castHls === '1' || /\.m3u8([?#]|$)/i.test(v.dataset.castSrc || ''); },
+        subs: subsUrl && /\.vtt([?#]|$)/i.test(subsUrl) ? subsUrl : '',
+        title: t?.title || '', sub, image: safeUrl(t?.backdrop) || safeUrl(t?.bannerImage) || safeUrl(t?.poster),
+        save: (pos, d) => { if (tid && !trailer && d) savePos(tid, season, episode, pos, d); }
+      },
       tid: t?.id || '', name: t?.title || '', logo: safeUrl(t?.logo),
       bg: safeUrl(t?.playerBg) || safeUrl(t?.backdrop) || safeUrl(t?.bannerImage) || safeUrl(t?.poster),
       line: sub, desc: (curEp ? curEp.e.description : xe ? xe.description : t?.description) || '',
