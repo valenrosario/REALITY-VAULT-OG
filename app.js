@@ -334,13 +334,56 @@ function card(t){
     <div class="poster" ${t.poster?`data-src="${esc(t.poster)}"`:''}>${isSoon(t)?'<span class="badge">Próximamente</span>':''}${genBlock(t)}</div>
   </button>`;
 }
+// tarjeta de fila que se abre al pasar el mouse (como en la app de la tele): el póster se estira a 16:9,
+// se funde con el fondo del título, aparece el logo y después el video de vista previa (sin sonido)
+function xCard(t){
+  const bd = t.backdrop || t.bannerImage || t.thumbWide || '';
+  const v = safeUrl(t.previewVideo || '');
+  return `<button class="card xc" data-open="${esc(t.id)}" aria-label="${esc(t.title)}" ${bd ? `data-bd="${esc(bd)}"` : ''} ${v ? `data-pv="${esc(v)}"` : ''}>
+    <div class="poster" ${t.poster?`data-src="${esc(t.poster)}"`:''}>${isSoon(t)?'<span class="badge">Próximamente</span>':''}${genBlock(t)}</div>
+    <span class="xc-open" aria-hidden="true"><span class="xc-bd"></span><span class="xc-sh"></span>${t.logo ? `<img class="xc-logo" alt="" data-lg="${esc(t.logo)}">` : `<b class="xc-name">${esc(t.title)}</b>`}</span>
+  </button>`;
+}
 function row(title, list, href){
   if (!list.length) return '';
   return `<section class="row"><div class="row-head"><h2>${esc(title)}</h2><span class="count">${list.length}</span>${href ? `<a class="see-all" href="${href}">Ver todo ›</a>` : ''}</div>
     <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anterior">‹</button>
-    <div class="rail">${list.map(card).join('')}</div>
+    <div class="rail rail-x">${list.map(xCard).join('')}</div>
     <button class="rail-btn r" data-scroll="1" aria-label="Siguiente">›</button></div></section>`;
 }
+(function xCards(){
+  if (!matchMedia('(hover:hover) and (pointer:fine)').matches) return;
+  let cur = null, tOpen = 0, tVid = 0;
+  const close = c => { if (!c) return; c.classList.remove('open'); const v = c.querySelector('video'); if (v){ try { v.pause(); } catch {} v.remove(); } };
+  const open = c => {
+    if (cur && cur !== c) close(cur);
+    cur = c;
+    const bd = c.querySelector('.xc-bd'); if (bd && !bd.style.backgroundImage && c.dataset.bd) bd.style.backgroundImage = `url("${c.dataset.bd}")`;
+    const lg = c.querySelector('.xc-logo[data-lg]'); if (lg){ lg.src = lg.dataset.lg; lg.removeAttribute('data-lg'); lg.onerror = () => lg.remove(); }
+    c.classList.add('open');
+    // si se abre cerca del borde, la fila se corre para que se vea entera
+    setTimeout(() => { if (cur !== c) return; const rail = c.closest('.rail'); if (!rail) return; const r = c.getBoundingClientRect(), rr = rail.getBoundingClientRect(); if (r.right > rr.right - 4) rail.scrollBy({ left: r.right - rr.right + 8, behavior: 'smooth' }); }, 480);
+    clearTimeout(tVid);
+    if (c.dataset.pv) tVid = setTimeout(() => {
+      if (cur !== c || !c.classList.contains('open')) return;
+      const v = document.createElement('video'); v.className = 'xc-vid'; v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = c.dataset.pv;
+      v.addEventListener('playing', () => v.classList.add('on'), { once: true });
+      v.addEventListener('error', () => v.remove());
+      c.querySelector('.xc-open').insertBefore(v, c.querySelector('.xc-sh'));
+      v.play().catch(() => v.remove());
+    }, 900);
+  };
+  app.addEventListener('mouseover', e => {
+    const c = e.target.closest('.xc'); if (!c || c === cur && c.classList.contains('open')) return;
+    clearTimeout(tOpen); tOpen = setTimeout(() => open(c), cur && cur.classList.contains('open') && cur.parentElement === c.parentElement ? 60 : 260);
+  });
+  app.addEventListener('mouseout', e => {
+    const c = e.target.closest('.xc'); if (!c || c.contains(e.relatedTarget)) return;
+    clearTimeout(tOpen); clearTimeout(tVid);
+    if (e.relatedTarget?.closest?.('.xc')?.parentElement === c.parentElement) return; // pasa al vecino: lo cierra el que se abre
+    close(c); if (cur === c) cur = null;
+  });
+})();
 /* ---------- orden variable y recomendaciones (como las plataformas de streaming) ---------- */
 // Cambia en cada visita, pero no salta mientras navegás.
 S.seed = (Math.random() * 2**31) >>> 0;
@@ -432,17 +475,27 @@ function renderHero(){
     ${slides.length>1 ? `<div class="hero-ctl"><button class="hero-pause" data-hero-pause aria-label="${S.heroPaused ? 'Reanudar' : 'Pausar'}" aria-pressed="${!!S.heroPaused}">${S.heroPaused ? HERO_PLAY_I : HERO_PAUSE_I}</button><div class="hero-dots">${slides.map((_,i)=>`<button data-dot="${i}" aria-label="Destacado ${i+1}" aria-current="${i===S.heroIdx}"><i></i></button>`).join('')}</div></div>` : ''}
   </section>`;
 }
-const HERO_PAUSE_I = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+const HERO_PAUSE_I = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="3" width="5" height="18" rx="1.6"/><rect x="14" y="3" width="5" height="18" rx="1.6"/></svg>';
 const HERO_PLAY_I = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>';
 // barrita del destacado actual: se llena con el tiempo (o con el video, si tiene)
 function heroBar(){ return app.querySelector('.hero-dots [aria-current="true"] i'); }
 function heroBarRun(ms){ const i = heroBar(); if (!i) return; i.style.animation = 'none'; i.style.width = '0'; void i.offsetWidth; i.style.width = ''; i.style.animation = ms ? `heroFill ${ms}ms linear forwards` : 'none'; }
+function homeTint(){
+  const fx = app.querySelector('.home-bgfx'); if (!fx) return;
+  const s = app.querySelectorAll('.hero-slide')[S.heroIdx]; const el = s?.querySelector('.hero-img,.hero-bg');
+  const u = el && (el.dataset.srcDone || el.style.backgroundImage.replace(/^url\(["']?|["']?\)$/g, ''));
+  if (!u || fx.dataset.u === u) return; fx.dataset.u = u;
+  const l = document.createElement('i'); l.style.backgroundImage = `url("${u}")`; fx.appendChild(l);
+  requestAnimationFrame(() => requestAnimationFrame(() => l.classList.add('on')));
+  setTimeout(() => { [...fx.children].slice(0, -1).forEach(x => x.remove()); }, 1400);
+}
 function setHero(i){
   const slides = app.querySelectorAll('.hero-slide'); if (!slides.length) return;
   S.heroIdx = (i + slides.length) % slides.length;
   const track = app.querySelector('.hero-track');
   if (track){ track.style.transition = ''; track.style.transform = `translateX(-${S.heroIdx*100}%)`; }
   slides.forEach((s,k)=>{ s.classList.toggle('on', k===S.heroIdx); s.toggleAttribute('aria-hidden', k!==S.heroIdx); });
+  homeTint();
   app.querySelectorAll('[data-dot]').forEach((d,k)=>{ d.setAttribute('aria-current', k===S.heroIdx); const b = d.firstElementChild; if (b){ b.style.animation = 'none'; b.style.width = ''; } });
 }
 // swipe with the finger (or drag with the mouse) to change banner
@@ -499,6 +552,7 @@ function stopHeroVideo(keep){
 }
 function startHero(){
   clearTimeout(S.heroTimer); clearInterval(S.heroTimer);
+  homeTint();
   const slide = heroEls()[S.heroIdx];
   if (!slide || matchMedia('(prefers-reduced-motion: reduce)').matches){ stopHeroVideo(); return; }
   app.querySelector('.hero')?.classList.toggle('paused', !!S.heroPaused);
@@ -693,7 +747,7 @@ function renderHome(){
   const prof = tasteProfile(), rg = rng('genres'), maxP = Math.max(1, ...[...prof.values()]);
   const genreRows = Object.entries(genres).filter(([, l]) => l.length >= 3)
     .map(([g, l]) => ({ g, l, s: (prof.get(g) || 0) / maxP + rg() * 1.2 })).sort((a, b) => b.s - a.s).slice(0, 3);
-  return mobileChips('home') + renderHero() + `<main>
+  return mobileChips('home') + `<div class="home-bgfx" aria-hidden="true"></div>` + renderHero() + `<main class="home-main">
     ${tvStrip()}
     ${continueRow()}
     ${top10Row()}
@@ -4237,7 +4291,10 @@ function continueRow(){
       const pct = posResumable(lp) ? Math.max(4, Math.round(lp.t / lp.d * 100)) : total ? Math.max(6, Math.round(seen / total * 100)) : 0;
 
       const sub = t.type === 'serie' ? (target ? (target.cont ? 'Sigue ' : '') + `T${target.season}:E${target.episode}${target.ep?.title ? ' · ' + target.ep.title : ''}` : `${seen} de ${total} episodios`) : 'Película';
-      const inner = wideArt(t, `<span class="cw-play">${ICONS.play}</span><span class="cw-bar"><i style="width:${pct}%"></i></span>`);
+      const left = posResumable(lp) ? Math.max(1, Math.round((lp.d - lp.t) / 60)) : 0;
+      const leftTxt = left ? (left >= 60 ? `${Math.floor(left / 60)} h ${left % 60} min restantes` : `${left} min restantes`) : '';
+      const lbl = t.type === 'serie' && target ? `T${target.season} · E${target.episode}${target.ep?.title ? ' - ' + target.ep.title : ''}` : '';
+      const inner = wideArt(t, `${t.thumbWide ? '' : t.logo ? `<img class="cw-logo" alt="" data-img="${esc(t.logo)}" hidden>` : `<b class="cw-name">${esc(t.title)}</b>`}<span class="cw-lbl"><b>${esc(lbl)}</b>${leftTxt ? `<em>${esc(leftTxt)}</em>` : ''}</span><span class="cw-play">${ICONS.play}</span><span class="cw-bar"><i style="width:${pct}%"></i></span>`);
       return `<div class="cw-card">
         ${target ? `<a class="cw-main" ${watchAttrs(t, target.season, target.episode)} href="${esc(watchHref(t, target.season, target.episode))}" aria-label="${esc(target.label + ' · ' + t.title)}">${inner}</a>` : `<button class="cw-main" data-open="${esc(t.id)}">${inner}</button>`}
         <div class="cw-info"><button class="cw-title" data-open="${esc(t.id)}">${esc(t.title)}</button><span class="cw-sub">${esc(sub)}</span></div>
