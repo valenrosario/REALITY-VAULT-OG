@@ -73,7 +73,9 @@ jobs:
             if [ "$v" != "h264" ] || [ "${w:-0}" -gt 1920 ] || [ "${h:-0}" -gt 1088 ]; then echo "$f" >> todo.txt; else echo "$f" >> mp4ok.txt; fi
           done
           if [ -s mp4ok.txt ]; then cat ok.txt mp4ok.txt > ok3.txt; rclone copyto ok3.txt "r2:$BUCKET/_rv/web-ok.txt" </dev/null; fi
-          echo "Pendientes: $(wc -l < todo.txt)"
+          # primero lo subido desde el panel (videos sueltos del canal en vivo), después la biblioteca
+          { grep '^banners/' todo.txt || true; grep -v '^banners/' todo.txt || true; } > todo2.txt; mv todo2.txt todo.txt
+          echo "Pendientes: $(wc -l < todo.txt) (del panel: $(grep -c '^banners/' todo.txt || true))"
           echo "n=$(wc -l < todo.txt)" >> "$GITHUB_OUTPUT"
       - name: Liberar espacio
         if: steps.todo.outputs.n != '0'
