@@ -2383,12 +2383,12 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
 .home-bgfx{display:none}
 @media (min-width:641px){
   body.home{background:transparent}
-  .home-bgfx{display:block;position:fixed;inset:-100px;z-index:-1;pointer-events:none}
-  .home-bgfx i{position:absolute;inset:0;background:center/cover;filter:blur(90px) saturate(1.25) brightness(.3);transform:scale(1.15);opacity:0;transition:opacity 1.2s ease}
+  .home-bgfx{display:block;position:absolute;left:0;right:0;top:0;height:max(170vh,1300px);z-index:-1;pointer-events:none;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,#000 45%,transparent);mask-image:linear-gradient(180deg,#000 45%,transparent)}
+  .home-bgfx i{position:absolute;inset:0;background:center/cover;filter:blur(70px) saturate(1.35) brightness(.55);transform:scale(1.25);opacity:0;transition:opacity 1.2s ease}
   .home-bgfx i.on{opacity:1}
-  .home-bgfx::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,7,9,.1),rgba(6,7,9,.45))}
+  .home-bgfx::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(6,7,9,0) 0%,rgba(6,7,9,.25) 40%,rgba(6,7,9,.6) 100%)}
   body.home .hero-slide::after{background:linear-gradient(90deg,rgba(0,0,0,.6) 0%,rgba(0,0,0,.28) 36%,rgba(0,0,0,0) 60%),linear-gradient(0deg,rgba(8,9,11,.0) 0%,rgba(0,0,0,0) 40%),linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,0) 18%)}
-  body.home .hero-bg{-webkit-mask-image:linear-gradient(180deg,#000 62%,transparent);mask-image:linear-gradient(180deg,#000 62%,transparent)}
+  body.home .hero-bg,body.home .hero-slide::after{-webkit-mask-image:linear-gradient(180deg,#000 55%,transparent 98%);mask-image:linear-gradient(180deg,#000 55%,transparent 98%)}
   body.home footer{background:transparent}
 }
 
