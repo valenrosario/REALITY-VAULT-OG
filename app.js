@@ -1726,7 +1726,7 @@ function beOpen(id){
   document.querySelector('.be-ov')?.remove();
   const ov = document.createElement('div'); ov.className = 'be-ov';
   ov.innerHTML = `<div class="be-box" role="dialog" aria-label="Encuadrar el banner">
-    <div class="be-top"><div><b>Encuadrar el banner</b><span>Así se ve en tu pantalla (${W} × ${H}). Arrastrá la foto para moverla; la ruedita del mouse hace zoom donde está el cursor. Tocá el logo para moverlo y agrandalo desde las esquinas.</span></div>
+    <div class="be-top"><div><b>Encuadrar el banner</b><span>Así se ve en tu pantalla (${W} × ${H}). Arrastrá la foto para moverla; la ruedita del mouse hace zoom donde está el cursor. Tocá el logo para moverlo y agrandalo desde las esquinas. Al cerrar se guarda solo.</span></div>
       <button class="be-x" data-be-close aria-label="Cerrar">✕</button></div>
     <div class="be-main">
       <div class="be-wrap"><div class="be-stage"></div></div>
@@ -1747,7 +1747,7 @@ function beOpen(id){
       <label class="be-rng"><span>Zoom de la foto</span><input type="range" min="1" max="3" step=".01" data-be-r="z"><b data-be-v="z"></b></label>
       <label class="be-rng"><span>Tamaño del logo</span><input type="range" min=".4" max="2.6" step=".01" data-be-r="ls"><b data-be-v="ls"></b></label>
       <div class="be-btns"><button class="btn btn-sm btn-line" data-be-act="center">Centrar foto</button><button class="btn btn-sm btn-line" data-be-act="logo">Logo a su lugar</button><button class="btn btn-sm btn-line" data-be-act="reset">Volver al original</button>
-        <span class="be-sp"></span><span class="be-busy" hidden>Subiendo…</span><button class="btn btn-sm btn-ghost" data-be-close>Cancelar</button><button class="btn btn-sm btn-primary" data-be-act="save">Guardar</button></div></div></div>`;
+        <span class="be-sp"></span><span class="be-busy" hidden>Subiendo…</span><button class="btn btn-sm btn-ghost" data-be-discard>Descartar cambios</button><button class="btn btn-sm btn-primary" data-be-act="save">Guardar</button></div></div></div>`;
   document.body.appendChild(ov);
   beBuild();
   const fit = () => { const w = ov.querySelector('.be-wrap'), st = ov.querySelector('.be-stage'); if (!w || !st) return; const k = Math.min(w.clientWidth / W, w.clientHeight / H); st.style.transform = `scale(${k})`; st.style.marginBottom = `${H * k - H}px`; st.style.marginRight = `${W * k - W}px`; beSt.k = k; beApply(); };
@@ -1785,8 +1785,8 @@ function beBuild(){
   beApply();
 }
 function beLogo(){ return document.querySelector('.be-stage .hero-logo:not([hidden])') || document.querySelector('.be-stage .hero-copy h1:not([hidden])'); }
-function beApply(){
-  if (!beSt) return; const f = beSt.f, stage = document.querySelector('.be-stage'); if (!stage) return;
+function beApply(dirty){
+  if (!beSt) return; if (dirty === true) beSt.dirty = true; const f = beSt.f, stage = document.querySelector('.be-stage'); if (!stage) return;
   const bg = stage.querySelector('.hero-bg'), slide = stage.querySelector('.hero-slide'); if (!bg || !slide) return;
   if (f.ar){ bg.style.setProperty('--fx', f.x); bg.style.setProperty('--fy', f.y); bg.style.setProperty('--fz', f.z); bg.style.setProperty('--far', f.ar); }
   slide.classList.add('framed'); slide.style.setProperty('--ls', f.ls); slide.style.setProperty('--lx', f.lx); slide.style.setProperty('--ly', f.ly);
@@ -1835,7 +1835,7 @@ document.addEventListener('pointerdown', e => {
       if (ox > .5) f.x = +beClamp(st.f.x - dx / ox * 100, 0, 100).toFixed(2);
       if (oy > .5) f.y = +beClamp(st.f.y - dy / oy * 100, 0, 100).toFixed(2);
     }
-    beApply();
+    beApply(true);
   };
   const up = () => { stage.removeEventListener('pointermove', move); stage.removeEventListener('pointerup', up); stage.removeEventListener('pointercancel', up); stage.classList.remove('dragging'); };
   stage.classList.add('dragging'); stage.addEventListener('pointermove', move); stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
@@ -1847,22 +1847,22 @@ document.addEventListener('wheel', e => {
   const f = beSt.f, m = Math.exp(-e.deltaY * .0015);
   if (e.target.closest('.hero-logo,.hero-copy h1,.be-sel')){ beSt.sel = 'logo'; f.ls = +beClamp(f.ls * m, .4, 2.6).toFixed(3); }
   else { beSt.sel = 'img'; const [cx, cy] = beLocal(stage, e); beZoom(f.z * m, cx, cy); }
-  beApply();
+  beApply(true);
 }, { passive: false });
 document.addEventListener('input', e => {
   const r = e.target.closest('[data-be-r]'); if (!r || !beSt) return;
   if (r.dataset.beR === 'z'){ beSt.sel = 'img'; beZoom(+r.value, beSt.W / 2, beSt.H / 2); }
   else { beSt.sel = 'logo'; beSt.f.ls = +r.value; }
-  beApply();
+  beApply(true);
 });
 document.addEventListener('keydown', e => {
   if (!beSt) return;
-  if (e.key === 'Escape'){ beClose(); return; }
+  if (e.key === 'Escape'){ if (beSt.dirty) document.querySelector('[data-be-act="save"]')?.click(); else beClose(); return; }
   const a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!a || e.target.matches('input')) return;
   e.preventDefault(); const f = beSt.f, st = e.shiftKey ? 10 : 2;
   if (beSt.sel === 'logo'){ f.lx = +(f.lx + a[0] * st / beSt.W).toFixed(4); f.ly = +(f.ly + a[1] * st / beSt.W).toFixed(4); }
   else { f.x = beClamp(f.x - a[0] * st / 4, 0, 100); f.y = beClamp(f.y - a[1] * st / 4, 0, 100); }
-  beApply();
+  beApply(true);
 });
 async function beSetMedia(kind, getUrl){
   const busy = document.querySelector('.be-busy');
@@ -1871,24 +1871,26 @@ async function beSetMedia(kind, getUrl){
     const url = await getUrl(); if (!url || !beSt) return;
     if (kind === 'img'){ beSt.p.image = url; beSt.p.imageFromTitle = false; Object.assign(beSt.f, { x: 50, y: 50, z: 1, ar: 0 }); }
     else { beSt.p.logo = url; beSt.p.logoOff = false; }
-    beBuild();
+    beSt.dirty = true; beBuild();
   } catch (err){ toast(err?.message || 'No se pudo subir', true); }
   finally { if (busy) busy.hidden = true; }
 }
 document.addEventListener('click', async e => {
   const o = e.target.closest('[data-be]'); if (o && !beSt){ e.preventDefault(); beOpen(o.dataset.be); return; }
   if (!beSt) return;
-  if (e.target.closest('[data-be-close]') || e.target.classList.contains('be-ov')){ beClose(); return; }
+  if (e.target.closest('[data-be-discard]')){ beClose(); return; }
+  if (e.target.closest('[data-be-close]') || e.target.classList.contains('be-ov')){ if (beSt.dirty) document.querySelector('[data-be-act="save"]')?.click(); else beClose(); return; }
   const s2 = e.target.closest('[data-be-sel]'); if (s2){ beSt.sel = s2.dataset.beSel; beApply(); return; }
   const up = e.target.closest('[data-be-up]');
   if (up){ const k = up.dataset.beUp; const file = await pickFile('image/*'); if (file) beSetMedia(k, () => uploadImage(file, k === 'logo' ? 'logo' : 'backdrop')); return; }
   const ln = e.target.closest('[data-be-link]');
   if (ln){ const k = ln.dataset.beLink; const u = prompt(k === 'logo' ? 'Pegá el enlace del logo (PNG)' : 'Pegá el enlace de la imagen'); if (u && safeUrl(u.trim())) beSetMedia(k, async () => u.trim()); else if (u) toast('Ese enlace no es válido', true); return; }
   const df = e.target.closest('[data-be-def]');
-  if (df){ if (df.dataset.beDef === 'img'){ beSt.p.image = ''; beSt.p.imageDefault = true; Object.assign(beSt.f, { x: 50, y: 50, z: 1, ar: 0 }); } else { beSt.p.logo = ''; beSt.p.logoOff = false; } beBuildDefault(); return; }
-  if (e.target.closest('[data-be-off]')){ beSt.p.logoOff = true; beBuild(); return; }
+  if (df){ if (df.dataset.beDef === 'img'){ beSt.p.image = ''; beSt.p.imageDefault = true; Object.assign(beSt.f, { x: 50, y: 50, z: 1, ar: 0 }); } else { beSt.p.logo = ''; beSt.p.logoOff = false; } beSt.dirty = true; beBuildDefault(); return; }
+  if (e.target.closest('[data-be-off]')){ beSt.p.logoOff = true; beSt.dirty = true; beBuild(); return; }
   const a = e.target.closest('[data-be-act]'); if (!a) return;
   const f = beSt.f, act = a.dataset.beAct;
+  if (act !== 'save') beSt.dirty = true;
   if (act === 'center'){ f.x = 50; f.y = 50; f.z = 1; beSt.sel = 'img'; }
   else if (act === 'logo'){ f.ls = 1; f.lx = 0; f.ly = 0; beSt.sel = 'logo'; }
   else if (act === 'reset'){ Object.assign(f, { x: 50, y: 50, z: 1, ls: 1, lx: 0, ly: 0 }); }
@@ -1899,7 +1901,7 @@ document.addEventListener('click', async e => {
     if (beSt.p.image !== undefined) patch.image = beSt.p.imageFromTitle ? '' : beSt.p.image;
     if (beSt.p.logo !== undefined) patch.logo = beSt.p.logo;
     if (beSt.p.logoOff !== undefined) patch.logoOff = beSt.p.logoOff;
-    try { await S.db.doc('banners/' + beSt.id).update(patch); Object.assign(beSt.b, patch); toast('Banner guardado'); beClose(); }
+    try { await S.db.doc('banners/' + beSt.id).update(patch); Object.assign(beSt.b, patch); toast('Banner guardado'); beClose(); if (S.route === 'admin' && S.adminTab === 'banners') rerenderPanel(); }
     catch (err){ a.disabled = false; toast('No se pudo guardar el banner', true); }
     return;
   }
