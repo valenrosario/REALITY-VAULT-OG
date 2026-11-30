@@ -353,35 +353,52 @@ function row(title, list, href){
 }
 (function xCards(){
   if (!matchMedia('(hover:hover) and (pointer:fine)').matches) return;
-  let cur = null, tOpen = 0, tVid = 0;
-  const close = c => { if (!c) return; c.classList.remove('open'); const v = c.querySelector('video'); if (v){ try { v.pause(); } catch {} v.remove(); } };
-  const open = c => {
-    if (cur && cur !== c) close(cur);
-    cur = c;
+  let cur = null, tOpen = 0, tVid = 0, tShut = 0;
+  const sibs = c => [...c.parentElement.children];
+  const shift = (rail, idx) => [...rail.children].forEach((x, i) => x.classList.toggle('xs', idx >= 0 && i > idx));
+  const stopVid = c => { const v = c?.querySelector('video'); if (v){ try { v.pause(); } catch {} v.remove(); } };
+  const close = c => { if (!c) return; c.classList.remove('open'); stopVid(c); };
+  const prep = c => {
     const bd = c.querySelector('.xc-bd'); if (bd && !bd.style.backgroundImage && c.dataset.bd) bd.style.backgroundImage = `url("${c.dataset.bd}")`;
     const lg = c.querySelector('.xc-logo[data-lg]'); if (lg){ lg.src = lg.dataset.lg; lg.removeAttribute('data-lg'); lg.onerror = () => lg.remove(); }
+  };
+  const open = c => {
+    clearTimeout(tShut);
+    const rail = c.parentElement;
+    if (cur && cur !== c){ close(cur); if (cur.parentElement !== rail) shift(cur.parentElement, -1); }
+    cur = c; prep(c);
+    shift(rail, sibs(c).indexOf(c));
     c.classList.add('open');
-    // si se abre cerca del borde, la fila se corre para que se vea entera
-    setTimeout(() => { if (cur !== c) return; const rail = c.closest('.rail'); if (!rail) return; const r = c.getBoundingClientRect(), rr = rail.getBoundingClientRect(); if (r.right > rr.right - 4) rail.scrollBy({ left: r.right - rr.right + 8, behavior: 'smooth' }); }, 480);
+    // si no entra entera, la fila se corre para mostrarla
+    const r = c.getBoundingClientRect(), rr = rail.getBoundingClientRect(), need = r.left + 405 - rr.right;
+    if (need > 0) rail.scrollBy({ left: need + 8, behavior: 'smooth' });
     clearTimeout(tVid);
     if (c.dataset.pv) tVid = setTimeout(() => {
-      if (cur !== c || !c.classList.contains('open')) return;
+      if (cur !== c || !c.classList.contains('open') || c.querySelector('video')) return;
       const v = document.createElement('video'); v.className = 'xc-vid'; v.muted = true; v.defaultMuted = true; v.loop = true; v.playsInline = true; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.preload = 'auto'; v.src = c.dataset.pv;
       v.addEventListener('playing', () => v.classList.add('on'), { once: true });
       v.addEventListener('error', () => v.remove());
       c.querySelector('.xc-open').insertBefore(v, c.querySelector('.xc-sh'));
       v.play().catch(() => v.remove());
-    }, 900);
+    }, 1100);
   };
+  const shut = () => { const c = cur; if (!c) return; close(c); shift(c.parentElement, -1); cur = null; };
+  // precarga la imagen grande apenas el mouse entra a la fila, así al abrirse ya está
   app.addEventListener('mouseover', e => {
-    const c = e.target.closest('.xc'); if (!c || c === cur && c.classList.contains('open')) return;
-    clearTimeout(tOpen); tOpen = setTimeout(() => open(c), cur && cur.classList.contains('open') && cur.parentElement === c.parentElement ? 60 : 260);
+    const c = e.target.closest('.xc'); if (!c) return;
+    prep(c);
+    if (c === cur){ clearTimeout(tShut); return; }
+    clearTimeout(tOpen); clearTimeout(tShut);
+    const quick = cur && cur.parentElement === c.parentElement;
+    tOpen = setTimeout(() => open(c), quick ? 40 : 200);
   });
   app.addEventListener('mouseout', e => {
-    const c = e.target.closest('.xc'); if (!c || c.contains(e.relatedTarget)) return;
-    clearTimeout(tOpen); clearTimeout(tVid);
-    if (e.relatedTarget?.closest?.('.xc')?.parentElement === c.parentElement) return; // pasa al vecino: lo cierra el que se abre
-    close(c); if (cur === c) cur = null;
+    const c = e.target.closest('.xc'); if (!c) return;
+    const to = e.relatedTarget?.closest?.('.xc');
+    if (to && to.parentElement === c.parentElement) return;
+    if (c.contains(e.relatedTarget)) return;
+    clearTimeout(tOpen);
+    tShut = setTimeout(shut, 120);
   });
 })();
 /* ---------- orden variable y recomendaciones (como las plataformas de streaming) ---------- */
@@ -552,6 +569,7 @@ function stopHeroVideo(keep){
 }
 function startHero(){
   clearTimeout(S.heroTimer); clearInterval(S.heroTimer);
+  if (S.route !== 'home'){ stopHeroVideo(); return; }
   homeTint();
   const slide = heroEls()[S.heroIdx];
   if (!slide || matchMedia('(prefers-reduced-motion: reduce)').matches){ stopHeroVideo(); return; }
@@ -1637,14 +1655,25 @@ function renderBanners(){
   return `<div class="panel-head"><h1>Banners</h1><button class="btn btn-primary" data-banner-add>+ Nuevo banner</button></div>
     <p style="margin:0;color:var(--muted);max-width:65ch">Los banners activos aparecen en orden aleatorio en cada visita. Los que marques como <b>Fijar primero</b> salen siempre al principio (en este orden) y después rotan los demás. Si un campo queda vacío se usa la información del título vinculado. Sin banners activos, la portada muestra los títulos destacados.</p>
     <div class="banner-list">${bs.map((b,i)=>{ const t = byId(b.titleId); const img = b.image || t?.bannerImage || t?.backdrop;
-      return `<div class="bcard" data-banner="${esc(b.id)}">
+      const prev = `<div class="bprev-wrap">
+          <div class="bprev" role="button" tabindex="0" data-be="${esc(b.id)}" aria-label="Encuadrar foto y logo del banner ${i+1}">
+            ${img ? `<span class="bprev-stage"><section class="hero">${heroSlideHtml(b, t, 0, 1).replace('class="hero-slide', 'class="hero-slide on')}</section></span><span class="bprev-hint"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2.5"/></svg>Encuadrar foto y logo</span>` : '<span class="bprev-empty">Subí una imagen o vinculá un título para ver cómo queda</span>'}
+          </div>
+          <div class="bprev-side">
+            <span class="bprev-n">Banner #${i+1}</span>
+            <b class="bprev-t">${esc(b.headline || t?.title || 'Sin título')}</b>
+            <div class="bprev-tags"><span class="${b.active!==false?'on':''}">${b.active!==false?'Activo':'Apagado'}</span>${b.pinned?'<span class="on">Fijado primero</span>':''}${b.frame?'<span class="on">Encuadre propio</span>':''}${b.video||t?.previewVideo?'<span>Con video</span>':''}</div>
+            <p>Así se ve en la compu. Tocá la vista previa para mover la foto, hacer zoom y agrandar o mover el logo.</p>
+            ${img ? `<button class="btn btn-primary bprev-btn" data-be="${esc(b.id)}">Encuadrar foto y logo</button>` : ''}
+            ${b.frame ? `<button class="btn btn-sm btn-line" data-be-clear="${esc(b.id)}">Quitar encuadre</button>` : ''}
+          </div></div>`;
+      return `<div class="bcard" data-banner="${esc(b.id)}">${prev}
         <div class="field">${slot('banner','banner:'+b.id, img, 'r31', 'Subir imagen del banner')}
           <span class="hint"><b>2400 × 800 px</b> (3:1). Lo importante en el centro y la derecha.</span>
           <span style="font-size:12.5px;font-weight:700;color:var(--muted);margin-top:6px">Versión celular (opcional)</span>
           ${slot('mobilebanner','bannerm:'+b.id, b.imageMobile || t?.bannerImageMobile, 'r916', 'Subir imagen para celular')}
           <span class="hint"><b>1080 × 1920 px</b> (vertical 9:16, como la app del celular). El logo y los botones van encima, abajo al centro: dejá libre esa parte. Si no la cargás, se usa la del título o un recorte de la de escritorio.</span>
           <span class="hint">${b.image ? 'Imagen propia de este banner.' : t?.bannerImage ? 'Usando la imagen de banner del título. Tocá para cambiarla.' : t?.backdrop ? 'Usando el fondo de la ficha. Cargá una imagen de banner en el título o tocá acá.' : 'Sin imagen todavía.'}</span>
-          ${img ? `<button class="btn btn-sm be-open" data-be="${esc(b.id)}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2.5"/></svg>Encuadrar foto y logo${b.frame ? ' · ajustado' : ''}</button>` : ''}
           <div class="order"><span class="code">#${i+1}</span>
             <button class="iconbtn" data-bmove="${esc(b.id)}" data-d="-1" aria-label="Subir" ${i===0?'disabled':''}>↑</button>
             <button class="iconbtn" data-bmove="${esc(b.id)}" data-d="1" aria-label="Bajar" ${i===bs.length-1?'disabled':''}>↓</button>
@@ -1663,6 +1692,12 @@ function renderBanners(){
 /* ---------- encuadre del banner (como en Canva): mover/agrandar la foto y el logo ---------- */
 const BE_W = 1440, BE_H = 820;
 let beSt = null;
+function bpFit(){ document.querySelectorAll('.bprev').forEach(el => { const st = el.querySelector('.bprev-stage'); if (st) st.style.transform = `scale(${el.clientWidth / BE_W})`; }); }
+addEventListener('resize', () => { if (S.route === 'admin') bpFit(); });
+document.addEventListener('click', async e => {
+  const c = e.target.closest('[data-be-clear]'); if (!c || !S.owner) return;
+  try { await S.db.doc('banners/' + c.dataset.beClear).update({ frame: null }); toast('Encuadre quitado'); } catch { toast('No se pudo quitar', true); }
+});
 function beOpen(id){
   const b = S.banners.find(x => x.id === id); if (!b) return;
   const t = byId(b.titleId);
@@ -3592,7 +3627,7 @@ function rerenderPanel(anim){
   const html = S.adminTab==='catalogo' ? (S.editing && !S.quick ? renderEditor() : renderCatalog()) : S.adminTab==='banners' ? renderBanners() : S.adminTab==='sitio' ? renderSite() : S.adminTab==='filas' ? renderFrowsAdmin() : S.adminTab==='canales' ? renderLiveAdmin() : S.adminTab==='stats' ? renderStats() : S.adminTab==='colecciones' ? renderCollsAdmin() : renderTaxonomy();
   if (anim === true || !panel.firstElementChild) panel.innerHTML = html;
   else { const tpl = document.createElement('div'); tpl.innerHTML = html; try { morph(panel, tpl); } catch { panel.innerHTML = html; } }
-  hydrate(panel); window.scrollTo(0,y);
+  hydrate(panel); bpFit(); window.scrollTo(0,y);
   if (anim === true) animatePanel(panel);
 }
 function inlineConfirm(holder, label, onYes){
@@ -5732,7 +5767,7 @@ function render(){
   const landNow = isLanding();
   if (landNow && app.firstElementChild && app.firstElementChild.classList.contains('landing')){ const tpl = document.createElement('div'); tpl.innerHTML = html; try { morph(app, tpl); } catch { app.innerHTML = html; } }
   else app.innerHTML = html + (S.route==='admin' || landNow ? '' : renderFooter());
-  hydrate(app); logoFallbacks(app); applyTints(app); startHero(); startLanding(); slideChips(); slideNav();
+  hydrate(app); logoFallbacks(app); applyTints(app); bpFit(); startHero(); startLanding(); slideChips(); slideNav();
   if (S.route==='buscar' && !S.playerOpen && !document.getElementById('pfGate')){ const i = document.getElementById('sq'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   document.getElementById('searchToggle')?.classList.toggle('on', S.route==='buscar');
 }
