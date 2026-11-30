@@ -1197,8 +1197,8 @@ function renderEditor(){
       </div><div><button class="btn btn-line btn-sm" data-cast-add>+ Agregar persona</button></div>
     </details>
     ${isSerie ? renderSeasonsEd(E) : `<div class="fs"><h3>Reproducción</h3><div class="fgrid">
-      <label class="field span2"><span>Enlace para ver la película</span><span class="tr-row"><input class="input" id="f-url" data-k="url" value="${esc(E.url)}" placeholder="https://…"><button type="button" class="btn btn-line btn-sm" data-fup="k:url">Subir video</button></span><span class="hint">Se reproduce dentro del sitio. Funciona con YouTube, Vimeo, Google Drive, Dailymotion, OK.ru, Internet Archive, archivos .mp4, .ts o .m3u8 y servicios como StreamHG: ahí copiá el <b>Embed code</b> completo y pegalo acá (el sitio se queda solo con el enlace).</span></label>
-      <label class="field span2"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="f-urltv" data-k="urlTv" value="${esc(E.urlTv)}" placeholder="https://…/pelicula-4k.mkv"><button type="button" class="btn btn-line btn-sm" data-fup="k:urlTv">Subir video</button></span><span class="hint">Solo lo usa la app de la TV (4K, Dolby, varios audios). Si lo dejás vacío, la TV usa el enlace de arriba. La web siempre usa el de arriba.</span></label>
+      <label class="field span2"><span>Enlace para ver la película</span><span class="tr-row"><input class="input" id="f-url" data-k="url" value="${esc(E.url)}" placeholder="https://…"><button type="button" class="btn btn-line btn-sm" data-fup="k:url">Subir video</button></span><span class="hint">Se reproduce dentro del sitio. Funciona con YouTube, Vimeo, Google Drive, Dailymotion, OK.ru, Internet Archive, archivos .mp4, .ts o .m3u8 y servicios como StreamHG: ahí copiá el <b>Embed code</b> completo y pegalo acá (el sitio se queda solo con el enlace). <b>Si subís el archivo acá, alcanza con una sola vez:</b> la tele usa el original (4K, varios audios) y la web una copia liviana que se hace sola en unos minutos.</span></label>
+      <label class="field span2"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="f-urltv" data-k="urlTv" value="${esc(E.urlTv)}" placeholder="https://…/pelicula-4k.mkv"></span><span class="hint">Solo lo usa la app de la TV (4K, Dolby, varios audios). Si lo dejás vacío, la TV usa el enlace de arriba. La web siempre usa el de arriba.</span></label>
       <label class="field span2"><span>Subtítulos en español (.vtt)</span><span class="tr-row"><input class="input" id="f-subs" data-k="subs" value="${esc(E.subs)}" placeholder="https://…/pelicula.es.vtt"><button type="button" class="btn btn-line btn-sm" data-fup="k:subs">Subir .vtt/.srt</button></span><span class="hint">Opcional. Enlace a un archivo .vtt. Solo se muestran con enlaces de archivo .mp4, .webm o .m3u8.</span></label>
     </div>${skipsEd(E.skips, 'm')}</div>`}
     <details class="fs ed2-det"><summary><h3>Video del banner principal <small>${E.previewVideo ? 'cargado' : 'sin video'}</small></h3></summary>
@@ -1326,6 +1326,9 @@ function skipsEd(list, path){
 /* --- aviso en el admin: ¿ya está lista la versión web (.web.mp4) de un MKV? --- */
 const webCopy = new Map(); // url -> { ok, t }
 const webAlt = u => u.replace(/\.(mkv|ts|m2ts|mts)(?=[?#]|$)/i, '.web.mp4');
+// archivos subidos al panel que pueden tener copia liviana para la web (MKV siempre; MP4/MOV si eran 4K o HEVC)
+const hasWebCopy = u => /\.mkv([?#]|$)/i.test(u || '') || (/r2\.dev\/banners\//i.test(u || '') && /\.(mp4|m4v|mov)([?#]|$)/i.test(u) && !/\.web\.mp4([?#]|$)/i.test(u));
+const webCopyOf = u => u.replace(/(\.web)?\.(mkv|mp4|m4v|mov)(?=[?#]|$)/i, '.web.mp4');
 async function webCopyReady(u){
   const c = webCopy.get(u);
   if (c && (c.ok || Date.now() - c.t < 12000)) return c.ok;
@@ -1595,7 +1598,7 @@ function edEpForm(si, ei, e){
     <label class="field"><span>Sinopsis</span><textarea class="textarea" style="min-height:80px" id="e-s-${si}-${ei}" data-ep="${si}.${ei}" data-f="description">${esc(e.description)}</textarea></label>
     <label class="field"><span>Video</span><span class="tr-row"><input class="input" id="e-u-${si}-${ei}" data-ep="${si}.${ei}" data-f="url" value="${esc(e.url)}" placeholder="Enlace o código de inserción (embed) del video" aria-label="Enlace del capítulo"><button type="button" class="btn btn-line btn-sm" data-fup="ep:${si}.${ei}:url">Subir video</button></span></label>
     <label class="field"><span>Subtítulos en español (.vtt)</span><span class="tr-row"><input class="input" id="e-v-${si}-${ei}" data-ep="${si}.${ei}" data-f="subs" value="${esc(e.subs)}" placeholder="Enlace al archivo .vtt (opcional)"><button type="button" class="btn btn-line btn-sm" data-fup="ep:${si}.${ei}:subs">Subir .vtt/.srt</button></span></label>
-    <label class="field"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="e-t4-${si}-${ei}" data-ep="${si}.${ei}" data-f="urlTv" value="${esc(e.urlTv)}" placeholder="Vacío = usa el video de arriba"><button type="button" class="btn btn-line btn-sm" data-fup="ep:${si}.${ei}:urlTv">Subir video</button></span></label>
+    <label class="field"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="e-t4-${si}-${ei}" data-ep="${si}.${ei}" data-f="urlTv" value="${esc(e.urlTv)}" placeholder="Vacío = usa el video de arriba"></span></label>
     ${skipsEd(e.skips, `e.${si}.${ei}`)}
     <div class="ed2-dfoot"><button class="pill-toggle btn-sm ${eSoon?'on':''}" data-ep-soon="${si}.${ei}" aria-pressed="${eSoon}">Próximamente</button><span class="ed2-sp"></span>
       <button class="btn btn-danger btn-sm" data-ep-x="${si}.${ei}">Quitar capítulo</button><button class="btn btn-primary btn-sm" data-ep-close>Listo</button></div>
@@ -1611,7 +1614,7 @@ function edExForm(si, xi, x){
     <label class="field"><span>Descripción</span><textarea class="textarea" style="min-height:70px" id="x-s-${si}-${xi}" data-ex="${si}.${xi}" data-f="description">${esc(x.description)}</textarea></label>
     <label class="field"><span>Video</span><span class="tr-row"><input class="input" id="x-u-${si}-${xi}" data-ex="${si}.${xi}" data-f="url" value="${esc(x.url)}" placeholder="Enlace del video del extra" aria-label="Enlace del extra"><button type="button" class="btn btn-line btn-sm" data-fup="ex:${si}.${xi}:url">Subir video</button></span></label>
     <label class="field"><span>Subtítulos en español (.vtt)</span><span class="tr-row"><input class="input" id="x-v-${si}-${xi}" data-ex="${si}.${xi}" data-f="subs" value="${esc(x.subs)}" placeholder="Enlace al archivo .vtt (opcional)"><button type="button" class="btn btn-line btn-sm" data-fup="ex:${si}.${xi}:subs">Subir .vtt/.srt</button></span></label>
-    <label class="field"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="x-t4-${si}-${xi}" data-ex="${si}.${xi}" data-f="urlTv" value="${esc(x.urlTv)}" placeholder="Vacío = usa el video de arriba"><button type="button" class="btn btn-line btn-sm" data-fup="ex:${si}.${xi}:urlTv">Subir video</button></span></label>
+    <label class="field"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="x-t4-${si}-${xi}" data-ex="${si}.${xi}" data-f="urlTv" value="${esc(x.urlTv)}" placeholder="Vacío = usa el video de arriba"></span></label>
     ${skipsEd(x.skips, `x.${si}.${xi}`)}
     <div class="ed2-dfoot">${xi > 0 ? `<button class="btn btn-line btn-sm" data-ex-up="${si}.${xi}">↑ Subir</button>` : '<span class="ex-feat">Destacado</span>'}<span class="ed2-sp"></span>
       <button class="btn btn-danger btn-sm" data-ex-x="${si}.${xi}">Quitar extra</button><button class="btn btn-primary btn-sm" data-ep-close>Listo</button></div>
@@ -5592,14 +5595,14 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
   S.playerOpen = true;
   const v = playerRoot.querySelector('#plVideo');
   if (v){
-    if (emb.type === 'video' && /\.mkv([?#]|$)/i.test(emb.src)){
-      // MKV: si ya existe la copia para la web (".web.mp4", la crea GitHub automáticamente), se usa esa
-      const alt = emb.src.replace(/\.mkv(?=[?#]|$)/i, '.web.mp4');
+    if (emb.type === 'video' && hasWebCopy(emb.src)){
+      // MKV (o un MP4/MOV subido en 4K): si ya existe la copia para la web (".web.mp4", la crea GitHub automáticamente), se usa esa
+      const alt = webCopyOf(emb.src), isMkv = /\.mkv([?#]|$)/i.test(emb.src);
       const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
       fetch(alt, { method: 'HEAD', signal: ctl.signal }).then(r => r.ok, () => false).then(ok => {
         clearTimeout(tm); if (!v.isConnected) return;
         v.src = ok ? alt : emb.src;
-        if (!ok) toast('La versión web de este video se está preparando. Si no se escucha, probá en unos minutos.');
+        if (!ok && isMkv) toast('La versión web de este video se está preparando. Si no se escucha, probá en unos minutos.');
       });
     }
     else if (emb.type === 'video') v.src = emb.src;
@@ -5709,10 +5712,10 @@ function openTrailer(id){
   const v = box.querySelector('video');
   if (v && emb.type === 'ts') setTsSource(v, emb.src);
   if (v && emb.type === 'hls'){ v.removeAttribute('src'); if (v.canPlayType('application/vnd.apple.mpegurl')) v.src = emb.src; else loadHls().then(Hls => { const h = new Hls(); h.loadSource(emb.src); h.attachMedia(v); v._hls = h; }); }
-  if (v && emb.type === 'video' && /\.mkv([?#]|$)/i.test(emb.src)){
-    // MKV: se usa la copia para la web (".web.mp4") si ya está; si no, el MKV tal cual
+  if (v && emb.type === 'video' && hasWebCopy(emb.src)){
+    // MKV (o MP4 subido en 4K): se usa la copia para la web (".web.mp4") si ya está; si no, el original
     v.removeAttribute('src');
-    const alt = emb.src.replace(/\.mkv(?=[?#]|$)/i, '.web.mp4');
+    const alt = webCopyOf(emb.src);
     const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
     fetch(alt, { method: 'HEAD', signal: ctl.signal }).then(r => r.ok, () => false).then(ok => { clearTimeout(tm); if (v.isConnected) v.src = ok ? alt : emb.src; });
     v.addEventListener('error', () => { const f = box.querySelector('.tp-frame'); if (f && !f.querySelector('.tp-err')) f.insertAdjacentHTML('beforeend', '<p class="tp-err">El tráiler se está preparando para la web. Probá en unos minutos o miralo en la app.</p>'); });
