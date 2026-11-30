@@ -443,10 +443,12 @@ function heroSlides(){
   return slides;
 }
 /* El encuadre del destacado (se arma en Panel → Banners → "Encuadrar"): la foto queda quieta y se ve igual en cualquier pantalla. */
+// 0 es un valor válido (foto pegada al borde): no se puede usar "|| 50"
+const frN = (v, d) => (v === null || v === undefined || v === '' || !isFinite(+v)) ? d : +v;
 const bLogo = (b, t) => b.logoOff ? '' : (safeUrl(b.logo || '') || (!b.headline ? (t?.logo || '') : ''));
 function heroBgHtml(b, t, img, imgM){
   const fr = b.frame;
-  if (fr && +fr.ar > 0 && img) return `<div class="hero-bg framed ${t?'':'wide'}" style="--fx:${+fr.x||50};--fy:${+fr.y||50};--fz:${+fr.z||1};--far:${+fr.ar}"><span class="hero-img" data-src="${esc(img)}" ${imgM?`data-src-m="${esc(imgM)}"`:''}></span>${t?genBlock(t):''}</div>`;
+  if (fr && +fr.ar > 0 && img) return `<div class="hero-bg framed ${t?'':'wide'}" style="--fx:${frN(fr.x, 50)};--fy:${frN(fr.y, 50)};--fz:${+fr.z||1};--far:${+fr.ar}"><span class="hero-img" data-src="${esc(img)}" ${imgM?`data-src-m="${esc(imgM)}"`:''}></span>${t?genBlock(t):''}</div>`;
   return `<div class="hero-bg ${t?'':'wide'}" ${img||imgM?`data-src="${esc(img||imgM)}"`:''} ${imgM?`data-src-m="${esc(imgM)}"`:''}>${t?genBlock(t):''}</div>`;
 }
 function heroSlideHtml(b, t, i, n){
@@ -1722,7 +1724,7 @@ function beOpen(id){
   const t = byId(b.titleId);
   const f0 = b.frame || {};
   const { W, H } = beDims();
-  beSt = { id, b, t, W, H, p: {}, f: { x: +f0.x || 50, y: +f0.y || 50, z: +f0.z || 1, ar: +f0.ar || 0, ls: +f0.ls || 1, lx: +f0.lx || 0, ly: +f0.ly || 0 }, sel: 'img' };
+  beSt = { id, b, t, W, H, p: {}, f: { x: frN(f0.x, 50), y: frN(f0.y, 50), z: +f0.z || 1, ar: +f0.ar || 0, ls: +f0.ls || 1, lx: +f0.lx || 0, ly: +f0.ly || 0 }, sel: 'img' };
   document.querySelector('.be-ov')?.remove();
   const ov = document.createElement('div'); ov.className = 'be-ov';
   ov.innerHTML = `<div class="be-box" role="dialog" aria-label="Encuadrar el banner">
