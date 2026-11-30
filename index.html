@@ -2340,9 +2340,9 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
 .be-top b{display:block;font-size:18px;color:#fff}.be-top span{display:block;margin-top:4px;font-size:13px;color:rgba(255,255,255,.6)}
 .be-x{width:36px;height:36px;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:#fff;cursor:pointer;flex:none}
 .be-wrap{position:relative;height:min(62vh,700px);display:flex;justify-content:center;align-items:flex-start;overflow:hidden;border-radius:10px;background:#000}
-.be-stage{--vw:1440px;--gutter:56px;position:relative;flex:none;transform-origin:top left;overflow:hidden;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
+.be-stage{--gutter:56px;position:relative;flex:none;transform-origin:top left;overflow:hidden;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
 .be-stage.dragging{cursor:grabbing}
-.be-stage .hero{height:820px!important;min-height:0}
+.be-stage .hero{min-height:0}
 .be-stage .hero-track{transform:none!important;transition:none}
 .be-stage .hero-ctl,.be-stage .hero-arrow{display:none!important}
 .be-stage .hero-logo,.be-stage .hero-copy h1{cursor:move;pointer-events:auto}
@@ -2446,8 +2446,8 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
 .bcard{grid-template-columns:minmax(0,320px) minmax(0,1fr)}
 .bprev-wrap{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,760px) minmax(220px,1fr);gap:20px;align-items:stretch;padding-bottom:16px;border-bottom:1px solid var(--line)}
 .bprev{position:relative;display:block;width:100%;aspect-ratio:1440/820;padding:0;border:1px solid rgba(255,255,255,.12);border-radius:12px;overflow:hidden;background:#000;cursor:pointer;container-type:inline-size}
-.bprev-stage{position:absolute;left:0;top:0;width:1440px;height:820px;transform-origin:top left;pointer-events:none;--vw:1440px;--gutter:56px}
-.bprev-stage .hero{height:820px!important;min-height:0;border-radius:0}
+.bprev-stage{position:absolute;left:0;top:0;width:1440px;height:820px;transform-origin:top left;pointer-events:none;--gutter:56px}
+.bprev-stage .hero{min-height:0;border-radius:0}
 .bprev-stage .hero-track{transform:none!important}
 .bprev-stage .hero-ctl,.bprev-stage .hero-arrow,.bprev-stage .hero-tap{display:none!important}
 .bprev-hint{position:absolute;left:50%;top:50%;translate:-50% -50%;display:flex;align-items:center;gap:8px;padding:12px 20px;border-radius:999px;background:rgba(0,0,0,.62);backdrop-filter:blur(10px);color:#fff;font-weight:700;font-size:14px;opacity:0;transition:opacity .2s}
@@ -2463,6 +2463,24 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
 .bprev-side p{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
 .bprev-btn{margin-top:auto}
 @media (max-width:900px){.bprev-wrap{grid-template-columns:1fr}.bprev-btn{margin-top:0}}
+
+.be-box{width:min(1500px,100%)}
+.be-main{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:16px;min-height:0}
+.be-side{display:flex;flex-direction:column;gap:14px;overflow:auto}
+.be-media{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.be-mh{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.be-mh b{color:#fff;font-size:14px}.be-mh span{font-size:11px;color:rgba(255,255,255,.5)}
+.be-th{aspect-ratio:16/9;border-radius:8px;background:#000 center/cover;border:1px solid rgba(255,255,255,.1)}
+.be-th.logo{aspect-ratio:auto;height:70px;display:grid;place-items:center;padding:8px;background:repeating-conic-gradient(#222 0 25%,#2c2c2c 0 50%) 0 0/16px 16px}
+.be-th.logo img{max-width:100%;max-height:54px;object-fit:contain}
+.be-th.logo em{font-size:11.5px;color:rgba(255,255,255,.55);text-align:center}
+.be-mb{display:flex;flex-wrap:wrap;gap:6px}
+.be-mb .btn{flex:1;justify-content:center}
+.be-mini{border:0;background:none;color:rgba(255,255,255,.65);font-size:12px;text-decoration:underline;cursor:pointer;padding:2px 0;text-align:left}
+.be-mini:hover{color:#fff}
+.be-hint{font-size:11.5px;color:rgba(255,255,255,.45);line-height:1.4}
+.be-busy{font-size:13px;color:#f2ec3b;font-weight:700}
+@media (max-width:1000px){.be-main{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
