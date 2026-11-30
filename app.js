@@ -405,7 +405,7 @@ function renderHero(){
       return `<div class="hero-slide ${i===S.heroIdx?'on':''}" data-slide="${i}" ${vid?`data-video="${esc(vid)}"`:''} ${vidM?`data-video-m="${esc(vidM)}"`:''} ${i===S.heroIdx?'':'aria-hidden="true"'}>
         <div class="hero-bg ${t?'':'wide'}" ${img||imgM?`data-src="${esc(img||imgM)}"`:''} ${imgM?`data-src-m="${esc(imgM)}"`:''}>${t?genBlock(t):''}</div>
         ${t ? `<button class="hero-tap" data-open="${esc(t.id)}" aria-label="Ver ${esc(t.title)}"></button>` : ''}
-        ${vid||vidM ? `<button class="hero-mute" data-hero-mute aria-label="Activar sonido" aria-pressed="false">${MUTE_ICON(true)}</button>` : ''}
+        
         <div class="hero-copy">
           ${b.eyebrow ? `<span class="eyebrow">${esc(b.eyebrow)}</span>` : ''}
           ${t?.logo && !b.headline ? `<img class="hero-logo" alt="${esc(t.title)}" data-img="${esc(t.logo)}" hidden><h1 class="logo-fallback" hidden>${esc(headline)}</h1>` : `<h1>${esc(headline)}</h1>`}
@@ -516,7 +516,7 @@ function playHeroVideo(slide, src){
   const bg = slide.querySelector('.hero-bg'); if (!bg) return;
   const v = document.createElement('video');
   v.className = 'hero-vid'; v.dataset.src = src;
-  v.muted = S.heroMuted !== false; v.defaultMuted = v.muted; v.playsInline = true;
+  v.muted = true; v.defaultMuted = true; // el video del destacado va siempre sin sonido v.playsInline = true;
   v.setAttribute('playsinline',''); v.setAttribute('muted',''); v.setAttribute('aria-hidden','true');
   v.preload = 'auto'; v.disablePictureInPicture = true;
   v.src = src;
@@ -4408,13 +4408,12 @@ function renderAccount(){
   const n = S.profile?.name || userName();
   const others = pfList().filter(p => p.id !== S.profile?.id);
   box.innerHTML = `<a class="icon-btn heart-m" href="/mi-lista" aria-label="Mi lista">${ICON_HEART}</a><button class="avatar-btn" data-account-menu aria-haspopup="true" aria-expanded="false" title="${esc(n)}" aria-label="Tu cuenta">${glitterAvatar()}</button>
-    <div class="acc-menu" hidden><div class="acc-name">${glitterAvatar('lg')}<span>${esc(n)}</span></div>
-      ${others.length ? `<div class="acc-pfs">${others.map(p => `<button class="acc-pf" data-pf-use="${esc(p.id)}">${pfAv(p, 'xs')}<span>${esc(p.name)}</span></button>`).join('')}</div>` : ''}
-      <div class="acc-sep"></div>
+    <div class="acc-menu" hidden>
+      ${others.length ? `<div class="acc-pfs">${others.map(p => `<button class="acc-pf" data-pf-use="${esc(p.id)}">${pfAv(p, 'xs')}<span>${esc(p.name)}</span></button>`).join('')}</div><div class="acc-sep"></div>` : ''}
       <a href="/mi-lista">${ic.list}Mi lista</a>
-      <button data-pf-gate="manage">${ic.pf}Administrar perfiles</button>
-      <a href="/tv">${ic.tv}App para TV</a>${S.owner ? `<a href="/admin">${ic.cog}Panel de control</a>` : ''}
-      <div class="acc-foot"><button class="acc-pill" data-logout>Cerrar sesión</button></div></div>`;
+      <a href="/tv">${ic.tv}Descargar la app</a>
+      <button data-pf-gate="manage">${ic.cog}Administrar perfiles</button>${S.owner ? `<a href="/admin">${I('<rect x="3.5" y="4" width="17" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>')}Panel de control</a>` : ''}
+      <div class="acc-me"><span class="acc-av">${glitterAvatar()}</span><b>${esc(n)}</b><button class="acc-out" data-logout>Cerrar sesión</button></div></div>`;
 }
 document.addEventListener('click', e => {
   const m = document.querySelector('.acc-menu');

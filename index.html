@@ -2292,6 +2292,38 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
   .dd-menu{right:auto;left:0}
   .br-grid{grid-template-columns:repeat(3,1fr);gap:16px 10px}
 }
+
+/* ===== barra y menú: vidrio líquido (versión final) ===== */
+.top-pill{height:60px;padding:0 8px 0 24px;gap:4px}
+.top-pill::before{background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.03)),rgba(18,20,24,.16)!important;backdrop-filter:blur(26px) saturate(2.1) brightness(.9)!important;-webkit-backdrop-filter:blur(26px) saturate(2.1) brightness(.9)!important;border:1px solid rgba(255,255,255,.2)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.05),0 12px 34px rgba(0,0,0,.28)!important}
+.top:not(.clear) .top-pill::before{background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.02)),rgba(16,17,20,.5)!important}
+.top .brand{margin-right:12px}
+.top .nav{gap:0;padding-left:8px;border-left:0}
+.top .nav a{height:46px;display:flex;align-items:center;padding:0 26px;font-size:16px;font-weight:500;color:rgba(255,255,255,.78);letter-spacing:-.005em}
+.top .nav a[aria-current="page"]{font-weight:700}
+.top .nav-pill{top:0!important;height:46px!important}
+.top .top-right{margin-left:6px;padding-left:14px;border-left:1px solid rgba(255,255,255,.22);gap:8px}
+.top .search-toggle{width:44px!important;height:44px!important}
+.top .search-toggle svg{width:20px!important;height:20px!important;stroke-width:2}
+.top .avatar-btn{width:44px;height:44px;border-radius:50%}
+.top .avatar-btn:hover{background:rgba(255,255,255,.12)}
+.top .avatar-btn>*{max-width:32px!important;max-height:32px!important}
+.top .menu-btn{width:44px;height:44px}
+
+.top .acc-menu{top:calc(100% + 14px);right:-14px;width:300px;padding:12px;gap:2px;border-radius:24px;background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02)),rgba(14,15,18,.42)!important;border:1px solid rgba(255,255,255,.13)!important;backdrop-filter:blur(44px) saturate(1.9) brightness(.85)!important;-webkit-backdrop-filter:blur(44px) saturate(1.9) brightness(.85)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.14),0 30px 70px rgba(0,0,0,.5)!important}
+.top .acc-menu a,.top .acc-menu>button{gap:16px;padding:12px 14px;border-radius:14px;font-size:16px;font-weight:500;color:rgba(255,255,255,.86)}
+.top .acc-menu a svg,.top .acc-menu>button>svg{width:20px;height:20px;opacity:.85}
+.top .acc-menu a:hover,.top .acc-menu>button:hover{background:rgba(255,255,255,.08)}
+.top .acc-menu .acc-pf{gap:14px;padding:9px 12px}
+.top .acc-menu .acc-pf .pf-av{width:26px;height:26px}
+.acc-sep{margin:6px 10px;background:rgba(255,255,255,.14)}
+.acc-me{display:flex;align-items:center;gap:12px;margin-top:6px;padding:12px 8px 4px 10px;border-top:1px solid rgba(255,255,255,.14)}
+.acc-me .acc-av{flex:none;width:34px;height:34px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:rgba(255,255,255,.14)}
+.acc-me .acc-av>*{max-width:34px;max-height:34px}
+.acc-me b{flex:1;min-width:0;font-size:16px;font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .acc-menu .acc-out{flex:none;padding:6px 6px;border-radius:8px;font-size:15px;font-weight:500;color:rgba(255,255,255,.55);background:none}
+.top .acc-menu .acc-out:hover{color:#fff;background:none}
+@media (max-width:760px){.top-pill{height:54px;padding-left:18px}.top .top-right{border-left:0;padding-left:0;gap:2px}.top .acc-menu{right:-6px;width:min(300px,calc(100vw - 24px))}}
 </style>
 </head>
 <body>
@@ -2301,7 +2333,6 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
     <a href="/" data-r="home">Inicio</a>
     <a href="/peliculas" data-r="peliculas">Películas</a>
     <a href="/series" data-r="series">Series</a>
-    <a href="/mi-lista" data-r="mi-lista" hidden>Mi lista</a>
   </nav>
   <div class="top-right">
     <button id="searchToggle" class="icon-btn search-toggle" type="button" aria-label="Buscar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
