@@ -382,6 +382,39 @@ function heroSlides(){
   if (!slides.length) slides = shuffled(pub.filter(t=>t.featured), 'featban').slice(0,5).map(t => ({ b:{}, t }));
   return slides;
 }
+/* El encuadre del destacado (se arma en Panel → Banners → "Encuadrar"): la foto queda quieta y se ve igual en cualquier pantalla. */
+function heroBgHtml(b, t, img, imgM){
+  const fr = b.frame;
+  if (fr && +fr.ar > 0 && img) return `<div class="hero-bg framed ${t?'':'wide'}" style="--fx:${+fr.x||50};--fy:${+fr.y||50};--fz:${+fr.z||1};--far:${+fr.ar}"><span class="hero-img" data-src="${esc(img)}" ${imgM?`data-src-m="${esc(imgM)}"`:''}></span>${t?genBlock(t):''}</div>`;
+  return `<div class="hero-bg ${t?'':'wide'}" ${img||imgM?`data-src="${esc(img||imgM)}"`:''} ${imgM?`data-src-m="${esc(imgM)}"`:''}>${t?genBlock(t):''}</div>`;
+}
+function heroSlideHtml(b, t, i, n){
+      const img = b.image || t?.bannerImage || t?.backdrop || t?.poster;
+      const imgM = b.imageMobile || t?.bannerImageMobile || '';
+      const headline = b.headline || t?.title || '';
+      const text = b.text || t?.description || '';
+      const tag = t?.tagline || '';
+      const target = t ? playTarget(t) : null;
+      const link = t ? (target ? target.url : '') : safeUrl(b.link);
+      const vid = safeUrl(b.video || t?.previewVideo || ''), vidM = safeUrl(b.videoMobile || t?.previewVideoMobile || '');
+      const fr = b.frame || null;
+      return `<div class="hero-slide ${i===S.heroIdx?'on':''} ${fr ? 'framed' : ''}" ${fr ? `style="--ls:${+fr.ls||1};--lx:${+fr.lx||0};--ly:${+fr.ly||0}"` : ''} data-slide="${i}" ${vid?`data-video="${esc(vid)}"`:''} ${vidM?`data-video-m="${esc(vidM)}"`:''} ${i===S.heroIdx?'':'aria-hidden="true"'}>
+        ${heroBgHtml(b, t, img, imgM)}
+        ${t ? `<button class="hero-tap" data-open="${esc(t.id)}" aria-label="Ver ${esc(t.title)}"></button>` : ''}
+        
+        <div class="hero-copy">
+          ${b.eyebrow ? `<span class="eyebrow">${esc(b.eyebrow)}</span>` : ''}
+          ${t?.logo && !b.headline ? `<img class="hero-logo" alt="${esc(t.title)}" data-img="${esc(t.logo)}" hidden><h1 class="logo-fallback" hidden>${esc(headline)}</h1>` : `<h1>${esc(headline)}</h1>`}
+          ${tag ? `<div class="hero-tag">${esc(tag)}</div>` : ''}
+          ${t ? `<div class="hero-m-info"><span class="g">${esc((t.genres||[]).slice(0,2).join(', '))}</span><span class="cnt">${i+1} <i>·</i> ${n}</span></div>` : ''}
+          ${t ? `<div class="meta fx-eye">${fxEye(t)}</div><div class="meta-m">${t.rating ? `<span class="rating">${esc(t.rating)}</span>` : ''}${esc([t.year, (t.genres||[])[0]].filter(Boolean).join(' • '))}${fmtBadges(t).join('')}</div>` : ''}
+          ${text ? `<p>${esc(text.length>220 ? text.slice(0,217)+'…' : text)}</p>` : ''}
+          <div class="hero-actions">
+            ${t && isSoon(t) ? `<span class="btn btn-soon">${esc(soonLabel(t))}</span>` : link ? `<a class="btn btn-primary hero-play" ${t ? watchAttrs(t, target?.season, target?.episode) : 'data-watch'} href="${esc(t ? watchHref(t, target?.season, target?.episode) : link)}" ${t ? '' : 'target="_blank" rel="noopener"'}><span class="lbl-d">▶ ${esc(target?.cont ? target.label : (b.cta || 'Ver ahora'))}</span><span class="lbl-m">${ICONS.play} ${target?.cont ? 'Continuar' : 'Reproducir'}</span></a>` : ''}
+            ${t ? `<div class="fx-grp">${listBtn(t.id,'fx-ib')}<i class="fx-dv"></i><button class="fx-ib" data-open="${esc(t.id)}" aria-label="Más información" title="Más información">${FX_INFO}</button></div>${listWide(t.id)}` : ''}
+          </div>
+        </div></div>`;
+}
 function renderHero(){
   const slides = heroSlides();
   if (!slides.length){
@@ -393,32 +426,7 @@ function renderHero(){
   S.heroIdx = S.heroIdx % slides.length;
   return `<section class="hero" aria-roledescription="carrusel">
     <div class="hero-track" style="transform:translateX(-${S.heroIdx*100}%)">
-    ${slides.map(({b,t},i) => {
-      const img = b.image || t?.bannerImage || t?.backdrop || t?.poster;
-      const imgM = b.imageMobile || t?.bannerImageMobile || '';
-      const headline = b.headline || t?.title || '';
-      const text = b.text || t?.description || '';
-      const tag = t?.tagline || '';
-      const target = t ? playTarget(t) : null;
-      const link = t ? (target ? target.url : '') : safeUrl(b.link);
-      const vid = safeUrl(b.video || t?.previewVideo || ''), vidM = safeUrl(b.videoMobile || t?.previewVideoMobile || '');
-      return `<div class="hero-slide ${i===S.heroIdx?'on':''}" data-slide="${i}" ${vid?`data-video="${esc(vid)}"`:''} ${vidM?`data-video-m="${esc(vidM)}"`:''} ${i===S.heroIdx?'':'aria-hidden="true"'}>
-        <div class="hero-bg ${t?'':'wide'}" ${img||imgM?`data-src="${esc(img||imgM)}"`:''} ${imgM?`data-src-m="${esc(imgM)}"`:''}>${t?genBlock(t):''}</div>
-        ${t ? `<button class="hero-tap" data-open="${esc(t.id)}" aria-label="Ver ${esc(t.title)}"></button>` : ''}
-        
-        <div class="hero-copy">
-          ${b.eyebrow ? `<span class="eyebrow">${esc(b.eyebrow)}</span>` : ''}
-          ${t?.logo && !b.headline ? `<img class="hero-logo" alt="${esc(t.title)}" data-img="${esc(t.logo)}" hidden><h1 class="logo-fallback" hidden>${esc(headline)}</h1>` : `<h1>${esc(headline)}</h1>`}
-          ${tag ? `<div class="hero-tag">${esc(tag)}</div>` : ''}
-          ${t ? `<div class="hero-m-info"><span class="g">${esc((t.genres||[]).slice(0,2).join(', '))}</span><span class="cnt">${i+1} <i>·</i> ${slides.length}</span></div>` : ''}
-          ${t ? `<div class="meta fx-eye">${fxEye(t)}</div><div class="meta-m">${t.rating ? `<span class="rating">${esc(t.rating)}</span>` : ''}${esc([t.year, (t.genres||[])[0]].filter(Boolean).join(' • '))}${fmtBadges(t).join('')}</div>` : ''}
-          ${text ? `<p>${esc(text.length>220 ? text.slice(0,217)+'…' : text)}</p>` : ''}
-          <div class="hero-actions">
-            ${t && isSoon(t) ? `<span class="btn btn-soon">${esc(soonLabel(t))}</span>` : link ? `<a class="btn btn-primary hero-play" ${t ? watchAttrs(t, target?.season, target?.episode) : 'data-watch'} href="${esc(t ? watchHref(t, target?.season, target?.episode) : link)}" ${t ? '' : 'target="_blank" rel="noopener"'}><span class="lbl-d">▶ ${esc(target?.cont ? target.label : (b.cta || 'Ver ahora'))}</span><span class="lbl-m">${ICONS.play} ${target?.cont ? 'Continuar' : 'Reproducir'}</span></a>` : ''}
-            ${t ? `<div class="fx-grp">${listBtn(t.id,'fx-ib')}<i class="fx-dv"></i><button class="fx-ib" data-open="${esc(t.id)}" aria-label="Más información" title="Más información">${FX_INFO}</button></div>${listWide(t.id)}` : ''}
-          </div>
-        </div></div>`;
-    }).join('')}
+    ${slides.map(({b,t},i) => heroSlideHtml(b, t, i, slides.length)).join('')}
     </div>
     ${slides.length>1 ? `<button class="hero-arrow l" data-hero-step="-1" aria-label="Anterior">‹</button><button class="hero-arrow r" data-hero-step="1" aria-label="Siguiente">›</button>` : ''}
     ${slides.length>1 ? `<div class="hero-ctl"><button class="hero-pause" data-hero-pause aria-label="${S.heroPaused ? 'Reanudar' : 'Pausar'}" aria-pressed="${!!S.heroPaused}">${S.heroPaused ? HERO_PLAY_I : HERO_PAUSE_I}</button><div class="hero-dots">${slides.map((_,i)=>`<button data-dot="${i}" aria-label="Destacado ${i+1}" aria-current="${i===S.heroIdx}"><i></i></button>`).join('')}</div></div>` : ''}
@@ -1582,6 +1590,7 @@ function renderBanners(){
           ${slot('mobilebanner','bannerm:'+b.id, b.imageMobile || t?.bannerImageMobile, 'r916', 'Subir imagen para celular')}
           <span class="hint"><b>1080 × 1920 px</b> (vertical 9:16, como la app del celular). El logo y los botones van encima, abajo al centro: dejá libre esa parte. Si no la cargás, se usa la del título o un recorte de la de escritorio.</span>
           <span class="hint">${b.image ? 'Imagen propia de este banner.' : t?.bannerImage ? 'Usando la imagen de banner del título. Tocá para cambiarla.' : t?.backdrop ? 'Usando el fondo de la ficha. Cargá una imagen de banner en el título o tocá acá.' : 'Sin imagen todavía.'}</span>
+          ${img ? `<button class="btn btn-sm be-open" data-be="${esc(b.id)}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2.5"/></svg>Encuadrar foto y logo${b.frame ? ' · ajustado' : ''}</button>` : ''}
           <div class="order"><span class="code">#${i+1}</span>
             <button class="iconbtn" data-bmove="${esc(b.id)}" data-d="-1" aria-label="Subir" ${i===0?'disabled':''}>↑</button>
             <button class="iconbtn" data-bmove="${esc(b.id)}" data-d="1" aria-label="Bajar" ${i===bs.length-1?'disabled':''}>↓</button>
@@ -1597,6 +1606,124 @@ function renderBanners(){
           <div class="span2" data-row="b-${esc(b.id)}"><button class="btn btn-danger btn-sm" data-bdel="${esc(b.id)}">Eliminar banner</button></div>
         </div></div>`; }).join('') || '<p class="empty-note" style="padding:12px 0">Todavía no hay banners.</p>'}</div>`;
 }
+/* ---------- encuadre del banner (como en Canva): mover/agrandar la foto y el logo ---------- */
+const BE_W = 1440, BE_H = 820;
+let beSt = null;
+function beOpen(id){
+  const b = S.banners.find(x => x.id === id); if (!b) return;
+  const t = byId(b.titleId);
+  const img = b.image || t?.bannerImage || t?.backdrop || t?.poster;
+  if (!img) return toast('Este banner no tiene imagen', true);
+  const f0 = b.frame || {};
+  beSt = { id, b, t, img, f: { x: +f0.x || 50, y: +f0.y || 50, z: +f0.z || 1, ar: +f0.ar || 0, ls: +f0.ls || 1, lx: +f0.lx || 0, ly: +f0.ly || 0 }, sel: 'img' };
+  document.querySelector('.be-ov')?.remove();
+  const ov = document.createElement('div'); ov.className = 'be-ov';
+  const slide = heroSlideHtml({ ...b, frame: null }, t, 0, 1).replace('class="hero-slide', 'class="hero-slide on');
+  ov.innerHTML = `<div class="be-box" role="dialog" aria-label="Encuadrar el banner">
+    <div class="be-top"><div><b>Encuadrar el banner</b><span>Arrastrá la foto para moverla. Tocá el logo para moverlo o agrandarlo desde la esquina. Con la ruedita del mouse hacés zoom.</span></div>
+      <button class="be-x" data-be-close aria-label="Cerrar">✕</button></div>
+    <div class="be-wrap"><div class="be-stage" style="width:${BE_W}px;height:${BE_H}px"><section class="hero be-hero" style="height:${BE_H}px">${slide}</section>
+      <div class="be-bar" aria-hidden="true"><span></span><i>Inicio</i><i>Películas</i><i>Series</i></div>
+      <div class="be-sel" hidden><span class="be-h h-tl" data-h="tl"></span><span class="be-h h-tr" data-h="tr"></span><span class="be-h h-bl" data-h="bl"></span><span class="be-h h-br" data-h="br"></span></div></div></div>
+    <div class="be-ctl">
+      <div class="be-tabs"><button data-be-sel="img" class="on">Foto</button><button data-be-sel="logo">Logo</button></div>
+      <label class="be-rng"><span>Zoom de la foto</span><input type="range" min="1" max="3" step=".01" data-be-r="z"><b data-be-v="z"></b></label>
+      <label class="be-rng"><span>Tamaño del logo</span><input type="range" min=".4" max="2.6" step=".01" data-be-r="ls"><b data-be-v="ls"></b></label>
+      <div class="be-btns"><button class="btn btn-sm btn-line" data-be-act="center">Centrar foto</button><button class="btn btn-sm btn-line" data-be-act="logo">Logo a su lugar</button><button class="btn btn-sm btn-line" data-be-act="reset">Volver al original</button>
+        <span class="be-sp"></span><button class="btn btn-sm btn-ghost" data-be-close>Cancelar</button><button class="btn btn-sm btn-primary" data-be-act="save">Guardar</button></div></div></div>`;
+  document.body.appendChild(ov);
+  const stage = ov.querySelector('.be-stage'), bg = stage.querySelector('.hero-bg');
+  bg.removeAttribute('data-src'); bg.removeAttribute('data-src-m'); bg.classList.add('framed');
+  bg.insertAdjacentHTML('afterbegin', `<span class="hero-img" style="background-image:url('${img.replace(/'/g, '%27')}')"></span>`);
+  stage.querySelectorAll('.hero-tap,.hero-mute').forEach(x => x.remove());
+  stage.querySelectorAll('a,button').forEach(x => { x.tabIndex = -1; });
+  hydrate(stage);
+  const im = new Image(); im.onload = () => { beSt.f.ar = im.naturalWidth / im.naturalHeight; beApply(); }; im.src = img;
+  const fit = () => { const w = ov.querySelector('.be-wrap'); const k = Math.min(w.clientWidth / BE_W, w.clientHeight / BE_H); stage.style.transform = `scale(${k})`; stage.style.marginBottom = `${BE_H * k - BE_H}px`; stage.style.marginRight = `${BE_W * k - BE_W}px`; beSt.k = k; beApply(); };
+  beSt.fit = fit; addEventListener('resize', fit); requestAnimationFrame(fit);
+  document.body.style.overflow = 'hidden';
+}
+function beLogo(){ return document.querySelector('.be-stage .hero-logo:not([hidden])') || document.querySelector('.be-stage .hero-copy h1:not([hidden])'); }
+function beApply(){
+  if (!beSt) return; const f = beSt.f, stage = document.querySelector('.be-stage'); if (!stage) return;
+  const bg = stage.querySelector('.hero-bg'), slide = stage.querySelector('.hero-slide');
+  if (f.ar) bg.style.cssText = `--fx:${f.x};--fy:${f.y};--fz:${f.z};--far:${f.ar}`;
+  slide.classList.add('framed'); slide.style.cssText = `--ls:${f.ls};--lx:${f.lx};--ly:${f.ly}`;
+  document.querySelectorAll('[data-be-r]').forEach(r => { r.value = f[r.dataset.beR]; });
+  document.querySelector('[data-be-v="z"]').textContent = Math.round(f.z * 100) + '%';
+  document.querySelector('[data-be-v="ls"]').textContent = Math.round(f.ls * 100) + '%';
+  document.querySelectorAll('[data-be-sel]').forEach(x => x.classList.toggle('on', x.dataset.beSel === beSt.sel));
+  stage.classList.toggle('sel-logo', beSt.sel === 'logo');
+  // recuadro de selección alrededor del logo
+  const lg = beLogo(), box = stage.querySelector('.be-sel');
+  if (lg && beSt.sel === 'logo'){
+    const sr = stage.getBoundingClientRect(), r = lg.getBoundingClientRect(), k = beSt.k || 1;
+    box.hidden = false; box.style.cssText = `left:${(r.left - sr.left) / k - 6}px;top:${(r.top - sr.top) / k - 6}px;width:${r.width / k + 12}px;height:${r.height / k + 12}px`;
+  } else box.hidden = true;
+}
+function beClose(){ document.querySelector('.be-ov')?.remove(); if (beSt?.fit) removeEventListener('resize', beSt.fit); beSt = null; document.body.style.overflow = ''; }
+const beClamp = (v, a, b) => Math.min(b, Math.max(a, v));
+document.addEventListener('pointerdown', e => {
+  if (!beSt) return;
+  const stage = e.target.closest('.be-stage'); if (!stage) return;
+  e.preventDefault();
+  const f = beSt.f, k = beSt.k || 1, h = e.target.closest('.be-h'), onLogo = !!h || e.target.closest('.hero-logo,.hero-copy h1,.be-sel');
+  beSt.sel = onLogo ? 'logo' : 'img';
+  const st = { x: e.clientX, y: e.clientY, f: { ...f }, h: h?.dataset.h };
+  if (h){ const r = beLogo()?.getBoundingClientRect(); st.cx = h.dataset.h.includes('l') ? r.right : r.left; st.cy = r.bottom; st.d0 = Math.hypot(e.clientX - st.cx, e.clientY - st.cy) || 1; }
+  const move = ev => {
+    const dx = (ev.clientX - st.x) / k, dy = (ev.clientY - st.y) / k;
+    if (st.h){ f.ls = beClamp(st.f.ls * Math.hypot(ev.clientX - st.cx, ev.clientY - st.cy) / st.d0, .4, 2.6); }
+    else if (beSt.sel === 'logo'){ f.lx = +(st.f.lx + dx / BE_W).toFixed(4); f.ly = +(st.f.ly + dy / BE_W).toFixed(4); }
+    else if (f.ar){
+      const w = Math.max(BE_W, BE_H * f.ar) * f.z, hh = w / f.ar, ox = w - BE_W, oy = hh - BE_H;
+      if (ox > 0) f.x = +beClamp(st.f.x - dx / ox * 100, 0, 100).toFixed(2);
+      if (oy > 0) f.y = +beClamp(st.f.y - dy / oy * 100, 0, 100).toFixed(2);
+    }
+    beApply();
+  };
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); stage.classList.remove('dragging'); };
+  stage.classList.add('dragging'); addEventListener('pointermove', move); addEventListener('pointerup', up);
+  beApply();
+});
+document.addEventListener('wheel', e => {
+  if (!beSt || !e.target.closest('.be-stage')) return;
+  e.preventDefault();
+  const f = beSt.f, m = Math.exp(-e.deltaY * .0015);
+  if (e.target.closest('.hero-logo,.hero-copy h1,.be-sel')){ beSt.sel = 'logo'; f.ls = beClamp(f.ls * m, .4, 2.6); }
+  else { beSt.sel = 'img'; f.z = beClamp(f.z * m, 1, 3); }
+  beApply();
+}, { passive: false });
+document.addEventListener('input', e => { const r = e.target.closest('[data-be-r]'); if (!r || !beSt) return; beSt.f[r.dataset.beR] = +r.value; beSt.sel = r.dataset.beR === 'ls' ? 'logo' : 'img'; beApply(); });
+document.addEventListener('keydown', e => {
+  if (!beSt) return;
+  if (e.key === 'Escape'){ beClose(); return; }
+  const a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!a || e.target.matches('input')) return;
+  e.preventDefault(); const f = beSt.f, st = e.shiftKey ? 10 : 2;
+  if (beSt.sel === 'logo'){ f.lx = +(f.lx + a[0] * st / BE_W).toFixed(4); f.ly = +(f.ly + a[1] * st / BE_W).toFixed(4); }
+  else { f.x = beClamp(f.x - a[0] * st / 4, 0, 100); f.y = beClamp(f.y - a[1] * st / 4, 0, 100); }
+  beApply();
+});
+document.addEventListener('click', async e => {
+  const o = e.target.closest('[data-be]'); if (o){ e.preventDefault(); beOpen(o.dataset.be); return; }
+  if (!beSt) return;
+  if (e.target.closest('[data-be-close]') || e.target.classList.contains('be-ov')){ beClose(); return; }
+  const s2 = e.target.closest('[data-be-sel]'); if (s2){ beSt.sel = s2.dataset.beSel; beApply(); return; }
+  const a = e.target.closest('[data-be-act]'); if (!a) return;
+  const f = beSt.f, act = a.dataset.beAct;
+  if (act === 'center'){ f.x = 50; f.y = 50; f.z = 1; beSt.sel = 'img'; }
+  else if (act === 'logo'){ f.ls = 1; f.lx = 0; f.ly = 0; beSt.sel = 'logo'; }
+  else if (act === 'reset'){ Object.assign(f, { x: 50, y: 50, z: 1, ls: 1, lx: 0, ly: 0 }); }
+  else if (act === 'save'){
+    a.disabled = true;
+    const plain = f.x === 50 && f.y === 50 && f.z === 1 && f.ls === 1 && !f.lx && !f.ly;
+    const frame = plain ? null : { x: f.x, y: f.y, z: +f.z.toFixed(3), ar: +(+f.ar).toFixed(4), ls: +f.ls.toFixed(3), lx: f.lx, ly: f.ly };
+    try { await S.db.doc('banners/' + beSt.id).update({ frame }); toast('Encuadre guardado'); beClose(); }
+    catch (err){ a.disabled = false; toast('No se pudo guardar el encuadre', true); }
+    return;
+  }
+  beApply();
+});
 /* ---------- Filas destacadas (Disney+ style feature cards) ---------- */
 S.frows = [];
 S.colls = [];
