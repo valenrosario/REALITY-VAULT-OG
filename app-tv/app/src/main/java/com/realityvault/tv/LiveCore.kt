@@ -61,7 +61,7 @@ import java.util.Calendar
    ven lo mismo al mismo tiempo. El mismo cálculo está en el panel web (liveSchedule en app.js).
    ====================================================================== */
 
-data class LiveAd(val id: String, val name: String, val url: String, val dur: Double)
+data class LiveAd(val id: String, val name: String, val url: String, val dur: Double, val only: String = "", val where: String = "end", val pos: String = "last")
 /** Screen bug: PNG de cuadro entero (16:9 o 4:3), se usa tal cual. `lift` = cuánto suben los subtítulos (proporción del cuadro 4:3). */
 data class LiveBug(val url: String, val ar: Float, val lift: Float)
 data class LiveItem(
@@ -116,7 +116,7 @@ fun parseLive(d: JSONObject): LiveData {
     val aa = d.optJSONArray("ads") ?: JSONArray()
     val ads = (0 until aa.length()).mapNotNull { i ->
         val a = aa.optJSONObject(i) ?: return@mapNotNull null
-        LiveAd(a.str("id"), a.str("name"), a.str("url"), a.num("dur"))
+        LiveAd(a.str("id"), a.str("name"), a.str("url"), a.num("dur"), a.optString("only", ""), a.optString("where", "end").ifEmpty { "end" }, a.optString("pos", "last").ifEmpty { "last" })
     }
     val ca = d.optJSONArray("channels") ?: JSONArray()
     val chans = (0 until ca.length()).mapNotNull { i ->
@@ -184,7 +184,9 @@ private fun schedFromPlan(ch: LiveChannel): Sched {
 
 fun buildSched(ch: LiveChannel, ads: List<LiveAd>): Sched {
     if (ch.plan.isNotEmpty()) return schedFromPlan(ch)
-    val okAds = ads.filter { it.dur > 1 && it.url.startsWith("http") }
+    val allAds = ads.filter { it.dur > 1 && it.url.startsWith("http") }
+    val okAds = allAds.filter { it.only.isEmpty() }
+    val fixed = allAds.filter { it.only.isNotEmpty() && it.only == ch.id }   // bumpers fijos de este canal
     val per = minOf(ch.adsPerBreak, okAds.size)
     val segs = ArrayList<Seg>(); val blocks = ArrayList<Block>()
     var t = 0.0; var k = 0
@@ -193,15 +195,19 @@ fun buildSched(ch: LiveChannel, ads: List<LiveAd>): Sched {
         val it = resolveItem(raw)
         if (it.dur < 5 || !it.url.startsWith("http")) return@forEachIndexed
         val start = t
-        fun pod() {
-            if (per <= 0) return
-            repeat(per) { j -> val a = okAds[(k * per + j) % okAds.size]; add(Seg(true, a.url, "", 0.0, a.dur, i, true)) }
-            k++
+        fun pod(kind: String) {
+            fun fx(pos: String) = fixed.filter { it.pos == pos && (it.where == "both" || it.where == kind) }
+            fx("first").forEach { a -> add(Seg(true, a.url, "", 0.0, a.dur, i, true)) }
+            if (per > 0) {
+                repeat(per) { j -> val a = okAds[(k * per + j) % okAds.size]; add(Seg(true, a.url, "", 0.0, a.dur, i, true)) }
+                k++
+            }
+            fx("last").forEach { a -> add(Seg(true, a.url, "", 0.0, a.dur, i, true)) }
         }
         val cuts = it.breaks.filter { b -> b > 20 && b < it.dur - 20 }.distinct().sorted()
         var prev = 0.0
-        for (c in cuts) { add(Seg(false, it.url, it.subs, prev, c, i, false)); pod(); prev = c }
-        add(Seg(false, it.url, it.subs, prev, it.dur, i, true)); val pe = t; pod()   // entre un programa y el siguiente siempre va una tanda
+        for (c in cuts) { add(Seg(false, it.url, it.subs, prev, c, i, false)); pod("cut"); prev = c }
+        add(Seg(false, it.url, it.subs, prev, it.dur, i, true)); val pe = t; pod("end")   // entre un programa y el siguiente siempre va una tanda
         blocks += Block(it, start, pe)   // la tanda del final queda aparte en la guía
     }
     val starts = DoubleArray(segs.size); var acc = 0.0
