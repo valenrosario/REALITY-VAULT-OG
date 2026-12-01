@@ -91,7 +91,9 @@ data class LiveChannel(
     /** Screen bug del canal. */
     val bug: LiveBug? = null,
     /** false = el canal se emite sin logo (ni nombre) en pantalla. */
-    val showLogo: Boolean = true
+    val showLogo: Boolean = true,
+    /** Nombre del programa continuo de 24 hs que muestra la guía (canales de videos sueltos). */
+    val guideTitle: String = ""
 )
 /** Un tramo de la grilla publicada (a = publicidad, i = programa de la lista, f/t = segundos del archivo, u = enlace de la publicidad). */
 data class PlanSeg(val ad: Boolean, val url: String, val from: Double, val to: Double, val i: Int)
@@ -133,7 +135,7 @@ fun parseLive(d: JSONObject): LiveData {
             c.str("logoPos").ifBlank { "br" }, c.num("logoOpacity", .35).toFloat().coerceIn(.05f, 1f),
             c.num("logoSize", 56.0).toInt().coerceIn(20, 160), c.opt("active") != false,
             c.optLong("epoch", 0L), c.opt("captions") != false, c.num("adsPerBreak", 2.0).toInt().coerceIn(0, 8), items,
-            c.str("guideImage"), c.str("ccStyle").ifBlank { "cc608" }, c.num("ccScaleTv", 1.0).toFloat().coerceIn(.6f, 1.8f), c.optBoolean("podBetween", false), parsePlan(c.optJSONObject("plan")), parseBug(c.optJSONObject("bug")), c.opt("showLogo") != false)
+            c.str("guideImage"), c.str("ccStyle").ifBlank { "cc608" }, c.num("ccScaleTv", 1.0).toFloat().coerceIn(.6f, 1.8f), c.optBoolean("podBetween", false), parsePlan(c.optJSONObject("plan")), parseBug(c.optJSONObject("bug")), c.opt("showLogo") != false, c.str("guideTitle"))
     }
     return LiveData(ads, chans)
 }
