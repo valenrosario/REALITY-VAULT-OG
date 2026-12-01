@@ -2829,13 +2829,23 @@ const lvWebUrl = u => /\.(mkv|ts|m2ts|mts)([?#]|$)/i.test(u || '') ? webAlt(u) :
 /* ---------- la guía ---------- */
 const LVW_PX = 7;           // píxeles por minuto
 const LVW_HOURS = 8;
+/** Los videos sueltos (menos de 15 min) se juntan en un solo bloque para que la guía se pueda leer. */
+function lvxCells(bl){
+  const out = []; let g = null;
+  for (const z of bl){
+    if (z.e - z.s < 15 * 60000){ if (g && z.s - g.e < 10 * 60000){ g.items.push(z); g.e = z.e; } else { g = { s: z.s, e: z.e, items: [z] }; out.push(g); } }
+    else { g = null; out.push(z); }
+  }
+  return out.map(c => c.items && c.items.length === 1 ? c.items[0] : c);
+}
+const lvxSub = (c, now) => c.items ? (c.items.find(q => now >= q.s && now < q.e) || c.items.find(q => q.s > now) || c.items[0]) : c;
 function lvxPick(chans, t0, t1, now){
-  // el programa elegido (por defecto, lo que está al aire en el primer canal)
   const want = S.lvSel; let first = null;
   for (const ch of chans){
     const sc = lvWebSched(ch); const bl = lvBlocksBetween(sc, ch, t0 - 3600000, t1); const cc = lvCurBlock(bl, now);
-    if (!first && cc.z) first = { ch, z: cc.z };
-    if (want && want.id === ch.id){ const z = bl.find(q => q.s === want.s); if (z) return { ch, z }; }
+    const cells = lvxCells(bl);
+    if (!first && cc.z) first = { ch, z: cc.z, cell: cells.find(c => c === cc.z || (c.items && c.items.includes(cc.z))) };
+    if (want && want.id === ch.id){ const c = cells.find(q => q.s === want.s); if (c) return { ch, z: lvxSub(c, now), cell: c }; }
   }
   return first;
 }
@@ -2845,7 +2855,8 @@ function lvxHero(sel, now){
   const live = now >= z.s && now < z.e, soon = z.s > now;
   const th = lvThumb(it) || ch.guideImage || '';
   const pct = live ? Math.min(100, Math.max(0, (now - z.s) / (z.e - z.s) * 100)) : 0;
-  const desc = (ep && (ep.description || ep.overview)) || t?.description || t?.tagline || '';
+  const grp = sel.cell && sel.cell.items;
+  const desc = grp ? '' : ((ep && (ep.description || ep.overview)) || t?.description || t?.tagline || '');
   const when = live ? `Quedan ${Math.max(1, Math.ceil((z.e - now) / 60000))} min` : soon ? `Empieza a las ${clock(z.s)}` : `Terminó a las ${clock(z.e)}`;
   return `<div class="lvx-hero">
     <div class="lvx-pv" ${th ? `style="background-image:url('${esc(th)}')"` : ''}>
@@ -2859,6 +2870,7 @@ function lvxHero(sel, now){
       <div class="lvx-sub">${esc(lvSub(it))}</div>
       <div class="lvx-time"><b>${clock(z.s)} – ${clock(z.e)}</b><span>${when}</span></div>
       ${desc ? `<p class="lvx-desc">${esc(desc)}</p>` : ''}
+      ${grp ? `<ol class="lvx-list"><li class="lvx-lh">En este bloque · ${grp.length} videos</li>${grp.slice(0, 6).map(q => `<li class="${q === z ? 'on' : ''}"><time>${clock(q.s)}</time><span>${esc(lvName(q.b.it))}${lvSub(q.b.it) ? ' · ' + esc(lvSub(q.b.it)) : ''}</span></li>`).join('')}${grp.length > 6 ? `<li class="lvx-lh">y ${grp.length - 6} más…</li>` : ''}</ol>` : ''}
       <div class="lvx-btns"><button class="lvx-play" data-lvw-watch="${esc(ch.id)}">▶ ${live ? 'Ver en vivo' : 'Ver canal'}</button>${live ? '' : `<span class="lvx-note">Se emite a las ${clock(z.s)}. En vivo no se puede adelantar.</span>`}</div>
     </div>
   </div>`;
@@ -2881,11 +2893,12 @@ function renderLiveGuideWeb(){
       ${chans.map(ch => { const sc = lvWebSched(ch); const bl = lvBlocksBetween(sc, ch, t0, t1); const cc = lvCurBlock(bl, now), cur = cc.z;
         return `<div class="lvw-row">
           <button class="lvw-ch" data-lvw-watch="${esc(ch.id)}" aria-label="Ver ${esc(ch.name)}">${ch.logo ? `<img src="${esc(ch.logo)}" alt="">` : `<b>${esc((ch.name||'').toUpperCase())}</b>`}<i>${esc(ch.number || '')}</i></button>
-          <div class="lvw-tl">${bl.map(z => { const live = now >= z.s && now < z.e, next = z === cur && !live; const l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
-            const on = sel && sel.ch.id === ch.id && sel.z.s === z.s;
+          <div class="lvw-tl">${lvxCells(bl).map(z => { const live = now >= z.s && now < z.e, next = z === cur && !live; const l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
+            const on = sel && sel.ch.id === ch.id && sel.cell && sel.cell.s === z.s;
             const pct = live ? Math.min(100, (now - z.s) / (z.e - z.s) * 100) : 0;
-            return `<button class="lvw-b ${live ? 'now' : ''} ${on ? 'sel' : ''} ${w < 70 ? 'tiny' : ''}" style="left:${l}px;width:${w}px" data-lvx-sel="${esc(ch.id)}|${z.s}" title="${esc(lvLabel(z.b.it))} · ${clock(z.s)} – ${clock(z.e)}">
-              <small>${live ? '<i class="lvx-dot"></i>EN VIVO' : next ? 'A CONTINUACIÓN' : `${clock(z.s)} – ${clock(z.e)}`}</small><b>${esc(lvName(z.b.it))}</b><span>${esc(lvSub(z.b.it))}</span>${live ? `<em class="lvx-prog"><u style="width:${pct.toFixed(1)}%"></u></em>` : ''}</button>`; }).join('')}</div>
+            const sub = lvxSub(z, now), grp = z.items;
+            return `<button class="lvw-b ${live ? 'now' : ''} ${on ? 'sel' : ''} ${grp ? 'grp' : ''} ${w < 70 ? 'tiny' : ''}" style="left:${l}px;width:${w}px" data-lvx-sel="${esc(ch.id)}|${z.s}" title="${esc(grp ? grp.map(q => lvName(q.b.it)).join(' / ') : lvLabel(z.b.it))} · ${clock(z.s)} – ${clock(z.e)}">
+              <small>${live ? '<i class="lvx-dot"></i>EN VIVO' : next ? 'A CONTINUACIÓN' : `${clock(z.s)} – ${clock(z.e)}`}</small><b>${esc(lvName(sub.b.it))}</b><span>${grp ? `+${grp.length - 1} videos más` : esc(lvSub(z.b.it))}</span>${live ? `<em class="lvx-prog"><u style="width:${pct.toFixed(1)}%"></u></em>` : ''}</button>`; }).join('')}</div>
         </div>`; }).join('')}
       <i class="lvw-now" style="left:calc(var(--lc) + var(--nowx))"><em>AHORA</em></i>
     </div></div>` : `<p class="lvw-empty">Todavía no hay canales al aire.</p>`}
