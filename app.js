@@ -2443,6 +2443,8 @@ function lvStepCanal(ch){
       <label class="field"><span>Nombre</span><input class="input" data-lv-f="name" value="${esc(ch.name === 'Nuevo canal' ? '' : ch.name || '')}" placeholder="Ej: Simple Life TV"></label>
       <label class="field lv-num"><span>Número</span><input class="input" type="number" min="1" data-lv-f="number" value="${esc(ch.number||1)}"></label>
     </div>
+    <label class="field"><span>Programa continuo 24 hs en la guía (opcional)</span><input class="input" data-lv-f="guideTitle" value="${esc(ch.guideTitle || '')}" placeholder="Ej: Las mejores performances 24hs"></label>
+    <p class="lv-help">Si lo completás, la guía muestra el canal como un solo programa que dura todo el día, con ese nombre, y adentro suenan tus videos. Si lo dejás vacío y el canal tiene casi solo videos sueltos, se usa “Las mejores performances 24hs”.</p>
     <label class="lv-switch"><input type="checkbox" data-lv-f="active" ${ch.active !== false ? 'checked' : ''}><i></i><span><b>Al aire</b><small>Si lo apagás, desaparece de la guía de la tele.</small></span></label>
   </section>
   <section class="lv-sec"><h2>Logo del canal</h2><p class="lv-help">PNG con fondo transparente. Se ve siempre encima del programa, a baja opacidad, y desaparece en las tandas. La posición y la opacidad se eligen en “En pantalla”.</p>
@@ -2829,21 +2831,23 @@ const lvWebUrl = u => /\.(mkv|ts|m2ts|mts)([?#]|$)/i.test(u || '') ? webAlt(u) :
 /* ---------- la guía ---------- */
 const LVW_PX = 7;           // píxeles por minuto
 const LVW_HOURS = 8;
-/** Los videos sueltos (menos de 15 min) se juntan en un solo bloque para que la guía se pueda leer. */
-function lvxCells(bl){
-  const out = []; let g = null;
-  for (const z of bl){
-    if (z.e - z.s < 15 * 60000){ if (g && z.s - g.e < 10 * 60000){ g.items.push(z); g.e = z.e; } else { g = { s: z.s, e: z.e, items: [z] }; out.push(g); } }
-    else { g = null; out.push(z); }
-  }
-  return out.map(c => c.items && c.items.length === 1 ? c.items[0] : c);
+/** Canales de videos sueltos: la guía los muestra como un solo programa de 24 hs. */
+const LVX_DEF = 'Las mejores performances 24hs';
+function lvxContTitle(ch, bl){
+  if ((ch.guideTitle || '').trim()) return ch.guideTitle.trim();
+  const n = bl.length; return n >= 6 && bl.filter(z => z.e - z.s < 15 * 60000).length / n >= .7 ? LVX_DEF : '';
+}
+function lvxCells(bl, ch, t0, t1){
+  const title = lvxContTitle(ch, bl);
+  if (title && bl.length) return [{ s: t0, e: t1, items: bl, cont: true, title }];
+  return bl;
 }
 const lvxSub = (c, now) => c.items ? (c.items.find(q => now >= q.s && now < q.e) || c.items.find(q => q.s > now) || c.items[0]) : c;
 function lvxPick(chans, t0, t1, now){
   const want = S.lvSel; let first = null;
   for (const ch of chans){
     const sc = lvWebSched(ch); const bl = lvBlocksBetween(sc, ch, t0 - 3600000, t1); const cc = lvCurBlock(bl, now);
-    const cells = lvxCells(bl);
+    const cells = lvxCells(bl, ch, t0, t1);
     if (!first && cc.z) first = { ch, z: cc.z, cell: cells.find(c => c === cc.z || (c.items && c.items.includes(cc.z))) };
     if (want && want.id === ch.id){ const c = cells.find(q => q.s === want.s); if (c) return { ch, z: lvxSub(c, now), cell: c }; }
   }
@@ -2865,12 +2869,12 @@ function lvxHero(sel, now){
       ${live ? `<span class="lvx-pbar"><b style="width:${pct.toFixed(1)}%"></b></span>` : ''}
     </div>
     <div class="lvx-info">
-      <div class="lvx-meta"><span>Canal ${esc(ch.number || '')}</span><span>·</span><span>${esc(ch.name || '')}</span></div>
+      <div class="lvx-meta"><span>Canal ${esc(ch.number || '')}</span><span>·</span><span>${esc(sel.cell && sel.cell.cont ? sel.cell.title : ch.name || '')}</span></div>
       <h2>${esc(lvName(it))}</h2>
       <div class="lvx-sub">${esc(lvSub(it))}</div>
       <div class="lvx-time"><b>${clock(z.s)} – ${clock(z.e)}</b><span>${when}</span></div>
       ${desc ? `<p class="lvx-desc">${esc(desc)}</p>` : ''}
-      ${grp ? `<ol class="lvx-list"><li class="lvx-lh">En este bloque · ${grp.length} videos</li>${grp.slice(0, 6).map(q => `<li class="${q === z ? 'on' : ''}"><time>${clock(q.s)}</time><span>${esc(lvName(q.b.it))}${lvSub(q.b.it) ? ' · ' + esc(lvSub(q.b.it)) : ''}</span></li>`).join('')}${grp.length > 6 ? `<li class="lvx-lh">y ${grp.length - 6} más…</li>` : ''}</ol>` : ''}
+      ${grp ? `<ol class="lvx-list"><li class="lvx-lh">${sel.cell.cont ? 'Ahora y a continuación' : `En este bloque · ${grp.length} videos`}</li>${grp.slice(sel.cell.cont ? Math.max(0, grp.indexOf(z)) : 0).slice(0, 6).map(q => `<li class="${q === z ? 'on' : ''}"><time>${clock(q.s)}</time><span>${esc(lvName(q.b.it))}${lvSub(q.b.it) ? ' · ' + esc(lvSub(q.b.it)) : ''}</span></li>`).join('')}${!sel.cell.cont && grp.length > 6 ? `<li class="lvx-lh">y ${grp.length - 6} más…</li>` : ''}</ol>` : ''}
       <div class="lvx-btns"><button class="lvx-play" data-lvw-watch="${esc(ch.id)}">▶ ${live ? 'Ver en vivo' : 'Ver canal'}</button>${live ? '' : `<span class="lvx-note">Se emite a las ${clock(z.s)}. En vivo no se puede adelantar.</span>`}</div>
     </div>
   </div>`;
@@ -2893,12 +2897,12 @@ function renderLiveGuideWeb(){
       ${chans.map(ch => { const sc = lvWebSched(ch); const bl = lvBlocksBetween(sc, ch, t0, t1); const cc = lvCurBlock(bl, now), cur = cc.z;
         return `<div class="lvw-row">
           <button class="lvw-ch" data-lvw-watch="${esc(ch.id)}" aria-label="Ver ${esc(ch.name)}">${ch.logo ? `<img src="${esc(ch.logo)}" alt="">` : `<b>${esc((ch.name||'').toUpperCase())}</b>`}<i>${esc(ch.number || '')}</i></button>
-          <div class="lvw-tl">${lvxCells(bl).map(z => { const live = now >= z.s && now < z.e, next = z === cur && !live; const l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
+          <div class="lvw-tl">${lvxCells(bl, ch, t0, t1).map(z => { const live = now >= z.s && now < z.e, next = z === cur && !live; const l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
             const on = sel && sel.ch.id === ch.id && sel.cell && sel.cell.s === z.s;
             const pct = live ? Math.min(100, (now - z.s) / (z.e - z.s) * 100) : 0;
             const sub = lvxSub(z, now), grp = z.items;
-            return `<button class="lvw-b ${live ? 'now' : ''} ${on ? 'sel' : ''} ${grp ? 'grp' : ''} ${w < 70 ? 'tiny' : ''}" style="left:${l}px;width:${w}px" data-lvx-sel="${esc(ch.id)}|${z.s}" title="${esc(grp ? grp.map(q => lvName(q.b.it)).join(' / ') : lvLabel(z.b.it))} · ${clock(z.s)} – ${clock(z.e)}">
-              <small>${live ? '<i class="lvx-dot"></i>EN VIVO' : next ? 'A CONTINUACIÓN' : `${clock(z.s)} – ${clock(z.e)}`}</small><b>${esc(lvName(sub.b.it))}</b><span>${grp ? `+${grp.length - 1} videos más` : esc(lvSub(z.b.it))}</span>${live ? `<em class="lvx-prog"><u style="width:${pct.toFixed(1)}%"></u></em>` : ''}</button>`; }).join('')}</div>
+            return `<button class="lvw-b ${live ? 'now' : ''} ${on ? 'sel' : ''} ${grp ? 'grp' : ''} ${w < 70 ? 'tiny' : ''}" style="left:${l}px;width:${w}px" data-lvx-sel="${esc(ch.id)}|${z.s}" title="${esc(z.cont ? z.title : grp ? grp.map(q => lvName(q.b.it)).join(' / ') : lvLabel(z.b.it))}${z.cont ? '' : ` · ${clock(z.s)} – ${clock(z.e)}`}">
+              <small>${z.cont ? '<i class="lvx-dot"></i>EN VIVO · 24 HS' : live ? '<i class="lvx-dot"></i>EN VIVO' : next ? 'A CONTINUACIÓN' : `${clock(z.s)} – ${clock(z.e)}`}</small><b>${esc(z.cont ? z.title : lvName(sub.b.it))}</b><span>${z.cont ? `Ahora: ${esc(lvName(sub.b.it))}` : grp ? `+${grp.length - 1} videos más` : esc(lvSub(z.b.it))}</span>${live && !z.cont ? `<em class="lvx-prog"><u style="width:${pct.toFixed(1)}%"></u></em>` : ''}</button>`; }).join('')}</div>
         </div>`; }).join('')}
       <i class="lvw-now" style="left:calc(var(--lc) + var(--nowx))"><em>AHORA</em></i>
     </div></div>` : `<p class="lvw-empty">Todavía no hay canales al aire.</p>`}
