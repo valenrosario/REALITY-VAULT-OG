@@ -195,7 +195,7 @@ fun buildSched(ch: LiveChannel, ads: List<LiveAd>): Sched {
         if (it.dur < 5 || !it.url.startsWith("http")) return@forEachIndexed
         val start = t
         fun pod(kind: String) {
-            val pool = okAds + mine.filter { a -> a.where == "both" || a.where == kind }
+            val pool = allAds.filter { a -> a.only.isEmpty() || (a.only == ch.id && (a.where == "both" || a.where == kind)) }   // en el orden de la lista
             val per = minOf(ch.adsPerBreak, pool.size); if (per <= 0) return
             val k = if (kind == "cut") kC++ else kE++
             repeat(per) { j -> val a = pool[(k * per + j) % pool.size]; add(Seg(true, a.url, "", 0.0, a.dur, i, true)) }

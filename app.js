@@ -2300,7 +2300,7 @@ function liveSchedule(ch, data){
     if (dur < 5 || !/^https?:/.test(it.url||'')) return;
     const start = t;
     const pod = kind => {
-      const pool = ads.concat(mine.filter(a => (a.where || 'end') === 'both' || (a.where || 'end') === kind));
+      const pool = all.filter(a => !a.only || (a.only === ch.id && ((a.where || 'end') === 'both' || (a.where || 'end') === kind)));   // en el orden de la lista, como las demás
       const per = Math.min(want, pool.length); if (per <= 0) return;
       const k = kind === 'cut' ? kC++ : kE++;
       for (let j = 0; j < per; j++){ const a = pool[(k*per + j) % pool.length]; add({ ad:true, url:a.url, from:0, to:+a.dur, i, name:a.name }); }
