@@ -2829,37 +2829,89 @@ const lvWebUrl = u => /\.(mkv|ts|m2ts|mts)([?#]|$)/i.test(u || '') ? webAlt(u) :
 /* ---------- la guía ---------- */
 const LVW_PX = 7;           // píxeles por minuto
 const LVW_HOURS = 8;
+function lvxPick(chans, t0, t1, now){
+  // el programa elegido (por defecto, lo que está al aire en el primer canal)
+  const want = S.lvSel; let first = null;
+  for (const ch of chans){
+    const sc = lvWebSched(ch); const bl = lvBlocksBetween(sc, ch, t0 - 3600000, t1); const cc = lvCurBlock(bl, now);
+    if (!first && cc.z) first = { ch, z: cc.z };
+    if (want && want.id === ch.id){ const z = bl.find(q => q.s === want.s); if (z) return { ch, z }; }
+  }
+  return first;
+}
+function lvxHero(sel, now){
+  if (!sel) return '';
+  const { ch, z } = sel; const it = z.b.it; const t = byId(it.titleId); const ep = lvEp(it);
+  const live = now >= z.s && now < z.e, soon = z.s > now;
+  const th = lvThumb(it) || ch.guideImage || '';
+  const pct = live ? Math.min(100, Math.max(0, (now - z.s) / (z.e - z.s) * 100)) : 0;
+  const desc = (ep && (ep.description || ep.overview)) || t?.description || t?.tagline || '';
+  const when = live ? `Quedan ${Math.max(1, Math.ceil((z.e - now) / 60000))} min` : soon ? `Empieza a las ${clock(z.s)}` : `Terminó a las ${clock(z.e)}`;
+  return `<div class="lvx-hero">
+    <div class="lvx-pv" ${th ? `style="background-image:url('${esc(th)}')"` : ''}>
+      ${live ? '<span class="lvx-live"><i></i>EN VIVO</span>' : `<span class="lvx-live off">${soon ? 'MÁS TARDE' : 'EMITIDO'}</span>`}
+      ${ch.logo ? `<img class="lvx-chl" src="${esc(ch.logo)}" alt="">` : ''}
+      ${live ? `<span class="lvx-pbar"><b style="width:${pct.toFixed(1)}%"></b></span>` : ''}
+    </div>
+    <div class="lvx-info">
+      <div class="lvx-meta"><span>Canal ${esc(ch.number || '')}</span><span>·</span><span>${esc(ch.name || '')}</span></div>
+      <h2>${esc(lvName(it))}</h2>
+      <div class="lvx-sub">${esc(lvSub(it))}</div>
+      <div class="lvx-time"><b>${clock(z.s)} – ${clock(z.e)}</b><span>${when}</span></div>
+      ${desc ? `<p class="lvx-desc">${esc(desc)}</p>` : ''}
+      <div class="lvx-btns"><button class="lvx-play" data-lvw-watch="${esc(ch.id)}">▶ ${live ? 'Ver en vivo' : 'Ver canal'}</button>${live ? '' : `<span class="lvx-note">Se emite a las ${clock(z.s)}. En vivo no se puede adelantar.</span>`}</div>
+    </div>
+  </div>`;
+}
 function renderLiveGuideWeb(){
   const chans = lvWebChannels(); const now = lvNowMs();
   const t0 = now - (now % (30 * 60000)), t1 = t0 + LVW_HOURS * 3600000;
   const x = ms => (ms - t0) / 60000 * LVW_PX;
   const W = LVW_HOURS * 60 * LVW_PX;
   const ticks = []; for (let m = t0; m <= t1; m += 30 * 60000) ticks.push(`<span style="left:${x(m)}px">${clock(m)}</span>`);
-  return `<section class="lvw">
-    <div class="lvw-head"><div><h1>En vivo</h1><p>Como la tele: no se pausa ni se adelanta. Todos ven lo mismo al mismo tiempo.</p></div><span class="lvw-clock" data-lvw-clock>${clock(now)}</span></div>
-    ${chans.length ? `<div class="lvw-scroll" data-lvw-scroll><div class="lvw-in" style="--tl:${W}px">
+  const sel = chans.length ? lvxPick(chans, t0, t1, now) : null;
+  const bg = sel ? (lvThumb(sel.z.b.it) || sel.ch.guideImage || '') : '';
+  return `<section class="lvw lvx">
+    <div class="lvx-bg" ${bg ? `style="background-image:url('${esc(bg)}')"` : ''}></div>
+    ${chans.length ? lvxHero(sel, now) : ''}
+    <div class="lvx-bar"><h1>Guía <small>En vivo</small></h1>
+      <div class="lvx-ctl"><button data-lvx-now>Ahora</button><button data-lvx-go="-1" aria-label="Antes">‹</button><button data-lvx-go="1" aria-label="Después">›</button><span class="lvw-clock" data-lvw-clock>${clock(now)}</span></div></div>
+    ${chans.length ? `<div class="lvw-scroll" data-lvw-scroll><div class="lvw-in" style="--tl:${W}px;--nowx:${x(now)}px">
       <div class="lvw-times"><span class="lvw-hoy">HOY</span><div class="lvw-tl">${ticks.join('')}</div></div>
       ${chans.map(ch => { const sc = lvWebSched(ch); const bl = lvBlocksBetween(sc, ch, t0, t1); const cc = lvCurBlock(bl, now), cur = cc.z;
-        const th = ch.guideImage || (cur ? lvThumb(cur.b.it) : '');
         return `<div class="lvw-row">
           <button class="lvw-ch" data-lvw-watch="${esc(ch.id)}" aria-label="Ver ${esc(ch.name)}">${ch.logo ? `<img src="${esc(ch.logo)}" alt="">` : `<b>${esc((ch.name||'').toUpperCase())}</b>`}<i>${esc(ch.number || '')}</i></button>
-          <button class="lvw-th" data-lvw-watch="${esc(ch.id)}" ${th ? `style="background-image:url('${esc(th)}')"` : ''} aria-label="Ver ${esc(ch.name)}"><span>▶</span></button>
-          <div class="lvw-tl">${bl.map(z => { const live = z === cur; const l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
-            return `<button class="lvw-b ${live ? 'now' : ''} ${w < 70 ? 'tiny' : ''}" style="left:${l}px;width:${w}px" title="${esc(lvLabel(z.b.it))} · ${clock(z.s)} – ${clock(z.e)}" ${live ? `data-lvw-watch="${esc(ch.id)}"` : `data-lvw-fut="${z.s}"`}>
-              <small>${live ? (cc.pod ? 'A CONTINUACIÓN' : `QUEDAN ${Math.max(1, Math.ceil((z.e - now) / 60000))} MIN`) : `${clock(z.s)} – ${clock(z.e)}`}</small><b>${esc(lvName(z.b.it))}</b><span>${esc(lvSub(z.b.it))}</span></button>`; }).join('')}</div>
+          <div class="lvw-tl">${bl.map(z => { const live = now >= z.s && now < z.e, next = z === cur && !live; const l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
+            const on = sel && sel.ch.id === ch.id && sel.z.s === z.s;
+            const pct = live ? Math.min(100, (now - z.s) / (z.e - z.s) * 100) : 0;
+            return `<button class="lvw-b ${live ? 'now' : ''} ${on ? 'sel' : ''} ${w < 70 ? 'tiny' : ''}" style="left:${l}px;width:${w}px" data-lvx-sel="${esc(ch.id)}|${z.s}" title="${esc(lvLabel(z.b.it))} · ${clock(z.s)} – ${clock(z.e)}">
+              <small>${live ? '<i class="lvx-dot"></i>EN VIVO' : next ? 'A CONTINUACIÓN' : `${clock(z.s)} – ${clock(z.e)}`}</small><b>${esc(lvName(z.b.it))}</b><span>${esc(lvSub(z.b.it))}</span>${live ? `<em class="lvx-prog"><u style="width:${pct.toFixed(1)}%"></u></em>` : ''}</button>`; }).join('')}</div>
         </div>`; }).join('')}
-      <i class="lvw-now" style="left:calc(var(--lc) + ${x(now)}px)"><em>⚡</em></i>
+      <i class="lvw-now" style="left:calc(var(--lc) + var(--nowx))"><em>AHORA</em></i>
     </div></div>` : `<p class="lvw-empty">Todavía no hay canales al aire.</p>`}
   </section>`;
 }
-// la guía se actualiza sola (la línea de "ahora" avanza y cambian los programas)
-setInterval(() => {
-  if (S.route !== 'en-vivo' || liveRoot) return;
+function lvxRefresh(){
   const sec = app.querySelector('.lvw'); if (!sec) return;
-  const sl = sec.querySelector('[data-lvw-scroll]')?.scrollLeft || 0;
+  const sc0 = sec.querySelector('[data-lvw-scroll]'); const sl = sc0 ? sc0.scrollLeft : 0, st = window.scrollY;
   const tmp = document.createElement('div'); tmp.innerHTML = renderLiveGuideWeb(); sec.replaceWith(tmp.firstElementChild);
-  const ns = app.querySelector('[data-lvw-scroll]'); if (ns) ns.scrollLeft = sl;
-}, 30000);
+  const ns = app.querySelector('[data-lvw-scroll]'); if (ns) ns.scrollLeft = sl; window.scrollTo(0, st);
+}
+function lvxInitScroll(){
+  const sc = app.querySelector('[data-lvw-scroll]'); if (!sc) return;
+  const inn = sc.querySelector('.lvw-in'); const nx = parseFloat(inn.style.getPropertyValue('--nowx')) || 0;
+  sc.scrollLeft = Math.max(0, nx - 120);
+}
+// la guía se actualiza sola (la línea de "ahora" avanza y cambian los programas)
+setInterval(() => { if (S.route !== 'en-vivo' || liveRoot) return; lvxRefresh(); }, 30000);
+document.addEventListener('click', e => {
+  const s = e.target.closest('[data-lvx-sel]');
+  if (s){ const [id, st] = s.dataset.lvxSel.split('|'); const cur = S.lvSel;
+    if (cur && cur.id === id && cur.s === +st && s.classList.contains('now')){ openLiveWeb(id); return; }
+    S.lvSel = { id, s: +st }; lvxRefresh(); return; }
+  if (e.target.closest('[data-lvx-now]')){ const sc = app.querySelector('[data-lvw-scroll]'); const inn = sc?.querySelector('.lvw-in'); if (sc) sc.scrollTo({ left: Math.max(0, (parseFloat(inn.style.getPropertyValue('--nowx')) || 0) - 120), behavior: 'smooth' }); S.lvSel = null; lvxRefresh(); return; }
+  const g = e.target.closest('[data-lvx-go]'); if (g){ app.querySelector('[data-lvw-scroll]')?.scrollBy({ left: +g.dataset.lvxGo * 840, behavior: 'smooth' }); }
+});
 
 /* ---------- mirando un canal ---------- */
 let liveRoot = null, liveEng = null;
@@ -6133,7 +6185,7 @@ function render(){
   const landNow = isLanding();
   if (landNow && app.firstElementChild && app.firstElementChild.classList.contains('landing')){ const tpl = document.createElement('div'); tpl.innerHTML = html; try { morph(app, tpl); } catch { app.innerHTML = html; } }
   else app.innerHTML = html + (S.route==='admin' || landNow ? '' : renderFooter());
-  hydrate(app); logoFallbacks(app); applyTints(app); bpFit(); startHero(); startLanding(); slideChips(); slideNav();
+  hydrate(app); logoFallbacks(app); applyTints(app); bpFit(); startHero(); startLanding(); slideChips(); slideNav(); if (S.route==='en-vivo') lvxInitScroll();
   if (S.route==='buscar' && !S.playerOpen && !document.getElementById('pfGate')){ const i = document.getElementById('sq'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   document.getElementById('searchToggle')?.classList.toggle('on', S.route==='buscar');
 }
