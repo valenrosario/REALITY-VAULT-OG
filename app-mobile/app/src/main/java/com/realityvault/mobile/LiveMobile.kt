@@ -41,6 +41,7 @@ import com.realityvault.tv.R
 import com.realityvault.tv.LiveSignal
 import com.realityvault.tv.Store
 import com.realityvault.tv.blocksBetween
+import com.realityvault.tv.curOrNext
 import com.realityvault.tv.buildSched
 import com.realityvault.tv.hhmm
 import com.realityvault.tv.itemSub
@@ -107,7 +108,7 @@ fun LiveGuideScreen(nav: Nav) {
 private fun ChannelCard(ch: LiveChannel, now: Long, onWatch: () -> Unit, onFuture: (Long) -> Unit) {
     val sc = remember(ch, Store.titles, Store.live) { buildSched(ch, Store.live?.ads ?: emptyList()) }
     val blocks = remember(sc, now / 60_000) { blocksBetween(sc, ch, now, now + 6 * 3600_000L) }
-    val cur = blocks.firstOrNull { now in it.second until it.third }
+    val cur = curOrNext(blocks, now).first
     Column(Modifier.fillMaxWidth()) {
         // canal: logo / nombre y número
         Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -202,7 +203,7 @@ fun LiveWatchScreen(s: Screen.LiveTv, nav: Nav) {
         // información: canal, programa y progreso (sin pausa ni barra para adelantar: es en vivo)
         AnimatedVisibility(showInfo, Modifier.fillMaxSize(), enter = fadeIn(tween(180)), exit = fadeOut(tween(350))) {
             val now = com.realityvault.tv.Clock.now()
-            val cur = remember(sc, info) { blocksBetween(sc, ch, now - 1, now + 1).firstOrNull { now in it.second until it.third } }
+            val cur = remember(sc, info) { curOrNext(blocksBetween(sc, ch, now - 1, now + 4 * 3_600_000L), now).first }
             Box(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .7f), Color.Transparent))))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -161,11 +161,11 @@ fun isFileUrl(u: String) = u.trim().let { x -> (x.startsWith("http://") || x.sta
 /** Arma la emisión desde la grilla publicada por el panel (una sola programación para todos). */
 private fun schedFromPlan(ch: LiveChannel): Sched {
     val segs = ArrayList<Seg>(); val blocks = ArrayList<Block>()
-    var t = 0.0; var bStart = -1.0; var bItem: LiveItem? = null
+    var t = 0.0; var bStart = -1.0; var bItem: LiveItem? = null; var pe = 0.0
     for (p in ch.plan) {
         val raw = ch.items.getOrNull(p.i) ?: continue
-        if (!p.ad && p.from < 0.01) {           // empieza un programa nuevo: cierra el bloque anterior
-            bItem?.let { blocks += Block(it, bStart, t) }
+        if (!p.ad && p.from < 0.01) {           // empieza un programa nuevo: cierra el bloque anterior (sin la tanda del final)
+            bItem?.let { blocks += Block(it, bStart, pe) }
             bStart = t; bItem = raw
         }
         if (p.ad) segs += Seg(true, p.url, "", p.from, p.to, p.i, true)
@@ -174,8 +174,9 @@ private fun schedFromPlan(ch: LiveChannel): Sched {
             segs += Seg(false, it.url.ifBlank { raw.url }, it.subs, p.from, p.to, p.i, p.to >= it.dur - 0.5)
         }
         t += p.to - p.from
+        if (!p.ad) pe = t
     }
-    bItem?.let { blocks += Block(it, bStart, t) }
+    bItem?.let { blocks += Block(it, bStart, pe) }
     val starts = DoubleArray(segs.size); var acc = 0.0
     segs.forEachIndexed { i, s -> starts[i] = acc; acc += s.len }
     return Sched(segs, starts, acc, blocks)
@@ -200,8 +201,8 @@ fun buildSched(ch: LiveChannel, ads: List<LiveAd>): Sched {
         val cuts = it.breaks.filter { b -> b > 20 && b < it.dur - 20 }.distinct().sorted()
         var prev = 0.0
         for (c in cuts) { add(Seg(false, it.url, it.subs, prev, c, i, false)); pod(); prev = c }
-        add(Seg(false, it.url, it.subs, prev, it.dur, i, true)); pod()   // entre un programa y el siguiente siempre va una tanda
-        blocks += Block(it, start, t)
+        add(Seg(false, it.url, it.subs, prev, it.dur, i, true)); val pe = t; pod()   // entre un programa y el siguiente siempre va una tanda
+        blocks += Block(it, start, pe)   // la tanda del final queda aparte en la guía
     }
     val starts = DoubleArray(segs.size); var acc = 0.0
     segs.forEachIndexed { i, s -> starts[i] = acc; acc += s.len }
@@ -237,6 +238,12 @@ fun itemThumb(it: LiveItem): String {
     return ep?.thumb?.ifBlank { null } ?: t.wide
 }
 fun hhmm(ms: Long): String { val c = Calendar.getInstance().apply { timeInMillis = ms }; return "%02d:%02d".format(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)) }
+
+/** El programa al aire; en la tanda entre programas, el que viene (segundo valor = true). */
+fun curOrNext(blocks: List<Triple<Block, Long, Long>>, now: Long): Pair<Triple<Block, Long, Long>?, Boolean> {
+    blocks.firstOrNull { now in it.second until it.third }?.let { return it to false }
+    return blocks.filter { it.second > now }.minByOrNull { it.second } to true
+}
 
 /** Programas de un canal entre dos horas (en milisegundos reales), repitiendo el ciclo. */
 fun blocksBetween(sc: Sched, ch: LiveChannel, fromMs: Long, toMs: Long): List<Triple<Block, Long, Long>> {

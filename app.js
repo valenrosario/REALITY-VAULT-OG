@@ -2300,8 +2300,8 @@ function liveSchedule(ch, data){
     const cuts = [...new Set((it.breaks||[]).map(Number).filter(b => b > 20 && b < dur - 20))].sort((a,b) => a-b);
     let prev = 0;
     for (const c of cuts){ add({ ad:false, url:it.url, subs:it.subs || '', from:prev, to:c, i }); pod(); prev = c; }
-    add({ ad:false, url:it.url, subs:it.subs || '', from:prev, to:dur, i }); pod();   // entre un programa y el siguiente siempre va una tanda
-    blocks.push({ it: raw, i, start, end: t });
+    add({ ad:false, url:it.url, subs:it.subs || '', from:prev, to:dur, i }); const pe = t; pod();   // entre un programa y el siguiente siempre va una tanda
+    blocks.push({ it: raw, i, start, end: pe });   // la tanda del final queda aparte: no cuenta como parte del programa en la guía
   });
   return { segs, blocks, cycle: t };
 }
@@ -2314,12 +2314,14 @@ function liveNow(ch, data){
   const now = Date.now();
   const t = ((((now - (+ch.epoch||0)) / 1000) % sc.cycle) + sc.cycle) % sc.cycle;
   const seg = sc.segs.filter(s => s.start <= t).pop();
-  const bi = sc.blocks.findIndex(x => t >= x.start && t < x.end);
+  let bi = sc.blocks.findIndex(x => t >= x.start && t < x.end), pod = false;
+  // en la tanda entre programas no hay programa "al aire": se muestra el que viene
+  if (bi < 0 && sc.blocks.length){ pod = true; bi = sc.blocks.findIndex(x => x.start > t); if (bi < 0) bi = 0; }
   const b = sc.blocks[bi];
   // los que siguen, con su hora real
   const next = []; let base = now - t * 1000;
   for (let n = 0, j = bi; n < 8 && sc.blocks.length; n++){ const x = sc.blocks[j]; next.push({ ...x, s: base + x.start*1000, e: base + x.end*1000 }); j++; if (j >= sc.blocks.length){ j = 0; base += sc.cycle*1000; } }
-  return { sc, t, seg, b, left: b ? b.end - t : 0, next };
+  return { sc, t, seg, b, pod, left: b ? (pod ? b.end - b.start : b.end - t) : 0, wait: pod && b ? ((b.start - t) % sc.cycle + sc.cycle) % sc.cycle : 0, next };
 }
 const lvName = it => byId(it.titleId)?.title || it.label || 'Programa';
 const lvSub = it => { if (!it.titleId) return it.sub || 'Performance'; if (+it.season > 0){ const ep = lvEp(it); return `T${it.season} · E${it.episode}${ep?.title ? ' · ' + ep.title : ''}`; } return 'Película'; };
@@ -2385,7 +2387,7 @@ function lvGuideRowHtml(ch){
   return `<div class="lv-grow">
     <div class="lv-gch">${ch.logo ? `<img src="${esc(ch.logo)}" alt="">` : `<b>${esc((ch.name||'Canal').toUpperCase())}</b>`}<i>${esc(ch.number||1)}</i></div>
     <div class="lv-gth" ${th ? `style="background-image:url('${esc(th)}')"` : ''}></div>
-    <div class="lv-gbk now"><small>${nw?.b ? `QUEDAN ${Math.max(1, Math.ceil(nw.left/60))} MIN` : 'SIN PROGRAMAS'}</small><b>${esc(it ? lvName(it) : '—')}</b><span>${esc(it ? lvSub(it) : 'Agregá programas')}</span></div>
+    <div class="lv-gbk now"><small>${nw?.b ? (nw.pod ? 'TANDA · A CONTINUACIÓN' : `QUEDAN ${Math.max(1, Math.ceil(nw.left/60))} MIN`) : 'SIN PROGRAMAS'}</small><b>${esc(it ? lvName(it) : '—')}</b><span>${esc(it ? lvSub(it) : 'Agregá programas')}</span></div>
     ${nx ? `<div class="lv-gbk"><small>${clock(nx.s)} – ${clock(nx.e)}</small><b>${esc(lvName(nx.it))}</b><span>${esc(lvSub(nx.it))}</span></div>` : ''}
     <i class="lv-gnow"></i>
   </div>`;
@@ -2429,7 +2431,7 @@ function renderLiveEditor(){
         <span class="lv-cap" style="margin-top:16px">En la guía</span>
         ${lvGuideRowHtml(ch)}
         ${nw ? `<span class="lv-cap" style="margin-top:16px">Ahora y después</span>
-        <ol class="lv-next">${nw.next.slice(0, 6).map((x, i) => `<li class="${i === 0 ? 'now' : ''}"><time>${i === 0 ? 'AHORA' : clock(x.s)}</time><span><b>${esc(lvName(x.it))}</b><small>${esc(lvSub(x.it))}</small></span></li>`).join('')}</ol>` : ''}
+        <ol class="lv-next">${nw.next.slice(0, 6).map((x, i) => `<li class="${i === 0 ? 'now' : ''}"><time>${i === 0 && !nw.pod ? 'AHORA' : clock(x.s)}</time><span><b>${esc(lvName(x.it))}</b><small>${esc(lvSub(x.it))}</small></span></li>`).join('')}</ol>` : ''}
       </aside>
     </div>
     <div class="lv-savebar ${E.dirty ? 'on' : ''}"><span>Tenés cambios sin guardar</span><button class="btn btn-line" data-lv-discard>Descartar</button><button class="btn btn-primary" data-lv-save>Guardar canal</button></div>
@@ -2591,7 +2593,18 @@ function lvStepPantalla(ch){
 function lvDirty(){ if (!S.lvEd) return; S.lvEd.dirty = true; const bar = app.querySelector('.lv-savebar'); if (bar) bar.classList.add('on'); app.querySelectorAll('.lv-ed-top [data-lv-save]').forEach(b => { b.disabled = false; b.textContent = 'Guardar canal'; }); }
 function lvRefreshSide(){ const ch = S.lvEd && lvCh(S.lvEd.id); const side = app.querySelector('.lv-ed-side'); if (!ch || !side) return;
   const nw = liveNow(ch); const tv = side.querySelector('.lv-tv'); if (tv) tv.outerHTML = lvTvHtml(ch); const gr = side.querySelector('.lv-grow'); if (gr) gr.outerHTML = lvGuideRowHtml(ch); }
-function lvOpen(id, fresh){ S.lvEd = { id, d: lvClone(liveData()), step: 'canal', dirty: !!fresh, isNew: !!fresh, q: '', pick: '' }; if (fresh) S.lvEd.d.channels.push(fresh); rerenderPanel(); window.scrollTo(0, 0); }
+function lvOpen(id, fresh){ S.lvEd = { id, d: lvClone(liveData()), step: 'canal', dirty: !!fresh, isNew: !!fresh, q: '', pick: '' }; if (fresh) S.lvEd.d.channels.push(fresh); rerenderPanel(); window.scrollTo(0, 0); lvFixDurs(); }
+// programas sin duración no se emiten: se miden solos al abrir el canal
+async function lvFixDurs(){
+  const E = S.lvEd, ch = E && lvCh(E.id); if (!ch) return;
+  const miss = (ch.items || []).filter(it => !(+it.dur > 5) && isFileUrl(lvResolve(it).url)); if (!miss.length) return;
+  toast(`${miss.length} programa${miss.length > 1 ? 's' : ''} sin duración no se estaba${miss.length > 1 ? 'n' : ''} emitiendo. Midiendo…`);
+  await lvMeasureItems(miss);
+  if (S.lvEd !== E) return;
+  const ok = miss.filter(it => +it.dur > 5).length;
+  if (ok){ lvDirty(); rerenderPanel(); toast(`Listo: ${ok} programa${ok > 1 ? 's' : ''} medido${ok > 1 ? 's' : ''}. Tocá Guardar canal para que salgan al aire.`); }
+  if (ok < miss.length) toast(`${miss.length - ok} no se pudieron medir: escribí la duración a mano`, true);
+}
 async function lvSaveNow(){
   const E = S.lvEd; if (!E) return;
   const ch = lvCh(E.id); if (ch && (!ch.name || ch.name === 'Nuevo canal')){ toast('Ponele un nombre al canal', true); E.step = 'canal'; rerenderPanel(); return; }
@@ -2782,15 +2795,15 @@ const lvNowMs = () => Date.now() + lvClockOff;
 function lvWebSched(ch){
   const plan = ch.plan && ch.plan.segs;
   if (!plan || !plan.length) return liveSchedule(ch, liveData());
-  const segs = [], blocks = []; let t = 0, bStart = 0, bIt = null, bI = 0;
+  const segs = [], blocks = []; let t = 0, bStart = 0, bIt = null, bI = 0, pe = 0;
   for (const p of plan){
     const raw = (ch.items || [])[p.i]; if (!raw) continue;
-    if (!p.a && p.f < 0.01){ if (bIt) blocks.push({ it: bIt, i: bI, start: bStart, end: t }); bStart = t; bIt = raw; bI = p.i; }
+    if (!p.a && p.f < 0.01){ if (bIt) blocks.push({ it: bIt, i: bI, start: bStart, end: pe }); bStart = t; bIt = raw; bI = p.i; }
     if (p.a) segs.push({ ad: true, url: p.u, from: 0, to: +p.t, i: p.i, start: t });
     else { const r = lvResolve(raw); segs.push({ ad: false, url: r.url || raw.url, subs: r.subs || raw.subs || '', from: +p.f, to: +p.t, i: p.i, start: t }); }
-    t += (+p.t) - (+p.f);
+    t += (+p.t) - (+p.f); if (!p.a) pe = t;
   }
-  if (bIt) blocks.push({ it: bIt, i: bI, start: bStart, end: t });
+  if (bIt) blocks.push({ it: bIt, i: bI, start: bStart, end: pe });
   return { segs, blocks, cycle: t };
 }
 function lvAt(sc, ch, now = lvNowMs()){
@@ -2799,6 +2812,8 @@ function lvAt(sc, ch, now = lvNowMs()){
   while (lo < hi){ const m = (lo + hi + 1) >> 1; if (sc.segs[m].start <= t) lo = m; else hi = m - 1; }
   return { i: lo, off: t - sc.segs[lo].start, t };
 }
+/** El programa al aire; en la tanda entre programas, el que viene (con pod: true). */
+function lvCurBlock(bl, now){ const z = bl.find(q => now >= q.s && now < q.e); if (z) return { z, pod: false }; const n = bl.filter(q => q.s > now).sort((a, b) => a.s - b.s)[0]; return n ? { z: n, pod: true } : { z: null, pod: false }; }
 /** Programas entre dos horas reales, repitiendo el ciclo. */
 function lvBlocksBetween(sc, ch, from, to){
   if (!sc.cycle || !sc.blocks.length) return [];
@@ -2824,14 +2839,14 @@ function renderLiveGuideWeb(){
     <div class="lvw-head"><div><h1>En vivo</h1><p>Como la tele: no se pausa ni se adelanta. Todos ven lo mismo al mismo tiempo.</p></div><span class="lvw-clock" data-lvw-clock>${clock(now)}</span></div>
     ${chans.length ? `<div class="lvw-scroll" data-lvw-scroll><div class="lvw-in" style="--tl:${W}px">
       <div class="lvw-times"><span class="lvw-hoy">HOY</span><div class="lvw-tl">${ticks.join('')}</div></div>
-      ${chans.map(ch => { const sc = lvWebSched(ch); const bl = lvBlocksBetween(sc, ch, t0, t1); const cur = bl.find(z => now >= z.s && now < z.e);
+      ${chans.map(ch => { const sc = lvWebSched(ch); const bl = lvBlocksBetween(sc, ch, t0, t1); const cc = lvCurBlock(bl, now), cur = cc.z;
         const th = ch.guideImage || (cur ? lvThumb(cur.b.it) : '');
         return `<div class="lvw-row">
           <button class="lvw-ch" data-lvw-watch="${esc(ch.id)}" aria-label="Ver ${esc(ch.name)}">${ch.logo ? `<img src="${esc(ch.logo)}" alt="">` : `<b>${esc((ch.name||'').toUpperCase())}</b>`}<i>${esc(ch.number || '')}</i></button>
           <button class="lvw-th" data-lvw-watch="${esc(ch.id)}" ${th ? `style="background-image:url('${esc(th)}')"` : ''} aria-label="Ver ${esc(ch.name)}"><span>▶</span></button>
-          <div class="lvw-tl">${bl.map(z => { const live = now >= z.s && now < z.e; const l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
-            return `<button class="lvw-b ${live ? 'now' : ''}" style="left:${l}px;width:${w}px" ${live ? `data-lvw-watch="${esc(ch.id)}"` : `data-lvw-fut="${z.s}"`}>
-              <small>${live ? `QUEDAN ${Math.max(1, Math.ceil((z.e - now) / 60000))} MIN` : `${clock(z.s)} – ${clock(z.e)}`}</small><b>${esc(lvName(z.b.it))}</b><span>${esc(lvSub(z.b.it))}</span></button>`; }).join('')}</div>
+          <div class="lvw-tl">${bl.map(z => { const live = z === cur; const l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
+            return `<button class="lvw-b ${live ? 'now' : ''} ${w < 70 ? 'tiny' : ''}" style="left:${l}px;width:${w}px" title="${esc(lvLabel(z.b.it))} · ${clock(z.s)} – ${clock(z.e)}" ${live ? `data-lvw-watch="${esc(ch.id)}"` : `data-lvw-fut="${z.s}"`}>
+              <small>${live ? (cc.pod ? 'A CONTINUACIÓN' : `QUEDAN ${Math.max(1, Math.ceil((z.e - now) / 60000))} MIN`) : `${clock(z.s)} – ${clock(z.e)}`}</small><b>${esc(lvName(z.b.it))}</b><span>${esc(lvSub(z.b.it))}</span></button>`; }).join('')}</div>
         </div>`; }).join('')}
       <i class="lvw-now" style="left:calc(var(--lc) + ${x(now)}px)"><em>⚡</em></i>
     </div></div>` : `<p class="lvw-empty">Todavía no hay canales al aire.</p>`}
@@ -2932,10 +2947,10 @@ function lvEngine(chId){
     prep();
   }
   function showInfo(){
-    const now = lvNowMs(); const z = lvBlocksBetween(sc, ch, now - 1, now + 1).find(q => now >= q.s && now < q.e);
+    const now = lvNowMs(); const { z, pod } = lvCurBlock(lvBlocksBetween(sc, ch, now - 1, now + 4 * 3600000), now);
     info.innerHTML = `<div class="lvp-num"><b>${esc(ch.number || '')}</b><small>${esc((ch.name || '').toUpperCase())}</small></div>
-      <div class="lvp-prog"><span><i>EN VIVO</i>${z ? ` ${clock(z.s)} – ${clock(z.e)}` : ''}</span>${z ? `<b>${esc(lvName(z.b.it))}</b><small>${esc(lvSub(z.b.it))}</small>
-      <em><u style="width:${Math.min(100, (now - z.s) / (z.e - z.s) * 100)}%"></u></em>` : ''}</div>`;
+      <div class="lvp-prog"><span><i>${pod ? 'TANDA' : 'EN VIVO'}</i>${z ? (pod ? ` · A continuación, ${clock(z.s)}` : ` ${clock(z.s)} – ${clock(z.e)}`) : ''}</span>${z ? `<b>${esc(lvName(z.b.it))}</b><small>${esc(lvSub(z.b.it))}</small>
+      ${pod ? '' : `<em><u style="width:${Math.min(100, (now - z.s) / (z.e - z.s) * 100)}%"></u></em>`}` : ''}</div>`;
     liveRoot.classList.add('ui'); clearTimeout(uiT); uiT = setTimeout(() => liveRoot && liveRoot.classList.remove('ui'), 4500);
   }
   function zap(d){ chans = lvWebChannels(); if (chans.length < 2){ showInfo(); return; } const j = chans.findIndex(c => c.id === ch.id); setCh(chans[(j + d + chans.length) % chans.length]); cur.dataset.u = ''; nxt.dataset.u = ''; tune(); }

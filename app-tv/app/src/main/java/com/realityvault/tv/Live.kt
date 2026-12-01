@@ -155,7 +155,7 @@ private fun GuideRow(
 ) {
     val sc = remember(ch, Store.titles, Store.live) { buildSched(ch, Store.live?.ads ?: emptyList()) }
     val blocks = remember(sc, t0) { blocksBetween(sc, ch, t0, tEnd) }
-    val cur = blocks.firstOrNull { now in it.second until it.third }
+    val (cur, inPod) = curOrNext(blocks, now)
     val h = 104.dp
     Row(Modifier.fillMaxWidth().height(h), horizontalArrangement = Arrangement.spacedBy(gap)) {
         Box(Modifier.width(leftW).fillMaxHeight().background(Color.White.copy(alpha = .035f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
@@ -177,7 +177,7 @@ private fun GuideRow(
                 val x0 = xOf(maxOf(s, t0)); val x1 = xOf(e)
                 val w = (x1 - x0 - 6.dp).coerceAtLeast(0.dp)
                 if (w < 10.dp) return@forEach
-                val isNow = now in s until e
+                val isNow = cur != null && s == cur.second
                 Focusable({ onPick(s, isNow) }, Modifier.offset(x = x0).width(w).fillMaxHeight(), shape = RoundedCornerShape(6.dp), scale = 1f, ring = false,
                     requester = if (isNow) req else null, onFocus = { onFocusBlock(maxOf(s, t0), e) }) { f ->
                     Column(Modifier.fillMaxSize().background(
@@ -185,7 +185,7 @@ private fun GuideRow(
                         .then(if (f) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier)
                         .padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val mins = ((e - now) / 60_000L).coerceAtLeast(1)
-                        Text(if (isNow) "QUEDAN $mins MIN" else "${hhmm(s)} – ${hhmm(e)}", style = ts(11.5f, FontWeight.Bold, Color.White.copy(alpha = .55f)).copy(letterSpacing = 1.sp), maxLines = 1)
+                        Text(if (isNow && inPod) "A CONTINUACIÓN" else if (isNow) "QUEDAN $mins MIN" else "${hhmm(s)} – ${hhmm(e)}", style = ts(11.5f, FontWeight.Bold, Color.White.copy(alpha = .55f)).copy(letterSpacing = 1.sp), maxLines = 1)
                         Text(itemTitle(b.item), style = ts(18, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(itemSub(b.item), style = ts(12.5f, color = Color.White.copy(alpha = .55f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -243,7 +243,7 @@ fun LiveWatch(s: Screen.LiveTv, nav: Nav) {
         // cartel de información (al sintonizar, al cambiar de canal o con OK)
         AnimatedVisibility(showBanner, Modifier.align(Alignment.BottomCenter), enter = fadeIn(tween(200)), exit = fadeOut(tween(400))) {
             val now = Clock.now()
-            val cur = remember(sc, banner) { blocksBetween(sc, ch, now - 1, now + 1).firstOrNull { now in it.second until it.third } }
+            val (cur, inPod) = remember(sc, banner) { curOrNext(blocksBetween(sc, ch, now - 1, now + 4 * 3_600_000L), now) }
             Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f))))
                 .padding(start = 64.dp, end = 64.dp, top = 60.dp, bottom = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.width(150.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -253,13 +253,13 @@ fun LiveWatch(s: Screen.LiveTv, nav: Nav) {
                 Spacer(Modifier.width(28.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.background(Color(0xFFFF3D8B), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 3.dp)) { Text("EN VIVO", style = ts(12, FontWeight.Bold, Color.White)) }
-                        if (cur != null) Text("   ${hhmm(cur.second)} – ${hhmm(cur.third)}", style = ts(14, FontWeight.Bold, C.muted))
+                        Box(Modifier.background(Color(0xFFFF3D8B), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 3.dp)) { Text(if (inPod) "TANDA" else "EN VIVO", style = ts(12, FontWeight.Bold, Color.White)) }
+                        if (cur != null) Text(if (inPod) "   A continuación, ${hhmm(cur.second)}" else "   ${hhmm(cur.second)} – ${hhmm(cur.third)}", style = ts(14, FontWeight.Bold, C.muted))
                     }
                     if (cur != null) {
                         Text(itemTitle(cur.first.item), style = ts(28, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 6.dp))
                         Text(itemSub(cur.first.item), style = ts(16, color = C.fg2))
-                        val p = ((now - cur.second).toFloat() / (cur.third - cur.second)).coerceIn(0f, 1f)
+                        val p = if (inPod) 0f else ((now - cur.second).toFloat() / (cur.third - cur.second)).coerceIn(0f, 1f)
                         Box(Modifier.padding(top = 12.dp).fillMaxWidth(.6f).height(4.dp).background(Color.White.copy(alpha = .2f), RoundedCornerShape(9.dp))) {
                             Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(Color.White, RoundedCornerShape(9.dp)))
                         }
