@@ -2289,21 +2289,21 @@ function lvResolve(it){
 }
 function liveSchedule(ch, data){
   const all = (data || lvSrc()).ads.filter(a => +a.dur > 1 && /^https?:/.test(a.url||''));
-  // un bumper con "solo en este canal" no rota: va fijo en cada tanda del lugar que elijas (y no se emite en los demás canales)
-  const ads = all.filter(a => !a.only), fixed = all.filter(a => a.only && a.only === ch.id);
-  const per = Math.min(Math.max(0, +(ch.adsPerBreak ?? 2)), ads.length);
-  const segs = [], blocks = []; let t = 0, k = 0;
+  // un bumper "solo en este canal" entra a la rotación de ESE canal (como los demás, sin salir siempre);
+  // "dónde" limita en qué tandas puede aparecer: al final de los programas, en los cortes, o en ambos
+  const ads = all.filter(a => !a.only), mine = all.filter(a => a.only && a.only === ch.id);
+  const want = Math.max(0, +(ch.adsPerBreak ?? 2));
+  const segs = [], blocks = []; let t = 0, kE = 0, kC = 0;
   const add = s => { segs.push({ ...s, start: t }); t += s.to - s.from; };
   (ch.items||[]).forEach((raw, i) => {
     const it = lvResolve(raw); const dur = +it.dur || 0;
     if (dur < 5 || !/^https?:/.test(it.url||'')) return;
     const start = t;
     const pod = kind => {
-      const fx = pos => fixed.filter(a => (a.pos || 'last') === pos && ((a.where || 'end') === 'both' || (a.where || 'end') === kind));
-      const put = a => add({ ad:true, url:a.url, from:0, to:+a.dur, i, name:a.name });
-      fx('first').forEach(put);
-      if (per > 0){ for (let j = 0; j < per; j++) put(ads[(k*per + j) % ads.length]); k++; }
-      fx('last').forEach(put);
+      const pool = ads.concat(mine.filter(a => (a.where || 'end') === 'both' || (a.where || 'end') === kind));
+      const per = Math.min(want, pool.length); if (per <= 0) return;
+      const k = kind === 'cut' ? kC++ : kE++;
+      for (let j = 0; j < per; j++){ const a = pool[(k*per + j) % pool.length]; add({ ad:true, url:a.url, from:0, to:+a.dur, i, name:a.name }); }
     };
     const cuts = [...new Set((it.breaks||[]).map(Number).filter(b => b > 20 && b < dur - 20))].sort((a,b) => a-b);
     let prev = 0;
@@ -2534,7 +2534,7 @@ function lvSeasonChips(ch){
 }
 function lvStepTandas(ch){
   const A = S.lvEd.d.ads; const per = +(ch.adsPerBreak ?? 2);
-  return `<section class="lv-sec"><h2>Publicidades</h2><p class="lv-help">Por defecto se comparten entre todos los canales y rotan en este orden. Si elegís “Solo en…” en una publicidad, es un bumper fijo de ese canal: suena en cada tanda del lugar que marques y no sale en los otros canales. MP4 con audio AAC.</p>
+  return `<section class="lv-sec"><h2>Publicidades</h2><p class="lv-help">Por defecto se comparten entre todos los canales y rotan en este orden. Si elegís “Solo en…” en una publicidad, es un bumper de ese canal: entra en la rotación de ese canal, en el lugar que marques (final de los programas, cortes o ambos), y no sale en los otros. No suena siempre: aparece de vez en cuando, como las demás. MP4 con audio AAC.</p>
     <div class="lv-tools"><button class="btn btn-primary btn-sm" data-lv-adup>Subir publicidad</button><button class="btn btn-line btn-sm" data-lv-adurl>Pegar enlace</button></div>
     <div class="lv-ads">${A.map((a, ai) => `<div class="lv-ad ${(+a.dur||0) < 1 ? 'bad' : ''}">
       <button class="lv-adpv" data-lv-pv="ad:${ai}" title="Ver publicidad" aria-label="Ver publicidad"><video src="${esc(lvWebUrl(a.url))}#t=1" preload="metadata" muted playsinline></video><i><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 4.8v14.4a.7.7 0 0 0 1 .6l12-7.2a.7.7 0 0 0 0-1.2L8 4.2a.7.7 0 0 0-1 .6z"/></svg></i></button>
@@ -2542,8 +2542,7 @@ function lvStepTandas(ch){
       <input class="input lv-ad-d" data-lv-ad="${ai}" data-lv-k="dur" value="${a.dur ? mmss(a.dur) : ''}" placeholder="mm:ss" aria-label="Duración">
       <span class="lv-act"><button class="iconbtn" data-lv-admove="${ai}" data-d="-1" ${ai===0?'disabled':''} aria-label="Subir">↑</button><button class="iconbtn" data-lv-pv="ad:${ai}" aria-label="Ver" title="Ver"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M7 4.8v14.4a.7.7 0 0 0 1 .6l12-7.2a.7.7 0 0 0 0-1.2L8 4.2a.7.7 0 0 0-1 .6z"/></svg></button><button class="iconbtn" data-lv-addel="${ai}" aria-label="Quitar">✕</button></span>
       <div class="lv-ad-opt"><label><span>Se emite en</span><select class="input" data-lv-ad="${ai}" data-lv-k="only"><option value="">Todos los canales (rota)</option>${(S.lvEd.d.channels || []).map(c => `<option value="${esc(c.id)}" ${a.only === c.id ? 'selected' : ''}>Solo en ${esc(c.name || 'canal')}</option>`).join('')}</select></label>
-      ${a.only ? `<label><span>Dónde</span><select class="input" data-lv-ad="${ai}" data-lv-k="where"><option value="end" ${(a.where || 'end') === 'end' ? 'selected' : ''}>Al final de cada programa</option><option value="cut" ${a.where === 'cut' ? 'selected' : ''}>En los cortes del medio</option><option value="both" ${a.where === 'both' ? 'selected' : ''}>Final y cortes</option></select></label>
-      <label><span>En la tanda</span><select class="input" data-lv-ad="${ai}" data-lv-k="pos"><option value="last" ${(a.pos || 'last') === 'last' ? 'selected' : ''}>Al final de la tanda</option><option value="first" ${a.pos === 'first' ? 'selected' : ''}>Al principio de la tanda</option></select></label>` : ''}</div>
+      ${a.only ? `<label><span>Dónde</span><select class="input" data-lv-ad="${ai}" data-lv-k="where"><option value="end" ${(a.where || 'end') === 'end' ? 'selected' : ''}>Al final de cada programa</option><option value="cut" ${a.where === 'cut' ? 'selected' : ''}>En los cortes del medio</option><option value="both" ${a.where === 'both' ? 'selected' : ''}>Final y cortes</option></select></label>` : ''}</div>
     </div>`).join('') || '<p class="lv-help">Sin publicidades todavía: el canal se emite sin tandas.</p>'}</div>
   </section>
   <section class="lv-sec"><h2>Publicidades por tanda</h2>

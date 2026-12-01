@@ -186,23 +186,19 @@ fun buildSched(ch: LiveChannel, ads: List<LiveAd>): Sched {
     if (ch.plan.isNotEmpty()) return schedFromPlan(ch)
     val allAds = ads.filter { it.dur > 1 && it.url.startsWith("http") }
     val okAds = allAds.filter { it.only.isEmpty() }
-    val fixed = allAds.filter { it.only.isNotEmpty() && it.only == ch.id }   // bumpers fijos de este canal
-    val per = minOf(ch.adsPerBreak, okAds.size)
+    val mine = allAds.filter { it.only.isNotEmpty() && it.only == ch.id }   // bumpers de este canal: entran a su rotación
     val segs = ArrayList<Seg>(); val blocks = ArrayList<Block>()
-    var t = 0.0; var k = 0
+    var t = 0.0; var kE = 0; var kC = 0
     fun add(s: Seg) { segs += s; t += s.len }
     ch.items.forEachIndexed { i, raw ->
         val it = resolveItem(raw)
         if (it.dur < 5 || !it.url.startsWith("http")) return@forEachIndexed
         val start = t
         fun pod(kind: String) {
-            fun fx(pos: String) = fixed.filter { it.pos == pos && (it.where == "both" || it.where == kind) }
-            fx("first").forEach { a -> add(Seg(true, a.url, "", 0.0, a.dur, i, true)) }
-            if (per > 0) {
-                repeat(per) { j -> val a = okAds[(k * per + j) % okAds.size]; add(Seg(true, a.url, "", 0.0, a.dur, i, true)) }
-                k++
-            }
-            fx("last").forEach { a -> add(Seg(true, a.url, "", 0.0, a.dur, i, true)) }
+            val pool = okAds + mine.filter { a -> a.where == "both" || a.where == kind }
+            val per = minOf(ch.adsPerBreak, pool.size); if (per <= 0) return
+            val k = if (kind == "cut") kC++ else kE++
+            repeat(per) { j -> val a = pool[(k * per + j) % pool.size]; add(Seg(true, a.url, "", 0.0, a.dur, i, true)) }
         }
         val cuts = it.breaks.filter { b -> b > 20 && b < it.dur - 20 }.distinct().sorted()
         var prev = 0.0
