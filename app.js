@@ -5519,23 +5519,29 @@ function rvPlayer(video, o = {}){
     <div class="rvp-err" hidden>No se pudo cargar el video.</div>
     <div class="rvp-menu" data-menu="cc" role="menu" hidden></div>
     <div class="rvp-menu" data-menu="speed" role="menu" hidden></div>
+    <div class="rvp-topr">
+        ${o.cast ? `<button class="rvp-b" data-a="cast" aria-label="Transmitir al televisor" title="Transmitir (Chromecast)" hidden><svg viewBox="0 0 24 24"><path d="M2.5 17.5a3.5 3.5 0 0 1 3.5 3.5M2.5 13.6a7.4 7.4 0 0 1 7.4 7.4M2.5 9.7A11.3 11.3 0 0 1 13.8 21"/><path d="M5 6.5V5.4A1.4 1.4 0 0 1 6.4 4h13.2A1.4 1.4 0 0 1 21 5.4v13.2a1.4 1.4 0 0 1-1.4 1.4h-3.1"/><circle cx="2.9" cy="20.6" r=".6" fill="currentColor"/></svg></button>` : ''}
+    </div>
     <div class="rvp-ui">
+      <div class="rvp-meta"><div class="rvp-tt">${o.logo ? `<img src="${esc(o.logo)}" alt="${esc(o.name || '')}">` : `<strong>${esc(o.name || '')}</strong>`}${o.line ? `<span>${esc(o.line)}</span>` : ''}</div><span class="rvp-time">0:00</span></div>
       <div class="rvp-prog" role="slider" aria-label="Progreso del video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div class="rvp-track"><i class="buf"></i><span class="rvp-marks"></span><i class="played"></i></div><b class="rvp-thumb"></b><span class="rvp-tip"><video class="rvp-pv" muted playsinline preload="none"></video><b>0:00</b></span>
       </div>
       <div class="rvp-row">
-        <button class="rvp-b" data-a="play" aria-label="Reproducir"></button>
-        <button class="rvp-b" data-a="back" aria-label="Retroceder 10 segundos">${I.back}</button>
-        <button class="rvp-b" data-a="fwd" aria-label="Adelantar 10 segundos">${I.fwd}</button>
-        <div class="rvp-vol"><button class="rvp-b" data-a="mute" aria-label="Silenciar"></button><input type="range" min="0" max="1" step="0.02" value="1" aria-label="Volumen"></div>
-        <span class="rvp-time">0:00 / 0:00</span>
-        <span class="rvp-sp">${o.mid ? `<span class="rvp-mid">${o.mid}</span>` : ''}</span>
-        ${o.next ? `<button class="rvp-b" data-a="next" data-pl-next="${esc(o.tid)}" data-s="${esc(o.next.s)}" data-e="${esc(o.next.e)}" aria-label="Siguiente episodio" title="Siguiente episodio">${I.next}</button>` : ''}
-        ${o.eps && o.eps.length ? `<button class="rvp-b" data-a="eps" aria-label="Capítulos" title="Capítulos">${I.eps}</button>` : ''}
-        ${o.cast ? `<button class="rvp-b" data-a="cast" aria-label="Transmitir al televisor" title="Transmitir (Chromecast)" hidden><svg viewBox="0 0 24 24"><path d="M2.5 17.5a3.5 3.5 0 0 1 3.5 3.5M2.5 13.6a7.4 7.4 0 0 1 7.4 7.4M2.5 9.7A11.3 11.3 0 0 1 13.8 21"/><path d="M5 6.5V5.4A1.4 1.4 0 0 1 6.4 4h13.2A1.4 1.4 0 0 1 21 5.4v13.2a1.4 1.4 0 0 1-1.4 1.4h-3.1"/><circle cx="2.9" cy="20.6" r=".6" fill="currentColor"/></svg></button>` : ''}
-        <button class="rvp-b" data-a="cc" aria-label="Subtítulos" hidden>${I.cc}</button>
-        <button class="rvp-b" data-a="speed" aria-label="Velocidad">${I.speed}</button>
-        <button class="rvp-b" data-a="full" aria-label="Pantalla completa"></button>
+        <div class="rvp-l">
+        ${o.eps && o.eps.length ? `<button class="rvp-b lbl" data-a="eps" aria-label="Capítulos" title="Capítulos">${I.eps}<span>Capítulos</span></button>` : ''}
+        ${o.next ? `<button class="rvp-b lbl" data-a="next" data-pl-next="${esc(o.tid)}" data-s="${esc(o.next.s)}" data-e="${esc(o.next.e)}" aria-label="Siguiente episodio" title="Siguiente episodio">${I.next}<span>Siguiente episodio</span></button>` : ''}</div>
+        <div class="rvp-c">
+          <button class="rvp-b" data-a="back" aria-label="Retroceder 10 segundos">${I.back}</button>
+          <button class="rvp-b rvp-pp" data-a="play" aria-label="Reproducir"></button>
+          <button class="rvp-b" data-a="fwd" aria-label="Adelantar 10 segundos">${I.fwd}</button>
+        </div>
+        <div class="rvp-r">
+          <div class="rvp-vol"><button class="rvp-b" data-a="mute" aria-label="Silenciar"></button><input type="range" min="0" max="1" step="0.02" value="1" aria-label="Volumen"></div>
+          <button class="rvp-b" data-a="speed" aria-label="Velocidad">${I.speed}</button>
+          <button class="rvp-b" data-a="cc" aria-label="Subtítulos" hidden>${I.cc}</button>
+          <button class="rvp-b" data-a="full" aria-label="Pantalla completa"></button>
+        </div>
       </div>
     </div>`);
 
@@ -5553,7 +5559,7 @@ function rvPlayer(video, o = {}){
 
   /* --- progreso --- */
   const paint=r=>{const p=(Math.min(1,Math.max(0,r))*100).toFixed(3)+'%';played.style.width=p;thumb.style.left=p;prog.setAttribute('aria-valuenow',Math.round(r*100))};
-  const tick=()=>{const d=dur();const r=d?(dragging?dragRatio:video.currentTime/d):0;paint(r);time.textContent=fmt(dragging?dragRatio*d:video.currentTime)+' / '+fmt(d)};
+  const tick=()=>{const d=dur();const r=d?(dragging?dragRatio:video.currentTime/d):0;paint(r);time.textContent=d?'-'+fmt(Math.max(0,d-(dragging?dragRatio*d:video.currentTime))):''};
   const loop=()=>{tick();raf=requestAnimationFrame(loop)};
   const buffered=()=>{const b=video.buffered,t=video.currentTime,d=dur();let end=0;for(let i=0;i<b.length;i++){if(b.start(i)<=t+.5&&b.end(i)>=t)end=Math.max(end,b.end(i))}buf.style.width=(d?Math.min(100,end/d*100):0)+'%'};
   const rOf=e=>{const r=prog.getBoundingClientRect();return Math.min(1,Math.max(0,(e.clientX-r.left)/r.width))};
@@ -5798,7 +5804,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
   }, 0);
   playerRoot.innerHTML = `<div class="player${native ? ' rv' : ''}" role="dialog" aria-modal="true" aria-label="Reproductor">
     <div class="pl-top">
-      <button class="pl-btn" data-pl-close aria-label="Volver">←</button>
+      <button class="pl-btn" data-pl-close aria-label="Volver">←</button>${native && t?.rating ? `<i class="pl-sep"></i><span class="pl-age">${esc(t.rating)}</span>` : ''}
       <div class="pl-title">${t?.logo && safeUrl(t.logo) ? `<img class="pl-logo" src="${esc(t.logo)}" alt="${esc(t.title || '')}">` : `<strong>${esc(t?.title || '')}</strong>`}${sub ? `<span>${esc(sub)}</span>` : ''}</div>
       ${nx && !native ? `<button class="pl-next" data-pl-next="${esc(t.id)}" data-s="${esc(nx.s.number)}" data-e="${esc(nx.e.number)}">Siguiente episodio ›</button>` : ''}
       <button class="pl-btn" data-pl-full aria-label="Pantalla completa">⛶</button>
