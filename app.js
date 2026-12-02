@@ -5520,7 +5520,7 @@ function rvPlayer(video, o = {}){
     <div class="rvp-menu" data-menu="cc" role="menu" hidden></div>
     <div class="rvp-menu" data-menu="speed" role="menu" hidden></div>
     <div class="rvp-topr">
-        ${o.cast ? `<button class="rvp-b" data-a="cast" aria-label="Transmitir al televisor" title="Transmitir (Chromecast)" hidden><svg viewBox="0 0 24 24"><path d="M2.5 17.5a3.5 3.5 0 0 1 3.5 3.5M2.5 13.6a7.4 7.4 0 0 1 7.4 7.4M2.5 9.7A11.3 11.3 0 0 1 13.8 21"/><path d="M5 6.5V5.4A1.4 1.4 0 0 1 6.4 4h13.2A1.4 1.4 0 0 1 21 5.4v13.2a1.4 1.4 0 0 1-1.4 1.4h-3.1"/><circle cx="2.9" cy="20.6" r=".6" fill="currentColor"/></svg></button>` : ''}
+        ${o.cast ? `<button class="rvp-b" data-a="cast" aria-label="Transmitir al televisor" title="Transmitir (Chromecast)" hidden><svg viewBox="0 0 24 24"><path d="M3 8V6.5A2.5 2.5 0 0 1 5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5H13"/><path d="M3 12.2a8.8 8.8 0 0 1 8.8 8.8M3 16.4a4.6 4.6 0 0 1 4.6 4.6"/><circle cx="3.7" cy="20.3" r=".9" fill="currentColor" stroke="none"/></svg></button>` : ''}
     </div>
     <div class="rvp-ui">
       <div class="rvp-meta"><div class="rvp-tt">${o.logo ? `<img src="${esc(o.logo)}" alt="${esc(o.name || '')}">` : `<strong>${esc(o.name || '')}</strong>`}${o.line ? `<span>${esc(o.line)}</span>` : ''}</div><span class="rvp-time">0:00</span></div>
@@ -5529,8 +5529,7 @@ function rvPlayer(video, o = {}){
       </div>
       <div class="rvp-row">
         <div class="rvp-l">
-        ${o.eps && o.eps.length ? `<button class="rvp-b lbl" data-a="eps" aria-label="Capítulos" title="Capítulos">${I.eps}<span>Capítulos</span></button>` : ''}
-        ${o.next ? `<button class="rvp-b lbl" data-a="next" data-pl-next="${esc(o.tid)}" data-s="${esc(o.next.s)}" data-e="${esc(o.next.e)}" aria-label="Siguiente episodio" title="Siguiente episodio">${I.next}<span>Siguiente episodio</span></button>` : ''}</div>
+</div>
         <div class="rvp-c">
           <button class="rvp-b" data-a="back" aria-label="Retroceder 10 segundos">${I.back}</button>
           <button class="rvp-b rvp-pp" data-a="play" aria-label="Reproducir"></button>
