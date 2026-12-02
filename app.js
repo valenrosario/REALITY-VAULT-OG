@@ -751,11 +751,16 @@ function mixColls(rows, specials){
 }
 function tvStrip(){
   try { if (localStorage.getItem('rv-tvstrip') === '0') return ''; } catch {}
-  return `<section class="tvstrip" aria-label="App para la tele"><span class="tvs-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
-    <span class="tvs-t"><b>REALITY VAULT en tu tele</b><span>Instalá la app para Android TV y mirá todo en pantalla grande, con tu misma cuenta.</span></span>
-    <a class="btn btn-primary" href="/tv">Descargar para TV</a><button class="tvs-x" data-tvs-close aria-label="Cerrar este aviso">✕</button></section>`;
+  const tiles = shuffled(published().filter(t => t.poster), 'tvpromo').slice(0, 5);
+  if (tiles.length < 3) return '';
+  return `<section class="tvpromo" aria-label="App para la tele">
+    <div class="tvp-t"><small>APP PARA ANDROID TV</small><h3>Mirá Reality Vault<br>en tu tele</h3>
+      <p>Instalala, entrá con tu misma cuenta y seguí donde lo dejaste. Mi lista y tu progreso viajan con vos.</p>
+      <a class="tvp-btn" href="/tv">Descargar para TV</a></div>
+    <div class="tvp-tv" aria-hidden="true"><div class="tvp-scr"><i class="tvp-top"></i><div class="tvp-hero"></div><div class="tvp-row">${tiles.map(t => `<i style="background-image:url('${esc(t.poster)}')"></i>`).join('')}</div></div><b class="tvp-stand"></b></div>
+    <button class="tvs-x" data-tvs-close aria-label="Cerrar este aviso">✕</button></section>`;
 }
-document.addEventListener('click', e => { const x = e.target.closest('[data-tvs-close]'); if (!x) return; try { localStorage.setItem('rv-tvstrip', '0'); } catch {} x.closest('.tvstrip')?.remove(); });
+document.addEventListener('click', e => { const x = e.target.closest('[data-tvs-close]'); if (!x) return; try { localStorage.setItem('rv-tvstrip', '0'); } catch {} x.closest('.tvstrip, .tvpromo')?.remove(); });
 function renderHome(){
   const pub = published();
   const newest = [...pub].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,20);
@@ -769,7 +774,6 @@ function renderHome(){
   const genreRows = Object.entries(genres).filter(([, l]) => l.length >= 3)
     .map(([g, l]) => ({ g, l, s: (prof.get(g) || 0) / maxP + rg() * 1.2 })).sort((a, b) => b.s - a.s).slice(0, 3);
   return mobileChips('home') + `<div class="home-bgfx" aria-hidden="true"></div>` + renderHero() + `<main class="home-main">
-    ${tvStrip()}
     ${continueRow()}
     ${top10Row()}
     ${recommendedRow()}
@@ -781,6 +785,7 @@ function renderHome(){
       row('Películas', byTaste(movies, 'movies', prof), '/peliculas'),
       ...genreRows.map(({ g, l }) => row(g, byTaste(l, 'g-' + g, prof)))
     ].filter(Boolean), [...(S.frows||[]).map(featRow), ...(S.colls||[]).map(c => collBanner(c))].filter(Boolean))}
+    ${tvStrip()}
   </main>`;
 }
 S.br = { q: '', genre: '', dec: '', sort: '' };
