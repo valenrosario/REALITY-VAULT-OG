@@ -154,15 +154,15 @@ fun App(nav: Nav, onExit: () -> Unit) {
                 val heroReq = remember { FocusRequester() }
                 when (s) {
                     Screen.Home -> androidx.compose.runtime.key(Store.profile?.id) { HomeScreen(nav, heroReq) }
-                    Screen.Series -> GridScreen(nav, "series")
-                    Screen.Movies -> GridScreen(nav, "peliculas")
+                    Screen.Series -> androidx.compose.runtime.key("series") { HomeScreen(nav, heroReq, "series") }
+                    Screen.Movies -> androidx.compose.runtime.key("peliculas") { HomeScreen(nav, heroReq, "peliculas") }
                     Screen.MyList -> GridScreen(nav, "milista")
                     Screen.Live -> LiveGuide(nav, heroReq)
                     Screen.Search -> SearchScreen(nav)
                     Screen.Account -> AccountScreen(nav)
                     else -> {}
                 }
-                TopNavBar(nav, Modifier.align(Alignment.TopStart), downTarget = if (s == Screen.Home || s == Screen.Live) heroReq else null)
+                TopNavBar(nav, Modifier.align(Alignment.TopStart), downTarget = if (s == Screen.Home || s == Screen.Live || s == Screen.Series || s == Screen.Movies) heroReq else null)
             }
         }
         // Aviso de actualización: se dibuja último para quedar siempre arriba de todo, pero
@@ -410,15 +410,48 @@ fun homeRows(): List<RowSpec> {
     return rows + mixSpecials(rest, specials)
 }
 
+private fun ofKind(t: Title, kind: String) = if (kind == "series") t.isSerie else !t.isSerie
+
+fun catSlides(kind: String): List<Slide> {
+    val r = kotlin.random.Random(Store.bannerSeed + kind.hashCode())
+    val fromBanners = slides().filter { ofKind(it.t, kind) }
+    if (fromBanners.isNotEmpty()) return fromBanners
+    val pub = Store.published().filter { ofKind(it, kind) }
+    val pick = pub.filter { it.featured }.ifEmpty { pub.sortedByDescending { it.createdAt } }.shuffled(r).take(6)
+    return pick.map { Slide(it, it.tvHero, "", it.tagline.ifBlank { it.description }) }
+}
+
+fun catRows(kind: String): List<RowSpec> {
+    val pub = Store.published().filter { ofKind(it, kind) }
+    val rows = mutableListOf<RowSpec>()
+    val noun = if (kind == "series") "series" else "películas"
+    val cont = Store.progress.mapNotNull { p -> pub.firstOrNull { it.id == p.titleId } }
+    if (cont.isNotEmpty()) rows += RowSpec("cont", "Seguir viendo", "wide", cont)
+    val top = Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.take(10)
+    if (top.size >= 3) rows += RowSpec("top", "Top 10 $noun", "top", top)
+    val newest = pub.sortedByDescending { it.createdAt }.take(20)
+    if (newest.isNotEmpty()) rows += RowSpec("new", "Novedades en $noun", "poster", newest)
+    val feat = pub.filter { it.featured }
+    if (feat.size >= 3) rows += RowSpec("feat", "Destacadas", "poster", feat)
+    val list = Store.myList.mapNotNull { id -> pub.firstOrNull { it.id == id } }
+    if (list.isNotEmpty()) rows += RowSpec("list", "En tu lista", "poster", list)
+    pub.flatMap { t -> t.genres.map { it to t } }.groupBy({ it.first }, { it.second })
+        .entries.sortedByDescending { it.value.size }
+        .forEach { (g, l) -> rows += RowSpec("g-$g", g, "poster", l) }
+    return rows
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HomeScreen(nav: Nav, heroReq: FocusRequester) {
-    val all = slides()
-    val rows = homeRows()
+fun HomeScreen(nav: Nav, heroReq: FocusRequester, kind: String = "") {
+    // kind "" = inicio · "series" / "peliculas" = misma pantalla pero solo con ese tipo de títulos
+    val sk = if (kind.isBlank()) "home" else "cat-$kind"
+    val all = if (kind.isBlank()) slides() else catSlides(kind)
+    val rows = if (kind.isBlank()) homeRows() else catRows(kind)
     val mem = nav.memory
-    val listState = mem.list("home")
+    val listState = mem.list(sk)
     var heroIdx by remember { mutableIntStateOf(0) }
-    var heroFocused by remember { mutableStateOf(mem.focus["home"] == null) }
+    var heroFocused by remember { mutableStateOf(mem.focus[sk] == null) }
     val density = LocalDensity.current
     val defaultSpec = LocalBringIntoViewSpec.current
     // la tarjeta enfocada queda a 100 dp del borde: así el título de su fila se ve entero debajo de la barra de arriba
@@ -429,7 +462,7 @@ fun HomeScreen(nav: Nav, heroReq: FocusRequester) {
         if (all.size > 1 && !heroFocused) { delay(9000); heroIdx = (heroIdx + 1) % all.size }
     }
     LaunchedEffect(heroFocused) { if (heroFocused && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) listState.animateScrollToItem(0) }
-    if (mem.focus["home"] == null) AutoFocus(heroReq, "hero")
+    if (mem.focus[sk] == null) AutoFocus(heroReq, "hero")
     // Atrás mientras estás abajo en las filas: primero vuelve arriba (con el foco puesto),
     // igual que cualquier app de streaming de verdad. Solo sale de la app si ya estás arriba del todo.
     val scope = rememberCoroutineScope()
@@ -444,8 +477,8 @@ fun HomeScreen(nav: Nav, heroReq: FocusRequester) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 220.dp)) {
                 item(key = "hero") {
-                    if (all.isNotEmpty()) HeroA(
-                        all, heroIdx % all.size, screenH - 74.dp, nav, heroReq,
+                    if (all.isNotEmpty()) HeroW(
+                        all, heroIdx % all.size, screenH * .74f, nav, heroReq,
                         prev = { heroIdx = (heroIdx - 1 + all.size) % all.size },
                         next = { heroIdx = (heroIdx + 1) % all.size }
                     ) { heroFocused = it }
@@ -453,7 +486,7 @@ fun HomeScreen(nav: Nav, heroReq: FocusRequester) {
                 }
                 items(rows, key = { it.key }) { r ->
                     CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                        RowA(r, nav, "home", mem.list("row-" + r.key))
+                        RowA(r, nav, sk, mem.list("$sk-row-" + r.key))
                     }
                 }
             }
@@ -659,8 +692,10 @@ fun RowA(r: RowSpec, nav: Nav, screenKey: String, state: LazyListState) {
     val swap = remember { RowSwap(state, swapScope, pinned = pin && r.kind != "top") }
     val entryIdx by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.firstOrNull { it.offset >= -2 }?.index ?: 0 } }
     val entryOk by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.any { it.index == entryIdx } } }
-    Column(Modifier.padding(top = 22.dp)) {
-        Text(r.title, style = ts(13, FontWeight.Bold, Color.White.copy(alpha = .92f)), modifier = Modifier.padding(start = 48.dp))
+    var focT by remember { mutableStateOf<Title?>(null) }
+    var rowFoc by remember { mutableStateOf(false) }
+    Column(Modifier.padding(top = 22.dp).onFocusChanged { rowFoc = it.hasFocus }) {
+        Text(r.title, style = ts(18, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 48.dp))
         CompositionLocalProvider(LocalBringIntoViewSpec provides (if (!pin) LocalBringIntoViewSpec.current else if (r.kind == "top") topSpec else rowSpec)) {
         LazyRow(
             state = state,
@@ -685,13 +720,14 @@ fun RowA(r: RowSpec, nav: Nav, screenKey: String, state: LazyListState) {
                     }
                     "top" -> Row(verticalAlignment = Alignment.Bottom) {
                         Text("${i + 1}", modifier = Modifier.offset(x = 8.dp, y = 8.dp), style = ts(86, FontWeight.Bold, C.accent).copy(drawStyle = Stroke(width = 4f)))
-                        ExpandPoster(t, 128.dp, k, restore, nav, screenKey, if (i == entryIdx) entry else null, swap, i) { nav.go(Screen.Detail(t.id)) }
+                        ExpandPoster(t, 128.dp, k, restore, nav, screenKey, if (i == entryIdx) entry else null, swap, i, onFocused = { focT = it }) { nav.go(Screen.Detail(t.id)) }
                     }
-                    else -> ExpandPoster(t, 152.dp, k, restore, nav, screenKey, if (i == entryIdx) entry else null, swap, i) { nav.go(Screen.Detail(t.id)) }
+                    else -> ExpandPoster(t, 152.dp, k, restore, nav, screenKey, if (i == entryIdx) entry else null, swap, i, onFocused = { focT = it }) { nav.go(Screen.Detail(t.id)) }
                 }
             }
         }
         }
+        if (r.kind == "poster" || r.kind == "top") RowInfoW(rowFoc, focT)
     }
 }
 
@@ -839,7 +875,7 @@ fun RestoreFocus(req: FocusRequester, key: String, nav: Nav, screenKey: String) 
  * después arranca el "Video del banner principal" (previewVideo) con un crossfade.
  */
 @Composable
-fun ExpandPoster(t: Title, baseW: Dp, key: String, restore: String?, nav: Nav, screenKey: String, entry: FocusRequester? = null, swap: RowSwap? = null, idx: Int = 0, onClick: () -> Unit) {
+fun ExpandPoster(t: Title, baseW: Dp, key: String, restore: String?, nav: Nav, screenKey: String, entry: FocusRequester? = null, swap: RowSwap? = null, idx: Int = 0, onFocused: ((Title) -> Unit)? = null, onClick: () -> Unit) {
     val req = remember { FocusRequester() }
     if (key == restore) RestoreFocus(req, key, nav, screenKey)
     val src = remember { MutableInteractionSource() }
@@ -869,6 +905,7 @@ fun ExpandPoster(t: Title, baseW: Dp, key: String, restore: String?, nav: Nav, s
             .width(w).height(h), shape = RoundedCornerShape(9.dp), scale = 1f, ring = true, lift = true,
         requester = req, onFocus = {
             nav.memory.focus[screenKey] = key
+            onFocused?.invoke(t)
             swap?.moveTo(idx, t.tvBg, with(density) { (baseW + 15.dp).toPx() })
         }, pivotTop = true, interactionSource = src
     ) { f ->
@@ -1047,145 +1084,6 @@ fun FeatCard(t: Title, item: FeatItem) {
             if (t.logo.isNotBlank()) Img(t.logo, Modifier.fillMaxWidth(.8f).height(32.dp), scale = ContentScale.Fit, alignment = Alignment.BottomCenter)
             else Text(t.title, style = ts(12, FontWeight.Bold, Color.White), maxLines = 2)
             if (item.label.isNotBlank()) { Spacer(Modifier.height(4.dp)); Text(item.label, style = ts(9, FontWeight.Bold, C.fg2), maxLines = 1) }
-        }
-    }
-}
-
-/* ---------------- ficha de la serie / película ---------------- */
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun DetailScreen(id: String, nav: Nav) {
-    val t = Store.byId(id)
-    if (t == null) { Empty("Este título ya no está disponible."); return }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(id) { Store.trackView(id) }
-    val target = Store.playTarget(t)
-    val playReq = remember { FocusRequester() }
-    // siempre arranca en la primera temporada; si elegís otra, se mantiene mientras sigas en esta ficha
-    // (también al volver del reproductor)
-    var season by remember(id) { mutableIntStateOf(nav.memory.focus["season-$id"]?.toIntOrNull()?.takeIf { it in t.seasons.indices } ?: 0) }
-    AutoFocus(playReq, id)
-    val prog = Store.progress.firstOrNull { it.titleId == id }
-    val tint = rememberTint(t.tvBg)
-    val listState = rememberLazyListState()
-    var heroFocused by remember { mutableStateOf(true) }
-    val density = LocalDensity.current
-    val spec = remember { PivotSpec(with(density) { 112.dp.toPx() }) { heroFocused } }
-    val defaultSpec = LocalBringIntoViewSpec.current
-    LaunchedEffect(heroFocused) { if (heroFocused && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) listState.animateScrollToItem(0) }
-    val screenH = LocalConfiguration.current.screenHeightDp.dp
-    val related = remember(id, Store.titles) {
-        Store.published().filter { o -> o.id != t.id && o.genres.any { it in t.genres } }
-            .sortedByDescending { o -> o.genres.count { it in t.genres } }.take(14)
-    }
-    val bgCol = Brush.radialGradient(listOf(tint.copy(alpha = 1f).lighten(.10f), tint, tint.darken(.45f)), radius = 1600f)
-
-    Box(Modifier.fillMaxSize().background(bgCol)) {
-        // fondo de toda la ficha: la misma imagen muy desenfocada y apenas oscurecida (como Apple TV), así la
-        // portada se funde con ella y nunca se ve dónde termina la imagen
-        if (t.tvBg.isNotBlank()) BlurPageBg(t.tvBg)
-        CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 240.dp)) {
-                // portada a pantalla completa
-                item(key = "hero") {
-                    // portada a pantalla COMPLETA: antes dejaba 30 dp libres abajo y asomaba, cortado, el logo de la sección siguiente
-                    Box(Modifier.fillMaxWidth().height(screenH).onFocusChanged { heroFocused = it.hasFocus }) {
-                        if (t.tvBg.isNotBlank()) AppleBlurBg(t.tvBg, tint)
-                        else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .5f to Color.Transparent, 1f to tint)))
-                        Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 80.dp).width(540.dp)) {
-                            TitleLogo(t, 320.dp, 100.dp, 40)
-                            Spacer(Modifier.height(12.dp))
-                            KindLine(t)
-                            if (t.description.isNotBlank()) {
-                                Spacer(Modifier.height(8.dp))
-                                Text(t.description, style = ts(15, FontWeight.Light, Color.White.copy(alpha = .85f)), maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
-                            }
-                            val facts = listOfNotNull(
-                                t.year.takeIf { it.isNotBlank() }?.let { if (t.yearEnd.isNotBlank()) "$it – ${t.yearEnd}" else it },
-                                if (t.isSerie && t.seasons.isNotEmpty()) "${t.seasons.size} temporada" + (if (t.seasons.size == 1) "" else "s") else t.duration.ifBlank { null }
-                            ).joinToString(" · ")
-                            if (facts.isNotBlank()) {
-                                Spacer(Modifier.height(10.dp))
-                                Text(facts, style = ts(13, color = Color.White.copy(alpha = .85f)))
-                            }
-                            Spacer(Modifier.height(20.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                when {
-                                    t.isSoon -> PlayPill(if (t.releaseDate.isNotBlank()) "Próximamente · ${t.releaseDate}" else "Próximamente", null, playReq) {}
-                                    target != null -> PlayPill(target.label, Ic.play, playReq) { nav.play(t, target.url, target.season, target.episode) }
-                                    else -> PlayPill("No disponible por el momento", null, playReq) {}
-                                }
-                                if (!t.isSoon && Store.canRestart(t, target)) GlassButton(Ic.replay) { nav.play(t, target!!.url, target.season, target.episode, restart = true) }
-                                LikeButton(t.id in Store.myList) {
-                                    if (Store.session == null) nav.go(Screen.Login()) else scope.launch { Store.toggleList(t.id) }
-                                }
-                                if (mediaFor(t.trailer) != null) GlassButton(Ic.clapper) { nav.go(Screen.Player(t.id, t.trailer, null, null, trailer = true)) }
-                            }
-                        }
-                        if (t.cast.isNotEmpty()) Text(
-                            "Reparto  " + t.cast.take(4).joinToString(", ") { it.name },
-                            style = ts(10.5f, color = Color.White.copy(alpha = .8f)), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 78.dp).width(230.dp)
-                        )
-                    }
-                }
-                // capítulos
-                if (t.isSerie && t.seasons.isNotEmpty()) {
-                    item(key = "logo") {
-                        Box(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
-                            if (t.logo.isNotBlank()) Img(t.logo, Modifier.height(58.dp).width(260.dp), scale = ContentScale.Fit)
-                            else Text(t.title, style = ts(26, FontWeight.Bold, Color.White))
-                        }
-                    }
-                    item(key = "eps") {
-                        CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                            val s = t.seasons.getOrNull(season) ?: t.seasons.first()
-                            Column {
-                                if (t.seasons.size > 1) {
-                                    LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        itemsIndexed(t.seasons) { i, ss -> Chip(ss.name.ifBlank { "Temporada ${ss.number}" }, i == season) { season = i; nav.memory.focus["season-$id"] = i.toString() } }
-                                    }
-                                } else SectionTitle(s.name.ifBlank { "Temporada ${s.number}" })
-                                LazyRow(contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(17.dp)) {
-                                    items(s.episodes, key = { "${s.number}-${it.number}" }) { e ->
-                                        EpisodeA(t, s, e, prog) { if (!t.isSoon && isHttp(e.url)) nav.play(t, e.url, s.number, e.number) }
-                                    }
-                                }
-                                if (s.extras.isNotEmpty()) ExtrasShowcase(t, s, nav)
-                            }
-                        }
-                    }
-                }
-                // también te podría gustar
-                if (related.isNotEmpty()) item(key = "rel") {
-                    CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                        // Las tarjetas de episodios de arriba son más altas y crecen hacia abajo
-                        // al enfocarse (clipContent=false, para que no le corte el anillo ni la
-                        // sombra), así que acá hace falta bastante más margen que en otras filas
-                        // para que no termine pisando esta fila.
-                        Column(Modifier.padding(top = 34.dp)) {
-                            SectionTitle("También te podría gustar")
-                            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                items(related, key = { it.id }) { o ->
-                                    Focusable({ nav.go(Screen.Detail(o.id)) }, Modifier.width(110.dp).aspectRatio(2f / 3f), shape = RoundedCornerShape(9.dp), scale = 1.08f, ring = false, lift = true, pivotTop = true) { PosterCard(o) }
-                                }
-                            }
-                        }
-                    }
-                }
-                // reparto
-                if (t.cast.isNotEmpty()) item(key = "cast") {
-                    CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                        Column(Modifier.padding(top = 24.dp)) {
-                            SectionTitle("Reparto")
-                            LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                                items(t.cast) { c -> CastA(c) { nav.go(Screen.Person(c.name)) } }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
