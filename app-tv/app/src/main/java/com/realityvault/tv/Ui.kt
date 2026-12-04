@@ -116,9 +116,6 @@ object Ic {
     val chevron = icon("M9 5l7 7l-7 7", width = 2.6f)
     val back = icon("M15 5l-7 7l7 7", width = 2.6f)
     val heart = icon("M12 20s-7.5 -4.6 -7.5 -10.2A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 7.5 2.8C19.5 15.4 12 20 12 20z")
-    val clock = icon("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0", "M12 7v5l3 2", width = 2f)
-    val episodes = icon("M7 8h11a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2H7a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2z", "M8 4.5h11.5a1.5 1.5 0 0 1 1.5 1.5v8", width = 2f)
-    val grid = icon("M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z", width = 1.8f)
     val skipNext = icon("M5 5.5l7 6.5l-7 6.5z", "M13 5.5l7 6.5l-7 6.5z")
 }
 
