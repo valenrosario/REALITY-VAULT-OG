@@ -4710,6 +4710,39 @@ async function pfUse(p, anim){
   }
   pfGateClose(); await loadMyList(); await loadProgress(); brandRef = null; render(); renderAccount();
   toast(`Mirando como ${p.name}`);
+  if (anim) setTimeout(appPop, 650);
+}
+// pop-up holográfico de las apps (una vez por visita, al elegir perfil); solo se cierra con la X
+function appPop(){
+  if (document.querySelector('.hpop')) return;
+  try { if (sessionStorage.getItem('rv.apppop') === '1') return; sessionStorage.setItem('rv.apppop', '1'); } catch(_){}
+  const ps = shuffled(published().filter(t => t.poster), 'apppop').slice(0, 3);
+  const star = '<svg viewBox="0 0 40 40"><defs><linearGradient id="hpStar" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#f3d6ea"/><stop offset="1" stop-color="#b9a3d6"/></linearGradient></defs><path d="M20 0C21 13 27 19 40 20C27 21 21 27 20 40C19 27 13 21 0 20C13 19 19 13 20 0Z"/></svg>';
+  const el = document.createElement('div'); el.className = 'hpop';
+  el.innerHTML = `<div class="hpop-card" role="dialog" aria-modal="true" aria-label="Apps de Reality Vault">
+    <i class="hpop-shine"></i><i class="hpop-glare"></i>
+    <span class="hpop-star s1">${star}</span><span class="hpop-star s2">${star}</span>
+    <button class="hpop-x" data-hpop-x aria-label="Cerrar">✕</button>
+    <small class="hpop-k">NUEVO EN REALITY VAULT</small>
+    <div class="hpop-pic">${ps.map((t, i) => `<b class="hp${i}" style="background-image:url('${esc(t.poster)}')"></b>`).join('')}<i class="hpop-holo"></i></div>
+    <h3>Llevalo a todas<br>tus pantallas</h3>
+    <div class="hpop-grid">
+      <div><small>ANDROID TV</small><p>Mirá todo en la tele, con el control remoto.</p></div>
+      <div><small>CELULAR</small><p>Tu catálogo en el bolsillo, en Android.</p></div>
+    </div>
+    <div class="hpop-btns"><a href="/tv" class="hpop-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg>App para TV</a><a href="/app" class="hpop-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></svg>App para celular</a></div>
+  </div>`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('on'));
+  const card = el.querySelector('.hpop-card');
+  card.addEventListener('pointermove', e => {
+    const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    card.style.setProperty('--mx', (x * 100).toFixed(1) + '%'); card.style.setProperty('--my', (y * 100).toFixed(1) + '%');
+    card.style.setProperty('--rx', ((.5 - y) * 10).toFixed(2) + 'deg'); card.style.setProperty('--ry', ((x - .5) * 12).toFixed(2) + 'deg');
+    card.classList.add('hov');
+  });
+  card.addEventListener('pointerleave', () => { card.classList.remove('hov'); card.style.setProperty('--rx', '0deg'); card.style.setProperty('--ry', '0deg'); });
+  el.querySelector('[data-hpop-x]').addEventListener('click', () => { el.classList.remove('on'); setTimeout(() => el.remove(), 320); });
 }
 // al entrar siempre se pregunta quién mira (una vez por visita)
 function pfMaybeAsk(){
