@@ -66,6 +66,8 @@ private fun clamp01(v: Float) = v.coerceIn(0f, 1f)
 
 @Composable
 fun SplashScreen(nav: Nav) {
+    // en Navidad va la intro de puntos con fuegos artificiales; el resto del año, la de siempre
+    if (isXmasSeason()) { XmasIntro { nav.section(if (Store.session != null) Screen.Home else Screen.Login(required = true)) }; return }
     val ctx = LocalContext.current
     var posters by remember { mutableStateOf<List<String>>(emptyList()) }
     var start by remember { mutableLongStateOf(0L) }       // 0 = todavía no arrancó
