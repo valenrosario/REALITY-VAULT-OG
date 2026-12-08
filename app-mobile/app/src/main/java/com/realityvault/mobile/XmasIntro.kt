@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import java.util.Calendar
+import com.realityvault.tv.R
 
 /*
  * Intro navideña (matriz de puntos LED con fuegos artificiales): es un video ya renderizado
