@@ -4260,6 +4260,7 @@ function renderTitlePage(id){
       ${t.description || t.tagline ? `<p class="fx-syn">${esc(t.description || t.tagline)}</p>` : ''}
       <div class="fx-ctas">
         ${isSoon(t) ? `<span class="fx-play soon">${esc(soonLabel(t))}</span>` : link ? `<a class="fx-play" ${watchAttrs(t, target?.season, target?.episode)} href="${esc(watchHref(t, target?.season, target?.episode))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l15 8-15 8z"/></svg>${esc(target.label || 'Ver')}</a>` : ''}
+        ${link && !isSoon(t) && S.wpOn ? `<button class="fx-party" data-wp-new="${esc(t.id)}" title="Ver con amigos">${WPI.users}<span>Ver con amigos</span></button>` : ''}
         <div class="fx-grp">${group}</div>
       </div>
     </div>
@@ -4982,6 +4983,7 @@ function renderAccount(){
     <div class="acc-menu" hidden>
       ${others.length ? `<div class="acc-pfs">${others.map(p => `<button class="acc-pf" data-pf-use="${esc(p.id)}">${pfAv(p, 'xs')}<span>${esc(p.name)}</span></button>`).join('')}</div><div class="acc-sep"></div>` : ''}
       <a href="/mi-lista">${ic.list}Mi lista</a>
+      ${S.wpOn ? `<a href="/watchparty">${I('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>')}Watch Party</a>` : ''}
       <a href="/tv">${ic.tv}Descargar la app</a>
       <button data-pf-gate="manage">${ic.cog}Administrar perfiles</button>${S.owner ? `<a href="/admin">${I('<rect x="3.5" y="4" width="17" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>')}Panel de control</a>` : ''}
       <div class="acc-me"><span class="acc-av">${glitterAvatar()}</span><b>${esc(n)}</b><button class="acc-out" data-logout>Cerrar sesión</button></div></div>`;
@@ -5752,7 +5754,8 @@ function rvPlayer(video, o = {}){
     const p=video.play(); if(!p||!p.catch)return;
     p.catch(err=>{ if(err&&err.name==='NotAllowedError'){ video.muted=true; video.play().then(()=>{sound.hidden=false}).catch(()=>{ready();rvp.classList.add('paused')}) } });
   };
-  on(video,'canplay',tryPlay); on(video,'loadeddata',tryPlay);
+  if(!o.party){on(video,'canplay',tryPlay); on(video,'loadeddata',tryPlay);}
+  else { on(video,'loadeddata',()=>{ if(video.paused){ ready(); rvp.classList.add('paused'); } }); on(video,'seeked',()=>{ if(video.paused&&!started){ ready(); rvp.classList.add('paused'); } }); }
   on(sound,'click',e=>{e.stopPropagation();video.muted=false;if(video.volume===0)video.volume=.8;sound.hidden=true});
   on(video,'volumechange',()=>{if(!video.muted)sound.hidden=true});
   // en pausa, a los segundos aparece "Estás viendo" con la sinopsis (como Netflix); cualquier movimiento lo esconde
@@ -5791,7 +5794,7 @@ function endPlayerSession(){
   if (ready() && tid && v.duration) savePos(tid, s, e, v.currentTime, v.duration);
   rv?.destroy(); v._hls?.destroy();
 }
-function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trailer }){
+function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trailer, party }){
   const [xt, xsn, xi] = x ? String(x).split(':') : [];
   const t = tid ? byId(tid) : xt ? byId(xt) : null;
   if (!trailer && !S.session && S.sb){ openAuth({ reason:'watch', href: t ? watchHref(t, season, episode, x ? { s: xsn, i: xi } : null) : '/', tid: tid || '', s: season ?? '', e: episode ?? '', x: x || '' }); return; }
@@ -5838,7 +5841,8 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
     ${emb.generic && !/\.r2\.dev\//i.test(url) ? `<p class="pl-note">Si el video no carga, <a href="${esc(url)}" target="_blank" rel="noopener">abrilo en otra pestaña</a>.</p>` : ''}
   </div>`;
   document.body.style.overflow = 'hidden';
-  const vpath = t && !trailer ? watchHref(t, season, episode, x ? { s: xsn, i: xi } : null) : location.pathname;
+  // en la Watch Party la dirección sigue siendo la de la sala (/watchparty/CODIGO)
+  const vpath = party ? location.pathname : t && !trailer ? watchHref(t, season, episode, x ? { s: xsn, i: xi } : null) : location.pathname;
   if (direct) S.playerDirect = true;
   if (!S.playerOpen && !direct) history.pushState({ player:true }, '', vpath); else history.replaceState(direct ? null : { player:true }, '', vpath);
   S.playerOpen = true;
@@ -5873,7 +5877,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
         title: t?.title || '', sub, image: safeUrl(t?.backdrop) || safeUrl(t?.bannerImage) || safeUrl(t?.poster),
         save: (pos, d) => { if (tid && !trailer && d) savePos(tid, season, episode, pos, d); }
       },
-      tid: t?.id || '', name: t?.title || '', logo: safeUrl(t?.logo),
+      tid: t?.id || '', name: t?.title || '', logo: safeUrl(t?.logo), party: !!party,
       bg: safeUrl(t?.playerBg) || safeUrl(t?.backdrop) || safeUrl(t?.bannerImage) || safeUrl(t?.poster),
       line: sub, desc: (curEp ? curEp.e.description : xe ? xe.description : t?.description) || '',
       mid: t ? `<b>${esc(t.title || '')}</b>${trailer ? ' · Tráiler' : isEp ? ' · T' + esc(season) + ':E' + esc(episode) : x ? ' · Extra' : ''}` : '',
@@ -5924,16 +5928,18 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
       nc.querySelector('[data-nc-cancel]').addEventListener('click', () => { ncOff = true; nc.hidden = true; });
     }
     // al terminar, si no arrancó otro capítulo (final de temporada, un extra, una película…), se cierra solo
-    v.addEventListener('ended', () => setTimeout(() => { if (S.playerOpen && plSess?.v === v && v.ended) closePlayer(); }, 1500));
+    v.addEventListener('ended', () => setTimeout(() => { if (S.playerOpen && plSess?.v === v && v.ended && !party) closePlayer(); }, 1500));
     plSess = { v, tid: trailer ? '' : tid, s: season, e: episode, rv, ready: () => isReady,
       timer: setInterval(() => { if (!v.paused) save(); }, 15000),
       off: () => { v.removeEventListener('pause', save); v.removeEventListener('ended', save); document.removeEventListener('visibilitychange', hidden); window.removeEventListener('pagehide', save); } };
+    if (party) wpAttach(v);
   }
 }
 function closePlayer(fromPop){
   if (!S.playerOpen) return;
   if (S.playerDirect){ S.playerDirect = false; history.replaceState(null, '', location.pathname.replace(/^\/ver\/(serie|pelicula)\/([^/]+).*$/, '/$1/$2')); fromPop = true; }
   S.playerOpen = false;
+  if (WP.v) wpDetach();
   const hadSess = !!plSess, tid = plSess?.tid;
   endPlayerSession();
   if (playerRoot) playerRoot.innerHTML = '';
@@ -6130,6 +6136,770 @@ function findBySlug(kind, slug){
   return S.titles.find(t => (t.type === 'serie' ? 'serie' : 'pelicula') === type && slugOf(t) === slug)
       || S.titles.find(t => slugOf(t) === slug) || byId(slug);
 }
+/* =====================================================================
+   WATCH PARTY · ver con amigos, sincronizado
+   - Estado oficial en Supabase (wp_rooms): posición medida en un instante del servidor,
+     pausa y versión (rev). Solo cambia por funciones que validan permisos (11-watch-party.sql).
+   - Cambios a todos por Supabase Realtime (postgres_changes) + Presence (quién está conectado).
+   - Cada navegador calcula dónde debería estar con el reloj del servidor (compensa latencia y
+     diferencias de hora) y corrige: desfasaje chico = acelera o frena un poquito; grande = salta.
+   ===================================================================== */
+const wpI = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const WPI = {
+  users: wpI('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>'),
+  invite: wpI('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>'),
+  chat: wpI('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
+  link: wpI('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+  copy: wpI('<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
+  share: wpI('<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M16 6l-4-4-4 4M12 2v13"/>'),
+  sliders: wpI('<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>'),
+  crown: wpI('<path d="M3 18h18M4 7l4 4.5L12 5l4 6.5L20 7l-1.6 9H5.6z"/>'),
+  x: wpI('<path d="M18 6 6 18M6 6l12 12"/>'),
+  send: wpI('<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>'),
+  out: wpI('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>'),
+  more: wpI('<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>'),
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.8v14.4a.7.7 0 0 0 1 .6l12-7.2a.7.7 0 0 0 0-1.2L8 4.2a.7.7 0 0 0-1 .6z" fill="currentColor"/></svg>',
+  lock: wpI('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  unlock: wpI('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.9-.9"/>'),
+  refresh: wpI('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>'),
+  panel: wpI('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>'),
+  film: wpI('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4"/>'),
+  mute: wpI('<path d="M2 2l20 20"/><path d="M8.5 3H19a2 2 0 0 1 2 2v10a2 2 0 0 1-.6 1.4M15.5 17H7l-4 4V5c0-.6.2-1.1.6-1.4"/>'),
+  check: wpI('<path d="M20 6 9 17l-5-5"/>'),
+  party: wpI('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>')
+};
+const WP = {
+  code: '', id: null, view: '', err: '', peek: null, room: null, cur: null,
+  members: new Map(), msgs: [], firstId: 0, lastId: 0, more: true, presence: {},
+  ch: null, chOk: false, wasDown: false, off: 0, rtt: 9e9, ping: 0, tick: 0, side: null,
+  tab: 'chat', sideOn: !matchMedia('(max-width:820px) and (orientation:landscape)').matches, unread: 0,
+  v: null, vOff: null, guard: { play: 0, pause: 0, seekTo: -1, seekUntil: 0 }, seekT: 0, blocked: false, myState: 'lobby',
+  sendAt: 0, pendingSeen: new Set(), behind: 0
+};
+const wpNorm = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+const wpFmt = c => c ? c.slice(0, 4) + '-' + c.slice(4) : '';
+const wpLink = c => location.origin + '/watchparty/' + c;
+const wpNow = () => Date.now() + WP.off;                       // hora del servidor (ms)
+const wpIsHost = () => !!(WP.room && S.session && WP.room.host_id === S.session.user.id);
+const wpCanCtl = () => wpIsHost() || !!WP.room?.guest_control;
+const wpTs = s => { if (!s) return 0; const m = String(s).match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:?\d\d)?$/) || String(s).replace(' ', 'T').match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:?\d\d)?$/);
+  if (!m) return Date.parse(s) || 0; const ms = m[2] ? Math.round(parseFloat('0' + m[2]) * 1000) : 0; let z = m[3] || 'Z'; if (/^[+-]\d\d$/.test(z)) z += ':00'; if (/^[+-]\d{4}$/.test(z)) z = z.slice(0, 3) + ':' + z.slice(3);
+  return Date.parse(m[1] + z) + ms; };
+// dónde debería estar el video ahora mismo según la sala (segundos)
+const wpExpected = () => { const r = WP.room; if (!r) return 0; return r.paused ? r.pos : r.pos + Math.max(0, (wpNow() - wpTs(r.at)) / 1000); };
+const wpMe = () => S.session ? WP.members.get(S.session.user.id) : null;
+const wpProfile = () => ({ name: (S.profile?.name || userName() || 'Invitado').slice(0, 40), avatar: S.profile?.avatar || userAvatar() || '' });
+function wpErrMsg(e){
+  const m = e?.message || String(e || '');
+  if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Sin conexión. Probá de nuevo en un momento.';
+  if (/function .* does not exist|wp_\w+.*not find|schema cache/i.test(m)) return 'Watch Party todavía no está activado en la base de datos.';
+  return m.replace(/^.*?ERROR:\s*/, '') || 'Algo salió mal';
+}
+async function wpRpc(fn, args){ const { data, error } = await S.sb.rpc(fn, args); if (error) throw error; return data; }
+
+/* ---------- notificaciones discretas ---------- */
+function wpNote(msg, kind){
+  let box = document.getElementById('wpNotes');
+  if (!box){ box = document.createElement('div'); box.id = 'wpNotes'; box.className = 'wp-notes'; box.setAttribute('aria-live', 'polite'); }
+  const host = document.querySelector('.player.wp') || document.body; if (box.parentElement !== host) host.appendChild(box);
+  if ([...box.children].some(n => n.textContent === msg)) return;
+  const n = document.createElement('div'); n.className = 'wp-note' + (kind ? ' ' + kind : ''); n.textContent = msg;
+  box.appendChild(n); requestAnimationFrame(() => n.classList.add('on'));
+  while (box.children.length > 3) box.firstElementChild.remove();
+  setTimeout(() => { n.classList.remove('on'); setTimeout(() => n.remove(), 300); }, kind === 'sticky' ? 6000 : 3200);
+}
+
+/* ---------- reloj del servidor (como NTP: varias muestras, me quedo con la de menor demora) ---------- */
+async function wpClock(n = 4){
+  for (let i = 0; i < n; i++){
+    try {
+      const t0 = Date.now(); const srv = await wpRpc('wp_now'); const t1 = Date.now(); const rtt = t1 - t0;
+      if (typeof srv === 'number' && (rtt <= WP.rtt * 1.5 || i === 0 && WP.rtt > 5000)){ WP.off = srv - (t0 + t1) / 2; WP.rtt = Math.min(rtt, WP.rtt); }
+    } catch(_){ break; }
+  }
+}
+
+/* ---------- entrar: /watchparty/CODIGO ---------- */
+function renderParty(){
+  const code = S.wpCode;
+  if (code !== WP.code) setTimeout(() => wpOpen(code), 0);
+  const v = WP.view;
+  const shell = inner => `<main class="wpp">${WP.peekBg ? `<div class="wpp-bg" style="background-image:url('${esc(WP.peekBg)}')"></div>` : ''}<div class="wpp-in">${inner}</div></main>`;
+  if (!code || v === 'code') return shell(`<section class="wpj"><span class="wpj-ic">${WPI.users}</span><h1>Watch Party</h1>
+      <p>Mirá con tus amigos, sincronizado y con chat. Entrá con el código que te pasaron.</p>
+      <form class="wpj-code" data-wp-codeform><input id="wpCodeIn" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD-1234" aria-label="Código de la sala" value="${esc(wpFmt(WP.typed || ''))}">
+      <button class="wpb pri" type="submit">Entrar</button></form>${WP.err ? `<p class="wpj-err">${esc(WP.err)}</p>` : ''}
+      <small class="wpj-hint">Para crear una sala, entrá a una serie o película y tocá <b>Ver con amigos</b>.</small></section>`);
+  if (v === 'auth') return shell(`<section class="wpj"><span class="wpj-ic">${WPI.users}</span><h1>Te invitaron a una Watch Party</h1><p>Entrá a tu cuenta para unirte a la sala <b>${esc(wpFmt(code))}</b>.</p>
+      <div class="wpj-b"><button class="wpb pri" data-auth="login">Entrar</button><button class="wpb" data-auth="signup">Crear cuenta</button></div></section>`);
+  if (!v || v === 'loading') return shell(`<section class="wpj"><span class="wpj-spin" aria-label="Cargando"></span></section>`);
+  if (v === 'gone' || v === 'ended' || v === 'kicked' || v === 'left' || v === 'error'){
+    const T = { gone: ['Este enlace ya no está disponible', 'Puede que la sala haya terminado o que el anfitrión haya generado un enlace nuevo.'],
+      ended: ['La Watch Party terminó', 'Gracias por mirar juntos. Podés seguir viendo por tu cuenta cuando quieras.'],
+      kicked: ['No podés entrar a esta sala', WP.err || 'El anfitrión te sacó de la Watch Party.'],
+      left: ['Saliste de la Watch Party', 'Podés volver a entrar con el mismo enlace mientras la sala siga abierta.'],
+      error: ['No pudimos entrar a la sala', WP.err || 'Probá de nuevo en un momento.'] }[v];
+    const t = WP.room ? byId(WP.room.title_id) : WP.peek ? byId(WP.peek.title_id) : null;
+    return shell(`<section class="wpj"><span class="wpj-ic dim">${v === 'error' ? WPI.refresh : WPI.users}</span><h1>${esc(T[0])}</h1><p>${esc(T[1])}</p>
+      <div class="wpj-b">${v === 'left' || v === 'error' ? `<button class="wpb pri" data-wp-retry>${v === 'left' ? 'Volver a entrar' : 'Reintentar'}</button>` : ''}${t ? `<a class="wpb${v === 'left' || v === 'error' ? '' : ' pri'}" href="${esc(titlePath(t))}">Ver ${esc(t.title)}</a>` : ''}<a class="wpb" href="/">Ir al inicio</a></div></section>`);
+  }
+  if (v === 'join' || v === 'pending'){
+    const p = WP.peek, t = byId(p.title_id);
+    const what = t ? (t.type === 'serie' && p.season != null ? `T${p.season}:E${p.episode}` + ((flatEpisodes(t).find(x => +x.s.number === +p.season && +x.e.number === +p.episode)?.e.title) ? ' · ' + flatEpisodes(t).find(x => +x.s.number === +p.season && +x.e.number === +p.episode).e.title : '') : (t.year || '')) : '';
+    const full = p.count >= p.max_people, closed = p.locked || (p.started && !p.late_join && !p.me);
+    return shell(`<section class="wpj wide">
+      <div class="wpj-poster">${t?.poster ? `<img src="${esc(t.poster)}" alt="">` : ''}</div>
+      <div class="wpj-info"><small class="wpk">WATCH PARTY · ${esc(wpFmt(p.code))}</small>
+        ${t?.logo ? `<img class="wpj-logo" src="${esc(t.logo)}" alt="${esc(t.title)}">` : `<h1>${esc(t?.title || 'Watch Party')}</h1>`}
+        ${what ? `<p class="wpj-what">${esc(what)}</p>` : ''}
+        <div class="wpj-host">${wpAv(p.host_name, p.host_avatar)}<span><b>${esc(p.host_name || 'Anfitrión')}</b> te invitó a mirar juntos</span></div>
+        <div class="wpj-stats"><span><i class="wpdot ${p.started ? 'live' : ''}"></i>${p.started ? 'Reproduciendo ahora' : 'En la sala de espera'}</span><span>${WPI.users}${p.count} de ${p.max_people}</span>${p.privacy === 'private' ? `<span>${WPI.lock}Privada</span>` : ''}</div>
+        ${v === 'pending' ? `<div class="wpj-wait"><span class="wpj-spin sm"></span><span>Esperando que <b>${esc(p.host_name || 'el anfitrión')}</b> te acepte…</span></div>
+          <div class="wpj-b"><button class="wpb" data-wp-cancel>Cancelar</button></div>`
+        : `${WP.err ? `<p class="wpj-err">${esc(WP.err)}</p>` : ''}<div class="wpj-b">
+          <button class="wpb pri" data-wp-join ${full || closed ? 'disabled' : ''}>${WPI.play}${full ? 'La sala está llena' : closed ? 'La sala está cerrada' : p.privacy === 'private' ? 'Pedir para entrar' : 'Entrar a la sala'}</button><a class="wpb" href="/">Ahora no</a></div>
+          <small class="wpj-me">Vas a entrar como ${wpAv(wpProfile().name, wpProfile().avatar, 'xs')}<b>${esc(wpProfile().name)}</b></small>`}
+      </div></section>`);
+  }
+  // sala (sala de espera, o la página detrás del reproductor)
+  const r = WP.room, t = byId(r.title_id), host = WP.members.get(r.host_id);
+  const ep = t && t.type === 'serie' && r.season != null ? flatEpisodes(t).find(x => +x.s.number === +r.season && +x.e.number === +r.episode) : null;
+  const what = ep ? `T${r.season}:E${r.episode}${ep.e.title ? ' · ' + ep.e.title : ''}` : t?.year || '';
+  const playable = wpUrl() && embedFor(wpUrl())?.type !== 'iframe';
+  return `<main class="wpp room"><div class="wpp-bg" ${t ? `style="background-image:url('${esc(t.backdrop || t.bannerImage || t.poster || '')}')"` : ''}></div>
+    <div class="wpr">
+      <section class="wpr-main">
+        <small class="wpk">${r.started ? '<i class="wpdot live"></i>WATCH PARTY · EN CURSO' : 'WATCH PARTY · SALA DE ESPERA'}</small>
+        ${t?.logo ? `<img class="wpr-logo" src="${esc(t.logo)}" alt="${esc(t.title)}">` : `<h1 class="wpr-ttl">${esc(t?.title || 'Título no disponible')}</h1>`}
+        ${what ? `<p class="wpr-what">${esc(what)}</p>` : ''}
+        <div class="wpj-host">${wpAv(host?.name, host?.avatar)}<span>Anfitrión: <b>${esc(host?.name || '—')}</b>${wpIsHost() ? ' (vos)' : ''}</span></div>
+        <div class="wpr-code"><span>Código</span><b>${esc(wpFmt(r.code))}</b><button class="wpb sm" data-wp-invite>${WPI.invite}Invitar</button></div>
+        <div class="wpr-act">
+          ${!playable ? `<p class="wpj-err">Este video no se puede sincronizar (es un video incrustado de otra página).</p>` : r.started
+            ? `<button class="wpb pri big" data-wp-watch>${WPI.play}Volver a la reproducción</button>`
+            : wpCanCtl() ? `<button class="wpb pri big" data-wp-start>${WPI.play}Empezar a mirar</button><span class="wpr-note">No hace falta esperar a todos: quien llegue después se suma donde estén.</span>`
+            : `<div class="wpj-wait"><span class="wpj-spin sm"></span><span>Esperando que <b>${esc(host?.name || 'el anfitrión')}</b> empiece…</span></div>`}
+        </div>
+        <div class="wpr-foot">${wpIsHost() ? `<button class="wpb ghost" data-wp-settings>${WPI.sliders}Opciones</button><button class="wpb ghost" data-wp-content>${WPI.film}Cambiar título</button>` : ''}<button class="wpb ghost" data-wp-leave>${WPI.out}Salir</button></div>
+      </section>
+      <div class="wpr-side" id="wpSideMount"></div>
+    </div></main>`;
+}
+function wpAv(name, avatar, size){
+  const a = avatar && (/^\/avatars\//.test(avatar) || /^https:\/\//.test(avatar)) ? avatar : '';
+  const h = [...String(name || '?')].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 360, 7);
+  return a ? `<span class="wpav ${size || ''}" style="background-image:url('${esc(a)}')"></span>`
+    : `<span class="wpav ${size || ''}" style="background:linear-gradient(145deg,hsl(${h},70%,58%),hsl(${(h + 40) % 360},60%,40%))"><b>${esc(String(name || '?').trim()[0]?.toUpperCase() || '?')}</b></span>`;
+}
+function wpUrl(r = WP.room){ if (!r) return ''; return playUrl({ tid: r.title_id, s: r.season ?? '', e: r.episode ?? '' }); }
+
+async function wpOpen(code){
+  if (code === WP.code && WP.view && WP.view !== 'code') return;
+  wpTeardown();
+  WP.code = code || ''; WP.err = ''; WP.peek = null; WP.peekBg = '';
+  if (!code){ WP.view = 'code'; return; }
+  if (!S.sb){ WP.view = 'error'; WP.err = 'Falta conectar la base de datos.'; return wpRender(); }
+  if (!S.authReady){ WP.view = 'loading'; const w = setInterval(() => { if (S.authReady){ clearInterval(w); WP.code = ''; wpOpen(code); } }, 150); return; }
+  if (!S.session){ WP.view = 'auth'; return wpRender(); }
+  WP.view = 'loading'; wpRender();
+  try {
+    const p = await wpRpc('wp_peek', { p_code: code });
+    if (WP.code !== code) return;
+    if (!p || !p.found || p.status !== 'open'){ WP.view = p && p.found ? 'ended' : 'gone'; return wpRender(); }
+    WP.peek = p; const t = byId(p.title_id); WP.peekBg = t ? (t.backdrop || t.bannerImage || t.poster || '') : '';
+    if (p.me === 'kicked'){ WP.view = 'kicked'; return wpRender(); }
+    if (p.me === 'in' || p.is_host || (p.me === 'left' && WP.autoJoin)){ WP.autoJoin = false; return wpJoin(); }   // ya estaba adentro (volvió o recargó): entra directo
+    WP.view = p.me === 'pending' ? 'pending' : 'join'; wpRender();
+    if (p.me === 'pending') wpWaitAdmit(p.id);
+  } catch(e){ WP.view = 'error'; WP.err = wpErrMsg(e); wpRender(); }
+}
+function wpRender(){ if (S.route === 'party') render(); }
+async function wpJoin(){
+  const pf = wpProfile();
+  try {
+    const j = await wpRpc('wp_join', { p_code: WP.code, p_name: pf.name, p_avatar: pf.avatar || null });
+    if (j.state === 'pending'){ WP.view = 'pending'; wpRender(); wpWaitAdmit(j.id); return; }
+    await wpEnter(j.id);
+  } catch(e){
+    const m = wpErrMsg(e);
+    if (/te sacó/.test(m)){ WP.view = 'kicked'; WP.err = m; }
+    else if (/terminó/.test(m)) WP.view = 'ended';
+    else { WP.err = m; if (!WP.peek) WP.view = 'error'; }
+    wpRender();
+  }
+}
+// sala privada: espera a que el anfitrión acepte (escucha su propia fila)
+function wpWaitAdmit(id){
+  if (WP.ch) return;
+  S.sb.realtime.setAuth(S.session.access_token);
+  WP.ch = S.sb.channel('wpw:' + id + ':' + Math.random().toString(36).slice(2))
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'wp_members', filter: 'room_id=eq.' + id }, ({ new: m }) => {
+      if (m.user_id !== S.session?.user.id) return;
+      if (m.state === 'in'){ const c = WP.ch; WP.ch = null; S.sb.removeChannel(c); wpEnter(id); }
+      else if (m.state === 'kicked'){ WP.view = 'kicked'; WP.err = 'El anfitrión no aceptó tu solicitud.'; wpTeardown(true); wpRender(); }
+    }).subscribe();
+  WP.waitT = setInterval(async () => { try { const p = await wpRpc('wp_peek', { p_code: WP.code }); if (p?.me === 'in'){ clearInterval(WP.waitT); if (WP.ch){ S.sb.removeChannel(WP.ch); WP.ch = null; } wpEnter(id); } else if (p?.me === 'kicked'){ WP.view = 'kicked'; WP.err = 'El anfitrión no aceptó tu solicitud.'; wpTeardown(true); wpRender(); } } catch(_){} }, 8000);
+}
+
+/* ---------- adentro de la sala ---------- */
+async function wpEnter(id){
+  WP.id = id; WP.view = 'loading';
+  await wpClock();
+  try { await wpFetchAll(); } catch(e){ WP.view = 'error'; WP.err = wpErrMsg(e); return wpRender(); }
+  if (WP.room.status !== 'open'){ WP.view = 'ended'; return wpRender(); }
+  WP.view = 'room'; WP.cur = { t: WP.room.title_id, s: WP.room.season, e: WP.room.episode };
+  wpBuildSide(); wpRenderChat(); wpRenderPeople(); wpRenderHead(); wpRenderChatInput(); wpSubscribe();
+  clearInterval(WP.ping); WP.ping = setInterval(wpPing, 20000);
+  clearInterval(WP.tick); WP.tick = setInterval(wpTick, 500);
+  WP.onVis = () => { if (!document.hidden && WP.id){ wpFetchAll().then(() => wpApply(true)).catch(() => {}); wpClock(2); } };
+  WP.onOnline = () => { if (WP.id){ wpNote('La conexión se restableció'); wpFetchAll().then(() => wpApply(true)).catch(() => {}); } };
+  WP.onOffline = () => wpNote('Sin conexión. Reconectando con la sala…', 'warn');
+  document.addEventListener('visibilitychange', WP.onVis); window.addEventListener('online', WP.onOnline); window.addEventListener('offline', WP.onOffline);
+  wpRender();
+  if (WP.room.started && wpUrl()) wpWatch();
+}
+async function wpFetchAll(){
+  const [r, m] = await Promise.all([
+    S.sb.from('wp_rooms').select('*').eq('id', WP.id).maybeSingle(),
+    S.sb.from('wp_members').select('room_id,user_id,name,avatar,state,muted,joined_at,last_seen').eq('room_id', WP.id)
+  ]);
+  if (r.error) throw r.error; if (m.error) throw m.error;
+  if (!r.data){ const me = (m.data || []).find(x => x.user_id === S.session.user.id); if (me?.state === 'kicked'){ wpKicked(); return; } throw new Error('La Watch Party terminó'); }
+  WP.members = new Map((m.data || []).map(x => [x.user_id, x]));
+  wpSetRoom(r.data, true);
+  // mensajes: los últimos 80 la primera vez, después solo los nuevos
+  const q = S.sb.from('wp_messages').select('id,user_id,name,avatar,kind,body,created_at').eq('room_id', WP.id);
+  const { data, error } = WP.lastId ? await q.gt('id', WP.lastId).order('id', { ascending: true }).limit(200) : await q.order('id', { ascending: false }).limit(80);
+  if (error) throw error;
+  const list = WP.lastId ? data : (data || []).reverse();
+  if (!WP.lastId){ WP.msgs = []; WP.more = (data || []).length === 80; }
+  wpAddMsgs(list, !WP.lastId);
+  wpRenderPeople(); wpRenderHead();
+}
+function wpSubscribe(){
+  if (WP.ch){ S.sb.removeChannel(WP.ch); WP.ch = null; }
+  S.sb.realtime.setAuth(S.session.access_token);
+  const uid = S.session.user.id, id = WP.id;
+  const ch = S.sb.channel('wp:' + id, { config: { presence: { key: uid + ':' + Math.random().toString(36).slice(2, 7) } } });
+  ch.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'wp_rooms', filter: 'id=eq.' + id }, ({ new: r }) => wpSetRoom(r))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'wp_members', filter: 'room_id=eq.' + id }, ({ new: m, eventType }) => { if (eventType !== 'DELETE' && m?.user_id) wpMember(m); })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'wp_messages', filter: 'room_id=eq.' + id }, ({ new: msg }) => wpAddMsgs([msg]))
+    .on('presence', { event: 'sync' }, () => {
+      const st = ch.presenceState(), P = {};
+      Object.values(st).flat().forEach(p => { if (!p.uid) return; const o = P[p.uid]; if (!o || p.st === 'ok') P[p.uid] = p; });
+      WP.presence = P; wpRenderPeople(); wpRenderHead();
+    })
+    .subscribe(async status => {
+      if (WP.ch !== ch) return;
+      if (status === 'SUBSCRIBED'){
+        WP.chOk = true; wpTrack(true);
+        if (WP.wasDown){ WP.wasDown = false; wpNote('La conexión se restableció'); try { await wpFetchAll(); wpApply(true); } catch(_){} }
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED'){
+        if (WP.chOk) wpNote('Reconectando con la sala…', 'warn');
+        WP.chOk = false; WP.wasDown = true;
+        // supabase reintenta solo; si en 8 s no volvió, armamos el canal de nuevo
+        clearTimeout(WP.reT); WP.reT = setTimeout(() => { if (WP.id && !WP.chOk) wpSubscribe(); }, 8000);
+      }
+    });
+  WP.ch = ch;
+}
+// estado de cada uno para la lista (conectado / cargando / esperando para tocar play / en la sala de espera)
+function wpTrack(force){
+  if (!WP.ch || !WP.chOk) return;
+  const st = WP.v ? (WP.blocked ? 'blocked' : WP.v.readyState < 3 && !WP.v.paused ? 'buf' : 'ok') : 'lobby';
+  if (!force && st === WP.myState) return; WP.myState = st;
+  WP.ch.track({ uid: S.session.user.id, st, at: Date.now() }).catch(() => {});
+}
+async function wpPing(){
+  if (!WP.id) return;
+  try {
+    const t0 = Date.now(); const r = await wpRpc('wp_ping', { r: WP.id }); const t1 = Date.now();
+    if (r?.ended){ wpEnded(); return; }
+    if (r && r.ok === false){ await wpFetchAll(); return; }
+    if (r?.now && t1 - t0 < WP.rtt * 1.5){ WP.off = r.now - (t0 + t1) / 2; WP.rtt = Math.min(WP.rtt, t1 - t0); }
+    if (t1 - t0 > 4000) WP.rtt = Math.max(WP.rtt, 500);
+    wpTrack(true); wpRenderPeople();
+  } catch(_){}
+}
+
+/* ---------- llega un estado nuevo de la sala ---------- */
+function wpSetRoom(r, initial){
+  const old = WP.room;
+  if (old && r.rev != null && +r.rev < +old.rev) r = { ...r, paused: old.paused, pos: old.pos, at: old.at, rev: old.rev, season: old.season, episode: old.episode, title_id: old.title_id, started: old.started };
+  WP.room = r;
+  if (initial && !old) return;
+  if (r.status !== 'open'){ wpEnded(); return; }
+  if (old && old.host_id !== r.host_id){
+    if (r.host_id === S.session.user.id) wpNote('Ahora sos el anfitrión de la sala');
+    wpCtlClass(); wpRenderPeople(); wpRenderHead(); if (!S.playerOpen) wpRender();
+  }
+  if (old && (old.guest_control !== r.guest_control)){ wpCtlClass(); if (!wpIsHost()) wpNote(r.guest_control ? 'Ahora todos pueden controlar la reproducción' : 'Solo el anfitrión controla la reproducción'); }
+  if (old && (old.chat_on !== r.chat_on || old.locked !== r.locked || old.code !== r.code || old.max_people !== r.max_people || old.privacy !== r.privacy)){ wpRenderHead(); wpRenderChatInput(); if (!S.playerOpen) wpRender(); }
+  const changed = !WP.cur || WP.cur.t !== r.title_id || +WP.cur.s !== +r.season || +WP.cur.e !== +r.episode;
+  if (changed){
+    WP.cur = { t: r.title_id, s: r.season, e: r.episode };
+    // el aviso llega por el chat ("… pasó al T1:E2" / "… cambió lo que están mirando")
+    if (!r.started){ if (S.playerOpen) closePlayer(); wpRender(); return; }
+    wpWatch(); return;
+  }
+  if (r.started && (!old || !old.started) && !S.playerOpen){ wpRender(); wpWatch(); return; }
+  if (old && old.rev !== r.rev) wpApply(true);
+  if (!S.playerOpen && old && (old.started !== r.started)) wpRender();
+}
+function wpMember(m){
+  const prev = WP.members.get(m.user_id), me = S.session.user.id;
+  WP.members.set(m.user_id, { ...prev, ...m });
+  if (m.user_id === me){
+    if (m.state === 'kicked'){ wpKicked(); return; }
+    if (prev && prev.muted !== m.muted){ wpNote(m.muted ? 'El anfitrión te silenció en el chat' : 'Ya podés volver a escribir en el chat'); wpRenderChatInput(); }
+  }
+  if (m.state === 'pending' && wpIsHost() && !WP.pendingSeen.has(m.user_id)){ WP.pendingSeen.add(m.user_id); wpNote(`${m.name} quiere entrar a la sala`, 'sticky'); WP.tab = 'people'; wpShowTab(); }
+  wpRenderPeople(); wpRenderHead();
+}
+function wpKicked(){ WP.view = 'kicked'; WP.err = 'El anfitrión te sacó de la Watch Party.'; wpTeardown(true); if (S.playerOpen) closePlayer(); wpRender(); }
+function wpEnded(){
+  if (!WP.id) return;
+  WP.view = 'ended'; wpTeardown(true); if (S.playerOpen) closePlayer();
+  wpRender(); wpNote('La Watch Party terminó');
+}
+function wpTeardown(keepView){
+  if (WP.ch){ try { S.sb.removeChannel(WP.ch); } catch(_){} WP.ch = null; }
+  clearInterval(WP.ping); clearInterval(WP.tick); clearInterval(WP.waitT); clearTimeout(WP.reT); clearTimeout(WP.seekT);
+  if (WP.onVis){ document.removeEventListener('visibilitychange', WP.onVis); window.removeEventListener('online', WP.onOnline); window.removeEventListener('offline', WP.onOffline); WP.onVis = null; }
+  wpDetach();
+  WP.id = null; WP.chOk = false; WP.wasDown = false; WP.presence = {}; WP.members = new Map(); WP.msgs = []; WP.lastId = 0; WP.firstId = 0; WP.unread = 0; WP.pendingSeen = new Set();
+  if (!keepView){ WP.room = null; WP.cur = null; }
+  WP.side?.remove(); WP.side = null; document.getElementById('wpNotes')?.remove();
+  document.querySelectorAll('.wpm').forEach(m => m.remove());
+}
+
+/* ---------- reproductor ---------- */
+function wpWatch(){
+  const r = WP.room, url = wpUrl();
+  if (!url){ wpNote('Este capítulo no está disponible en el catálogo', 'warn'); return; }
+  if (embedFor(url)?.type === 'iframe'){ wpNote('Este video no se puede sincronizar', 'warn'); return; }
+  S.wpOpening = true;
+  openPlayer({ url, tid: r.title_id, s: r.season ?? '', e: r.episode ?? '', restart: true, party: true });
+  S.wpOpening = false;
+}
+// lo llama openPlayer cuando el video de la sala ya está en pantalla
+function wpAttach(v){
+  wpDetach();
+  WP.v = v; WP.blocked = false;
+  const pl = v.closest('.player'); pl.classList.add('wp'); wpCtlClass();
+  pl.classList.toggle('side-on', WP.sideOn);
+  if (WP.side) pl.appendChild(WP.side);
+  pl.insertAdjacentHTML('beforeend', `<div class="wp-bar"><button class="wp-chip" data-wp-side aria-label="Chat y participantes">${WPI.chat}<span class="wp-badge" hidden></span><span class="wp-cnt">${WPI.users}<b>0</b></span></button><button class="wp-chip" data-wp-invite aria-label="Invitar">${WPI.invite}</button></div>
+    <button class="wp-tap" hidden>${WPI.play}<span>Tocá para sumarte a la reproducción</span></button>`);
+  const n = document.getElementById('wpNotes'); if (n) pl.appendChild(n);
+  const on = (e, f) => v.addEventListener(e, f), L = [];
+  const add = (e, f) => { on(e, f); L.push([e, f]); };
+  const now = () => performance.now();
+  add('loadedmetadata', () => wpApply(true));
+  let firstCan = true; add('canplay', () => { if (firstCan){ firstCan = false; wpApply(false); } });
+  add('play', () => {
+    if (!WP.room || !WP.room.paused || now() < WP.guard.play) return;
+    wpUser('play');
+  });
+  add('pause', () => {
+    if (!WP.room || WP.room.paused || v.ended || document.hidden || now() < WP.guard.pause) return;
+    wpUser('pause');
+  });
+  add('seeked', () => {
+    if (!WP.room) return;
+    if (now() < WP.guard.seekUntil && Math.abs(v.currentTime - WP.guard.seekTo) < 1.5) return;
+    if (Math.abs(v.currentTime - wpExpected()) < 1.5) return;
+    if (!wpCanCtl()){ wpUser('seek'); return; }
+    // mi pantalla ya queda en la posición nueva; al servidor va la última (al arrastrar la barra llegan muchas)
+    WP.room = { ...WP.room, pos: v.currentTime, at: new Date(wpNow()).toISOString() };
+    clearTimeout(WP.seekT); WP.seekT = setTimeout(() => wpUser('seek'), 250);
+  });
+  add('waiting', () => wpTrack()); add('playing', () => { WP.blocked = false; v.closest('.player')?.querySelector('.wp-tap')?.setAttribute('hidden', ''); wpTrack(); });
+  add('ended', () => { if (wpCanCtl() && !nextAfter(byId(WP.room.title_id), WP.room.season, WP.room.episode)) wpCtl('pause', v.duration || v.currentTime); });
+  WP.vOff = () => L.forEach(([e, f]) => v.removeEventListener(e, f));
+  pl.querySelector('.wp-tap').addEventListener('click', e => { e.stopPropagation(); WP.blocked = false; e.currentTarget.hidden = true; wpApply(true, true); });
+  wpRenderHead(); wpTrack(true);
+}
+function wpDetach(){ if (WP.vOff){ WP.vOff(); WP.vOff = null; } WP.v = null; WP.blocked = false; }
+function wpCtlClass(){ const pl = document.querySelector('.player.wp'); if (pl) pl.classList.toggle('wp-ctl', wpCanCtl()); }
+const wpGuard = (k, ms = 900) => { WP.guard[k] = performance.now() + ms; };
+function wpSeekTo(t){ const v = WP.v; if (!v) return; WP.guard.seekTo = t; WP.guard.seekUntil = performance.now() + 2500; try { v.currentTime = t; } catch(_){} }
+// pone el video donde dice la sala
+function wpApply(hard, gesture){
+  const v = WP.v, r = WP.room; if (!v || !r || v.readyState < 1) return;
+  const dur = v.duration || Infinity; let exp = wpExpected();
+  if (exp >= dur - 0.3){ exp = dur - 0.3; }
+  if (r.paused){
+    if (!v.paused){ wpGuard('pause'); v.pause(); }
+    if (Math.abs(v.currentTime - exp) > 0.35) wpSeekTo(exp);
+    v.playbackRate = 1;
+    return;
+  }
+  if (v.ended && exp >= dur - 1) return;
+  const d = v.currentTime - exp;
+  if (hard || Math.abs(d) > 2.5) { if (Math.abs(d) > 0.5) wpSeekTo(exp + (v.paused ? 0 : 0.2)); v.playbackRate = 1; }
+  if (v.paused){
+    wpGuard('play', 1500);
+    const p = v.play();
+    if (p && p.catch) p.catch(err => {
+      if (err?.name !== 'NotAllowedError' || !WP.v) return;
+      // el navegador no deja arrancar con sonido: probamos en silencio y ofrecemos activarlo; si tampoco, un botón para tocar
+      v.muted = true; wpGuard('play', 1500);
+      v.play().then(() => { const s = v.parentElement.querySelector('.rvp-sound'); if (s) s.hidden = false; })
+        .catch(() => { WP.blocked = true; v.closest('.player')?.querySelector('.wp-tap')?.removeAttribute('hidden'); wpTrack(); });
+    });
+  }
+}
+// corrección continua: chiquito = velocidad 0.95–1.05 hasta alcanzar; grande = salto
+function wpTick(){
+  const v = WP.v, r = WP.room;
+  if (!v || !r) return;
+  wpTrack();
+  if (r.paused || v.paused || v.seeking || v.readyState < 3 || v.ended) { if (v.playbackRate !== 1 && (r.paused || v.paused)) v.playbackRate = 1; return; }
+  const d = v.currentTime - wpExpected();
+  const a = Math.abs(d);
+  if (a > 2.5){
+    WP.behind++; wpSeekTo(wpExpected() + 0.3); v.playbackRate = 1;
+    if (WP.behind === 3) wpNote('Tu conexión va lenta: estás sincronizando con la reproducción', 'warn');
+    return;
+  }
+  if (a < 0.12){ if (v.playbackRate !== 1) v.playbackRate = 1; WP.behind = 0; return; }
+  if (a < 0.25 && v.playbackRate === 1) return;
+  const rate = 1 - Math.max(-0.06, Math.min(0.06, d * 0.08));
+  v.playbackRate = Math.round(rate * 100) / 100;
+}
+// el usuario tocó play / pausa / adelantó
+async function wpUser(kind){
+  const v = WP.v; if (!v || !WP.room) return;
+  if (!wpCanCtl()){
+    wpNote('Solo el anfitrión controla la reproducción');
+    wpApply(true); return;
+  }
+  const pos = v.currentTime;
+  if (kind === 'seek') return wpCtl('seek', pos);
+  wpCtl(kind, pos);
+}
+async function wpCtl(action, pos, extra = {}){
+  const r = WP.room; if (!r) return;
+  // se aplica ya en mi pantalla; la respuesta del servidor confirma (o corrige)
+  const opt = { ...r, pos, at: new Date(wpNow()).toISOString(), paused: action === 'pause' ? true : action === 'seek' ? r.paused : false };
+  if (action === 'play' || action === 'pause' || action === 'seek') WP.room = opt;
+  try {
+    const row = await wpRpc('wp_control', { r: r.id, p_action: action, p_pos: pos, p_rev: +r.rev, p_season: extra.s ?? null, p_episode: extra.e ?? null, p_title: extra.t ?? null });
+    if (row && row.id) wpSetRoom(row);
+  } catch(e){
+    wpNote(wpErrMsg(e), 'warn');
+    try { await wpFetchAll(); } catch(_){} wpApply(true);
+  }
+}
+
+/* ---------- panel lateral: chat y participantes ---------- */
+function wpBuildSide(){
+  if (WP.side) return;
+  const el = document.createElement('aside'); el.className = 'wps'; el.setAttribute('aria-label', 'Watch Party');
+  el.innerHTML = `<header class="wps-h"><div class="wps-t"><b>Watch Party</b><button class="wps-code" data-wp-copycode title="Copiar código"></button></div>
+      <div class="wps-hb"><button class="wpib" data-wp-invite aria-label="Invitar" title="Invitar">${WPI.invite}</button><button class="wpib host-only" data-wp-settings aria-label="Opciones de la sala" title="Opciones">${WPI.sliders}</button><button class="wpib wps-close" data-wp-side aria-label="Ocultar panel" title="Ocultar">${WPI.x}</button></div></header>
+    <nav class="wps-tabs" role="tablist"><button role="tab" data-wp-tab="chat">${WPI.chat}Chat<span class="wp-badge" hidden></span></button><button role="tab" data-wp-tab="people">${WPI.users}Personas <span class="wps-n"></span></button></nav>
+    <section class="wps-chat" role="tabpanel"><div class="wps-msgs" tabindex="0" aria-live="polite"></div><button class="wps-new" hidden>Mensajes nuevos ↓</button>
+      <form class="wps-in" data-wp-chatform autocomplete="off"><input type="text" maxlength="300" enterkeyhint="send" placeholder="Escribí un mensaje…" aria-label="Mensaje"><button class="wpib send" type="submit" aria-label="Enviar">${WPI.send}</button></form></section>
+    <section class="wps-people" role="tabpanel" hidden><div class="wps-pend"></div><ul class="wps-list"></ul>
+      <div class="wps-pfoot"><button class="wpb ghost sm" data-wp-leave>${WPI.out}Salir de la sala</button><button class="wpb ghost sm danger host-only" data-wp-end>Terminar para todos</button></div></section>`;
+  WP.side = el;
+  const box = el.querySelector('.wps-msgs'), nb = el.querySelector('.wps-new');
+  box.addEventListener('scroll', () => {
+    if (wpAtBottom()){ nb.hidden = true; }
+    if (box.scrollTop < 40 && WP.more && !WP.loadingOld) wpOlder();
+  });
+  nb.addEventListener('click', () => { box.scrollTop = box.scrollHeight; nb.hidden = true; });
+  wpShowTab(); wpRenderChatInput();
+}
+function wpMountSide(){
+  const mount = document.getElementById('wpSideMount');
+  if (mount && WP.side && !S.playerOpen){ mount.appendChild(WP.side); wpRenderHead(); wpRenderPeople(); }
+}
+function wpShowTab(){
+  const el = WP.side; if (!el) return;
+  el.querySelectorAll('[data-wp-tab]').forEach(b => { const on = b.dataset.wpTab === WP.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  el.querySelector('.wps-chat').hidden = WP.tab !== 'chat'; el.querySelector('.wps-people').hidden = WP.tab !== 'people';
+  if (WP.tab === 'chat'){ WP.unread = 0; wpRenderHead(); const b = el.querySelector('.wps-msgs'); b.scrollTop = b.scrollHeight; }
+}
+const wpSideVisible = () => !!WP.side && WP.side.isConnected && (!S.playerOpen || document.querySelector('.player.wp')?.classList.contains('side-on'));
+function wpRenderHead(){
+  const r = WP.room, el = WP.side;
+  const inRoom = [...WP.members.values()].filter(m => m.state === 'in').length;
+  if (el && r){
+    el.querySelector('.wps-code').innerHTML = `${esc(wpFmt(r.code))}${WPI.copy}`;
+    el.querySelector('.wps-n').textContent = inRoom;
+    el.classList.toggle('is-host', wpIsHost());
+    const tb = el.querySelector('[data-wp-tab=chat] .wp-badge'); tb.hidden = !WP.unread || WP.tab === 'chat'; tb.textContent = WP.unread > 9 ? '9+' : WP.unread;
+  }
+  const bar = document.querySelector('.player.wp .wp-bar');
+  if (bar){ bar.querySelector('.wp-cnt b').textContent = inRoom; const bb = bar.querySelector('.wp-badge'); const show = WP.unread > 0 && !wpSideVisible(); bb.hidden = !show; bb.textContent = WP.unread > 9 ? '9+' : WP.unread; }
+}
+function wpStatus(m){
+  const p = WP.presence[m.user_id];
+  if (p) return { k: 'on', t: p.st === 'buf' ? 'Cargando…' : p.st === 'blocked' ? 'Tiene que tocar play' : p.st === 'lobby' ? 'En la sala de espera' : WP.room?.started ? 'Mirando' : 'Conectado' };
+  const seen = wpTs(m.last_seen);
+  if (wpNow() - seen < 45000) return { k: 're', t: 'Reconectando…' };
+  return { k: 'off', t: 'Desconectado' };
+}
+function wpRenderPeople(){
+  const el = WP.side; if (!el || !WP.room) return;
+  const me = S.session.user.id, host = WP.room.host_id, isHost = wpIsHost();
+  const list = [...WP.members.values()].filter(m => m.state === 'in')
+    .sort((a, b) => (b.user_id === host) - (a.user_id === host) || (b.user_id === me) - (a.user_id === me) || wpTs(a.joined_at) - wpTs(b.joined_at));
+  el.querySelector('.wps-list').innerHTML = list.map(m => { const s = wpStatus(m);
+    return `<li class="wpp-row">${wpAv(m.name, m.avatar)}<i class="wpdot ${s.k}" title="${esc(s.t)}"></i>
+      <span class="wpm-n"><b>${esc(m.name)}${m.user_id === me ? ' <em>(vos)</em>' : ''}</b><small>${m.user_id === host ? `<span class="wp-host">${WPI.crown}Anfitrión</span>` : ''}${m.muted ? `<span class="wp-muted">${WPI.mute}Silenciado</span>` : ''}${esc(s.t)}</small></span>
+      ${isHost && m.user_id !== me ? `<button class="wpib" data-wp-mmenu="${esc(m.user_id)}" aria-label="Opciones de ${esc(m.name)}">${WPI.more}</button>` : ''}</li>`; }).join('')
+    || `<li class="wps-empty">${WPI.users}<span>Todavía no hay nadie más.<br>Invitá a tus amigos con el código.</span></li>`;
+  const pend = isHost ? [...WP.members.values()].filter(m => m.state === 'pending') : [];
+  el.querySelector('.wps-pend').innerHTML = pend.length ? `<small class="wpk">Quieren entrar</small>` + pend.map(m => `<div class="wpp-row pend">${wpAv(m.name, m.avatar)}<span class="wpm-n"><b>${esc(m.name)}</b></span>
+      <button class="wpb sm pri" data-wp-admit="${esc(m.user_id)}">Aceptar</button><button class="wpib" data-wp-deny="${esc(m.user_id)}" aria-label="Rechazar">${WPI.x}</button></div>`).join('') : '';
+}
+function wpAtBottom(){ const b = WP.side?.querySelector('.wps-msgs'); return !b || b.scrollHeight - b.scrollTop - b.clientHeight < 60; }
+function wpMsgHtml(m){
+  if (m.kind === 'system') return `<div class="wpmsg sys" data-id="${m.id}"><span>${esc(m.body)}</span></div>`;
+  const t = new Date(wpTs(m.created_at)); const hh = t.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+  const isHost = m.user_id === WP.room?.host_id, mine = m.user_id === S.session?.user.id;
+  return `<div class="wpmsg${mine ? ' me' : ''}" data-id="${m.id}">${wpAv(m.name, m.avatar, 'sm')}<div class="wpmsg-b"><div class="wpmsg-h"><b>${esc(m.name || 'Alguien')}</b>${isHost ? `<span class="wp-host">${WPI.crown}</span>` : ''}<time>${hh}</time></div><p>${esc(m.body)}</p></div></div>`;
+}
+function wpAddMsgs(list, initial){
+  list = (list || []).filter(m => m && m.id > WP.lastId);
+  if (!list.length){ if (initial) wpRenderChat(); return; }
+  WP.msgs.push(...list); if (WP.msgs.length > 400) WP.msgs.splice(0, WP.msgs.length - 400);
+  WP.lastId = Math.max(WP.lastId, ...list.map(m => m.id)); WP.firstId = WP.msgs[0]?.id || 0;
+  if (initial){ wpRenderChat(); return; }
+  const box = WP.side?.querySelector('.wps-msgs'); if (!box) return;
+  const stick = wpAtBottom(); box.querySelector('.wps-empty')?.remove();
+  box.insertAdjacentHTML('beforeend', list.map(wpMsgHtml).join(''));
+  const me = S.session.user.id;
+  // avisos discretos de lo que pasa en la sala (no los de mis propias acciones)
+  const myName = wpMe()?.name || wpProfile().name;
+  for (const m of list) if (m.kind === 'system' && !m.body.startsWith(myName + ' ')) wpNote(m.body.replace(/^(.+) (pausó|reanudó) /, (x, n, v) => (n === WP.members.get(WP.room?.host_id)?.name ? 'El anfitrión ' : n + ' ') + v + ' '));
+  const others = list.filter(m => m.kind === 'user' && m.user_id !== me).length;
+  if (stick || list.some(m => m.user_id === me)) box.scrollTop = box.scrollHeight;
+  else if (others) WP.side.querySelector('.wps-new').hidden = false;
+  if (others && (!wpSideVisible() || WP.tab !== 'chat')){ WP.unread += others; wpRenderHead(); }
+}
+function wpRenderChat(){
+  const box = WP.side?.querySelector('.wps-msgs'); if (!box) return;
+  box.innerHTML = (WP.more ? '<div class="wps-old"><span class="wpj-spin sm"></span></div>' : '') +
+    (WP.msgs.length ? '' : `<div class="wps-empty">${WPI.chat}<span>Todavía no hay mensajes.<br>¡Saludá a la sala!</span></div>`) + WP.msgs.map(wpMsgHtml).join('');
+  box.scrollTop = box.scrollHeight;
+}
+async function wpOlder(){
+  if (!WP.firstId || !WP.id) return; WP.loadingOld = true;
+  try {
+    const { data } = await S.sb.from('wp_messages').select('id,user_id,name,avatar,kind,body,created_at').eq('room_id', WP.id).lt('id', WP.firstId).order('id', { ascending: false }).limit(50);
+    const old = (data || []).reverse(); WP.more = old.length === 50;
+    const box = WP.side.querySelector('.wps-msgs'), h = box.scrollHeight;
+    WP.msgs.unshift(...old); WP.firstId = WP.msgs[0]?.id || 0;
+    box.querySelector('.wps-old')?.remove();
+    box.insertAdjacentHTML('afterbegin', (WP.more ? '<div class="wps-old"><span class="wpj-spin sm"></span></div>' : '') + old.map(wpMsgHtml).join(''));
+    box.scrollTop = box.scrollHeight - h + box.scrollTop;
+  } catch(_){}
+  WP.loadingOld = false;
+}
+function wpRenderChatInput(){
+  const f = WP.side?.querySelector('.wps-in'); if (!f || !WP.room) return;
+  const i = f.querySelector('input'), me = wpMe();
+  const why = !WP.room.chat_on ? 'El anfitrión desactivó el chat' : me?.muted ? 'El anfitrión te silenció en el chat' : '';
+  i.disabled = !!why; f.querySelector('button').disabled = !!why; i.placeholder = why || 'Escribí un mensaje…';
+}
+async function wpSend(text){
+  text = text.trim(); if (!text || !WP.id) return;
+  if (Date.now() - WP.sendAt < 700){ wpNote('Esperá un segundo entre mensajes'); return false; }
+  WP.sendAt = Date.now();
+  try { await wpRpc('wp_send', { r: WP.id, p_body: text.slice(0, 300) }); return true; }
+  catch(e){ wpNote(wpErrMsg(e), 'warn'); return false; }
+}
+
+/* ---------- ventanitas (crear, invitar, opciones, confirmar) ---------- */
+function wpModal(html, cls){
+  document.querySelectorAll('.wpm').forEach(m => m.remove());
+  const m = document.createElement('div'); m.className = 'wpm'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
+  m.innerHTML = `<div class="wpm-card ${cls || ''}"><button class="wpib wpm-x" data-wpm-close aria-label="Cerrar">${WPI.x}</button>${html}</div>`;
+  (document.querySelector('.player.wp') || document.body).appendChild(m);
+  requestAnimationFrame(() => m.classList.add('on'));
+  m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-wpm-close]')) wpModalClose(); });
+  setTimeout(() => m.querySelector('input:not([type=checkbox]),select,button.pri')?.focus({ preventScroll: true }), 60);
+  return m;
+}
+function wpModalClose(){ document.querySelectorAll('.wpm').forEach(m => { m.classList.remove('on'); setTimeout(() => m.remove(), 220); }); }
+const wpToggle = (name, label, hint, on) => `<label class="wpt"><span><b>${label}</b><small>${hint}</small></span><input type="checkbox" name="${name}" ${on ? 'checked' : ''}><i></i></label>`;
+function wpCreateModal(tid){
+  const t = byId(tid); if (!t) return;
+  if (!S.session){ openAuth({ reason: 'watch', href: titlePath(t) }); return; }
+  const tg = playTarget(t);
+  const eps = t.type === 'serie' ? flatEpisodes(t).filter(x => safeUrl(x.e.url) && !itemSoon(t, x.s, x.e)) : [];
+  const url = t.type === 'serie' ? (eps.length ? eps[0].e.url : '') : t.url;
+  if (!safeUrl(url)){ toast('Este título todavía no tiene video', true); return; }
+  if (embedFor(t.type === 'serie' ? (tg?.url || url) : url)?.type === 'iframe'){ toast('Este video no se puede ver en Watch Party (es un video incrustado de otra página)', true); return; }
+  const sel = tg ? `${tg.season}:${tg.episode}` : eps[0] ? `${eps[0].s.number}:${eps[0].e.number}` : '';
+  const m = wpModal(`<div class="wpm-head">${t.poster ? `<img src="${esc(t.poster)}" alt="">` : ''}<div><small class="wpk">VER CON AMIGOS</small><h2>${esc(t.title)}</h2><p>Creá una sala, pasales el enlace y miren todo sincronizado, con chat.</p></div></div>
+    <form class="wpm-f" data-wp-create="${esc(t.id)}">
+      ${eps.length ? `<label class="wpsel"><span>Qué van a mirar</span><select name="ep">${sortedSeasons(t).map(s => { const L = eps.filter(x => x.s.number === s.number); return L.length ? `<optgroup label="${esc(s.title || 'Temporada ' + s.number)}">${L.map(x => `<option value="${x.s.number}:${x.e.number}" ${`${x.s.number}:${x.e.number}` === sel ? 'selected' : ''}>T${x.s.number}:E${x.e.number}${x.e.title ? ' · ' + esc(x.e.title) : ''}</option>`).join('')}</optgroup>` : ''; }).join('')}</select></label>` : ''}
+      <div class="wpm-seg" role="radiogroup" aria-label="Acceso"><label><input type="radio" name="privacy" value="link" checked><span><b>Con enlace</b><small>Entra quien tenga el enlace o el código</small></span></label><label><input type="radio" name="privacy" value="private"><span><b>Privada</b><small>Vos aceptás a cada persona</small></span></label></div>
+      <details class="wpm-more"><summary>Más opciones</summary>
+        ${wpToggle('guest', 'Todos pueden controlar', 'Pausar, adelantar y cambiar de capítulo', false)}
+        ${wpToggle('chat', 'Chat', 'Mensajes durante la reproducción', true)}
+        ${wpToggle('late', 'Entrar con la reproducción empezada', 'Quien llegue tarde se suma donde estén', true)}
+        <label class="wpsel row"><span>Máximo de personas</span><select name="max">${[2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(n => `<option ${n === 8 ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      </details>
+      <button class="wpb pri big" type="submit">${WPI.users}Crear sala</button></form>`, 'create');
+  return m;
+}
+async function wpCreate(form){
+  const t = byId(form.dataset.wpCreate), fd = new FormData(form), btn = form.querySelector('[type=submit]');
+  const [s, e] = String(fd.get('ep') || '').split(':');
+  btn.disabled = true; btn.classList.add('busy');
+  const pf = wpProfile();
+  try {
+    const room = await wpRpc('wp_create', { p_title: t.id, p_season: s ? +s : null, p_episode: e ? +e : null, p_name: pf.name, p_avatar: pf.avatar || null,
+      p_privacy: fd.get('privacy') || 'link', p_guest_control: !!fd.get('guest'), p_chat: !!fd.get('chat'), p_late: !!fd.get('late'), p_max: +fd.get('max') || 8 });
+    wpModalClose(); if (S.playerOpen) closePlayer();
+    navigate('/watchparty/' + room.code);
+    setTimeout(() => wpInviteModal(true), 700);
+  } catch(err){ btn.disabled = false; btn.classList.remove('busy'); toast(wpErrMsg(err), true); }
+}
+function wpInviteModal(fresh){
+  const r = WP.room; if (!r) return;
+  const link = wpLink(r.code), host = wpIsHost();
+  wpModal(`<div class="wpm-ic">${WPI.invite}</div><h2>${fresh ? '¡Sala creada! Invitá a tus amigos' : 'Invitar a la Watch Party'}</h2>
+    <p class="wpm-sub">Compartí el enlace o el código. ${r.privacy === 'private' ? 'Vas a tener que aceptar a cada persona.' : 'Entran directo a esta sala.'}</p>
+    <div class="wpm-link"><span>${esc(link.replace(/^https?:\/\//, ''))}</span><button class="wpb sm" data-wp-copy="${esc(link)}">${WPI.copy}Copiar enlace</button></div>
+    <div class="wpm-codebox"><small>Código</small><b>${esc(wpFmt(r.code))}</b><button class="wpib" data-wp-copy="${esc(wpFmt(r.code))}" aria-label="Copiar código" title="Copiar código">${WPI.copy}</button></div>
+    <div class="wpm-row">${navigator.share ? `<button class="wpb" data-wp-share>${WPI.share}Compartir</button>` : ''}
+      <span class="wpm-state ${r.locked ? 'off' : ''}">${r.locked ? WPI.lock + 'Sala cerrada' : WPI.unlock + 'Sala abierta'}</span></div>
+    ${host ? `<div class="wpm-row end"><button class="wpb ghost sm" data-wp-lock>${r.locked ? WPI.unlock + 'Abrir la sala' : WPI.lock + 'Cerrar la sala'}</button><button class="wpb ghost sm" data-wp-newcode>${WPI.refresh}Nuevo enlace</button></div>` : ''}`, 'invite');
+}
+function wpSettingsModal(){
+  const r = WP.room; if (!r || !wpIsHost()) return;
+  wpModal(`<h2>Opciones de la sala</h2><form class="wpm-f" data-wp-setform>
+    ${wpToggle('guest', 'Todos pueden controlar', 'Pausar, adelantar y cambiar de capítulo', r.guest_control)}
+    ${wpToggle('chat', 'Chat', 'Mensajes durante la reproducción', r.chat_on)}
+    ${wpToggle('late', 'Entrar con la reproducción empezada', 'Quien llegue tarde se suma donde estén', r.late_join)}
+    ${wpToggle('private', 'Sala privada', 'Vos aceptás a cada persona nueva', r.privacy === 'private')}
+    ${wpToggle('locked', 'Cerrar la sala', 'No entra nadie más', r.locked)}
+    <label class="wpsel row"><span>Máximo de personas</span><select name="max">${[2, 3, 4, 5, 6, 8, 10, 12, 15, 20].map(n => `<option ${n === r.max_people ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="wpm-row end"><button type="button" class="wpb ghost sm" data-wp-content>${WPI.film}Cambiar título</button><button type="button" class="wpb ghost sm danger" data-wp-end>Terminar para todos</button></div>
+    <button class="wpb pri" type="submit">Guardar</button></form>`, 'settings');
+}
+function wpConfirm(title, text, okLabel, danger){
+  return new Promise(res => {
+    const m = wpModal(`<h2>${esc(title)}</h2><p class="wpm-sub">${esc(text)}</p><div class="wpm-row end"><button class="wpb" data-wpm-close>Cancelar</button><button class="wpb pri${danger ? ' danger' : ''}" data-ok>${esc(okLabel)}</button></div>`, 'confirm');
+    const obs = new MutationObserver(() => { if (!m.isConnected){ obs.disconnect(); res(false); } }); obs.observe(m.parentElement, { childList: true });
+    m.querySelector('[data-ok]').addEventListener('click', () => { obs.disconnect(); wpModalClose(); res(true); });
+  });
+}
+function wpContentModal(){
+  if (!wpIsHost()) return;
+  const pool = published().filter(t => { const u = t.type === 'serie' ? flatEpisodes(t).find(x => safeUrl(x.e.url))?.e.url : t.url; return safeUrl(u) && embedFor(u)?.type !== 'iframe' && !isSoon(t); });
+  const m = wpModal(`<h2>Cambiar lo que miran</h2><p class="wpm-sub">Todos vuelven a la sala de espera con el título nuevo.</p>
+    <input class="wpm-search" type="text" placeholder="Buscar serie o película…" aria-label="Buscar">
+    <div class="wpm-grid"></div>`, 'content');
+  const grid = m.querySelector('.wpm-grid'), inp = m.querySelector('.wpm-search');
+  const draw = () => { const q = srchNorm(inp.value); grid.innerHTML = pool.filter(t => !q || srchNorm(t.title).includes(q)).slice(0, 30).map(t =>
+    `<button class="wpm-tile" data-wp-pick="${esc(t.id)}">${t.poster ? `<img src="${esc(t.poster)}" alt="" loading="lazy">` : ''}<span>${esc(t.title)}</span></button>`).join('') || '<p class="wpm-sub">No encontramos nada con ese nombre.</p>'; };
+  inp.addEventListener('input', draw); draw();
+}
+
+/* ---------- clics y formularios ---------- */
+document.addEventListener('click', async e => {
+  const q = s => e.target.closest(s);
+  let b;
+  if ((b = q('[data-wp-new]'))){ e.preventDefault(); wpCreateModal(b.dataset.wpNew); return; }
+  // en la Watch Party, "siguiente capítulo" y la lista de capítulos pasan por la sala
+  if (WP.v && S.playerOpen && (b = q('[data-pl-next]'))){
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!wpCanCtl()){ wpNote('Solo el anfitrión cambia de capítulo'); return; }
+    wpCtl('episode', 0, { s: +b.dataset.s, e: +b.dataset.e }); return;
+  }
+  if ((b = q('[data-wp-join]'))){ b.disabled = true; WP.err = ''; await wpJoin(); return; }
+  if (q('[data-wp-retry]')){ const c = WP.code; WP.autoJoin = WP.view === 'left'; WP.code = ''; wpOpen(c); return; }
+  if (q('[data-wp-cancel]')){ try { await wpRpc('wp_leave', { r: WP.peek.id }); } catch(_){} wpTeardown(); WP.code = ''; navigate('/'); return; }
+  if (q('[data-wp-start]')){ wpCtl('start', 0); return; }
+  if (q('[data-wp-watch]')){ wpWatch(); return; }
+  if (q('[data-wp-invite]')){ wpInviteModal(); return; }
+  if (q('[data-wp-settings]')){ wpSettingsModal(); return; }
+  if (q('[data-wp-content]')){ wpContentModal(); return; }
+  if ((b = q('[data-wp-pick]'))){
+    const t = byId(b.dataset.wpPick); const ep = t.type === 'serie' ? flatEpisodes(t).find(x => safeUrl(x.e.url) && !itemSoon(t, x.s, x.e)) : null;
+    wpModalClose(); wpCtl('content', 0, { t: t.id, s: ep ? +ep.s.number : null, e: ep ? +ep.e.number : null }); return;
+  }
+  if (q('[data-wp-copycode]')){ wpCopy(wpFmt(WP.room?.code), 'Código copiado'); return; }
+  if ((b = q('[data-wp-copy]'))){ wpCopy(b.dataset.wpCopy, /^https?:/.test(b.dataset.wpCopy) ? 'Enlace copiado' : 'Código copiado'); return; }
+  if (q('[data-wp-share]')){ try { await navigator.share({ title: 'Watch Party · Reality Vault', text: `Mirá conmigo en Reality Vault. Código: ${wpFmt(WP.room.code)}`, url: wpLink(WP.room.code) }); } catch(_){} return; }
+  if (q('[data-wp-lock]')){ try { wpSetRoom(await wpRpc('wp_settings', { r: WP.id, p_guest_control: null, p_chat: null, p_late: null, p_max: null, p_locked: !WP.room.locked, p_privacy: null })); wpInviteModal(); } catch(err){ wpNote(wpErrMsg(err), 'warn'); } return; }
+  if (q('[data-wp-newcode]')){
+    if (!await wpConfirm('¿Generar un enlace nuevo?', 'El enlace y el código actuales dejan de funcionar. Quienes ya están en la sala siguen adentro.', 'Generar')) return;
+    try { const row = await wpRpc('wp_new_invite', { r: WP.id }); wpSetRoom(row); WP.code = row.code; history.replaceState(history.state, '', '/watchparty/' + row.code); S.wpCode = row.code; wpInviteModal(); } catch(err){ wpNote(wpErrMsg(err), 'warn'); } return;
+  }
+  if (q('[data-wp-side]')){
+    const pl = document.querySelector('.player.wp'); if (!pl) return;
+    WP.sideOn = !pl.classList.contains('side-on'); pl.classList.toggle('side-on', WP.sideOn);
+    if (WP.sideOn && WP.tab === 'chat'){ WP.unread = 0; const bx = WP.side?.querySelector('.wps-msgs'); if (bx) bx.scrollTop = bx.scrollHeight; }
+    wpRenderHead(); return;
+  }
+  if ((b = q('[data-wp-tab]'))){ WP.tab = b.dataset.wpTab; wpShowTab(); return; }
+  if ((b = q('[data-wp-mmenu]'))){ wpMemberMenu(b); return; }
+  if ((b = q('[data-wp-maction]'))){
+    const [uid, act] = b.dataset.wpMaction.split('|'); document.querySelector('.wp-pop')?.remove();
+    const m = WP.members.get(uid);
+    if (act === 'kick' && !await wpConfirm(`¿Sacar a ${m?.name || 'esta persona'}?`, 'No va a poder volver a entrar a esta sala.', 'Sacar', true)) return;
+    if (act === 'host' && !await wpConfirm(`¿Pasarle el control a ${m?.name || 'esta persona'}?`, 'Va a ser el nuevo anfitrión y vos pasás a ser participante.', 'Pasar el control')) return;
+    try { await wpRpc('wp_member', { r: WP.id, p_user: uid, p_action: act }); if (act === 'host'){ WP.room = { ...WP.room, host_id: uid }; wpCtlClass(); wpRenderPeople(); wpRenderHead(); if (!S.playerOpen) wpRender(); } } catch(err){ wpNote(wpErrMsg(err), 'warn'); }
+    return;
+  }
+  if ((b = q('[data-wp-admit]')) || (b = q('[data-wp-deny]'))){
+    const ok = !!b.dataset.wpAdmit, uid = b.dataset.wpAdmit || b.dataset.wpDeny;
+    try { await wpRpc('wp_admit', { r: WP.id, p_user: uid, p_ok: ok }); } catch(err){ wpNote(wpErrMsg(err), 'warn'); } return;
+  }
+  if (q('[data-wp-leave]')){
+    if (!await wpConfirm('¿Salir de la Watch Party?', wpIsHost() ? 'El control pasa a otra persona y la sala sigue sin vos.' : 'Los demás siguen mirando. Podés volver con el mismo enlace.', 'Salir')) return;
+    const id = WP.id; try { await wpRpc('wp_leave', { r: id }); } catch(_){}
+    if (S.playerOpen) closePlayer(); wpTeardown(true); WP.view = 'left'; wpRender(); return;
+  }
+  if (q('[data-wp-end]')){
+    if (!await wpConfirm('¿Terminar la Watch Party?', 'Se termina para todos y el enlace deja de funcionar.', 'Terminar para todos', true)) return;
+    try { await wpRpc('wp_end', { r: WP.id }); wpEnded(); } catch(err){ wpNote(wpErrMsg(err), 'warn'); } return;
+  }
+  if (!q('.wp-pop') && !q('[data-wp-mmenu]')) document.querySelector('.wp-pop')?.remove();
+}, true);
+function wpMemberMenu(btn){
+  document.querySelector('.wp-pop')?.remove();
+  const uid = btn.dataset.wpMmenu, m = WP.members.get(uid); if (!m) return;
+  const pop = document.createElement('div'); pop.className = 'wp-pop'; pop.setAttribute('role', 'menu');
+  pop.innerHTML = `<button role="menuitem" data-wp-maction="${esc(uid)}|host">${WPI.crown}Hacer anfitrión</button>
+    <button role="menuitem" data-wp-maction="${esc(uid)}|${m.muted ? 'unmute' : 'mute'}">${WPI.mute}${m.muted ? 'Dejar escribir en el chat' : 'Silenciar en el chat'}</button>
+    <button role="menuitem" class="danger" data-wp-maction="${esc(uid)}|kick">${WPI.out}Sacar de la sala</button>`;
+  WP.side.appendChild(pop);
+  const r = btn.getBoundingClientRect(), sr = WP.side.getBoundingClientRect();
+  pop.style.top = Math.min(r.bottom - sr.top + 4, sr.height - pop.offsetHeight - 8) + 'px'; pop.style.right = '12px';
+}
+async function wpCopy(text, ok){
+  try { await navigator.clipboard.writeText(text); wpNote(ok); }
+  catch(_){ const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); wpNote(ok); } catch(__){ wpNote('No se pudo copiar'); } ta.remove(); }
+}
+document.addEventListener('submit', async e => {
+  const f = e.target;
+  if (f.matches('[data-wp-create]')){ e.preventDefault(); wpCreate(f); }
+  else if (f.matches('[data-wp-codeform]')){ e.preventDefault(); const c = wpNorm(f.code.value); if (c.length !== 8){ WP.typed = c; WP.err = 'El código tiene 8 caracteres (por ejemplo ABCD-1234).'; render(); return; } WP.err = ''; navigate('/watchparty/' + c); }
+  else if (f.matches('[data-wp-chatform]')){ e.preventDefault(); const i = f.querySelector('input'); const v = i.value; if (!v.trim()) return; i.value = ''; if (await wpSend(v) === false && !i.value) i.value = v; i.focus(); }
+  else if (f.matches('[data-wp-setform]')){
+    e.preventDefault(); const fd = new FormData(f);
+    try { wpSetRoom(await wpRpc('wp_settings', { r: WP.id, p_guest_control: !!fd.get('guest'), p_chat: !!fd.get('chat'), p_late: !!fd.get('late'), p_max: +fd.get('max'), p_locked: !!fd.get('locked'), p_privacy: fd.get('private') ? 'private' : 'link' })); wpModalClose(); wpNote('Opciones guardadas'); }
+    catch(err){ wpNote(wpErrMsg(err), 'warn'); }
+  }
+}, true);
+document.addEventListener('input', e => { if (e.target.id === 'wpCodeIn'){ const c = wpNorm(e.target.value); e.target.value = c.length > 4 ? wpFmt(c) : c; } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.querySelector('.wpm')){ e.stopImmediatePropagation(); wpModalClose(); } }, true);
+// el teclado del celular: el chat sube con él
+if (window.visualViewport) visualViewport.addEventListener('resize', () => { document.documentElement.style.setProperty('--vvh', visualViewport.height + 'px'); });
+window.addEventListener('pagehide', () => { if (WP.ch) try { WP.ch.untrack(); } catch(_){} });
+
+
 function routeFromPath(){
   // old links with # (…/#t-id, …/#admin) still work
   const h = location.hash.replace('#','');
@@ -6145,6 +6915,7 @@ function routeFromPath(){
     S.watchReq = parts[3] === 'extra' ? { x: [parts[4], parts[5]] } : parts.length >= 5 ? { s: parts[3], e: parts[4] } : {};
     return 'title';
   }
+  if (parts[0] === 'watchparty'){ S.wpCode = wpNorm(parts[1] || ''); return 'party'; }
   if (parts.length === 2 && parts[0] === 'persona'){ S.personSlug = parts[1]; return 'persona'; }
   if (parts.length === 2 && parts[0] === 'coleccion'){ S.collSlug = parts[1]; return 'coleccion'; }
   if (parts.length === 2 && (parts[0] === 'serie' || parts[0] === 'pelicula')){ S.titleKind = parts[0]; S.titleSlug = parts[1]; return 'title'; }
@@ -6157,6 +6928,7 @@ function currentTitleId(){
 }
 function onRoute(){
   const r = routeFromPath();
+  if (r !== 'party' && WP.code){ wpTeardown(); WP.code = ''; WP.view = ''; WP.room = null; }
   S.route = r; S.genre=''; S.tpTab=''; S.tpSeason=0; if (r === 'series' || r === 'peliculas') S.br = { q: '', genre: '', dec: '', sort: '' };
   if (r !== 'buscar'){ S.q=''; document.getElementById('q').value=''; }
   render(); window.scrollTo(0,0);
@@ -6170,7 +6942,7 @@ document.addEventListener('click', e => {
   if (e.defaultPrevented || !a || a.target === '_blank' || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
   const href = a.getAttribute('href');
   if (!href.startsWith('/') || href.startsWith('//')) return;
-  if (/^\/tv([?#]|$)/.test(href)) return; // la página de la app de TV es un archivo aparte
+  if (/^\/(tv|app)([?#]|$)/.test(href)) return; // las páginas de las apps (TV y celular) son archivos aparte
   e.preventDefault(); navigate(href);
 });
 window.addEventListener('popstate', () => {
@@ -6240,6 +7012,7 @@ function render(){
   else if (S.q.trim()) html = renderSearch();
   else if (S.route==='title'){ const tid = currentTitleId(); html = renderTitlePage(tid); trackView(tid); }
   else if (S.route==='mi-lista') html = renderMyList();
+  else if (S.route==='party') html = renderParty();
   else if (S.route==='en-vivo') html = renderLiveGuideWeb();
   else if (S.route==='activar') html = renderActivate();
   else if (S.route==='persona') html = renderPerson(S.personSlug);
@@ -6249,7 +7022,7 @@ function render(){
   const landNow = isLanding();
   if (landNow && app.firstElementChild && app.firstElementChild.classList.contains('landing')){ const tpl = document.createElement('div'); tpl.innerHTML = html; try { morph(app, tpl); } catch { app.innerHTML = html; } }
   else app.innerHTML = html + (S.route==='admin' || landNow ? '' : renderFooter());
-  hydrate(app); logoFallbacks(app); applyTints(app); bpFit(); startHero(); startLanding(); slideChips(); slideNav(); if (S.route==='en-vivo') lvxInitScroll();
+  hydrate(app); logoFallbacks(app); applyTints(app); bpFit(); startHero(); startLanding(); slideChips(); slideNav(); if (S.route==='en-vivo') lvxInitScroll(); if (S.route==='party') wpMountSide();
   if (S.route==='buscar' && !S.playerOpen && !document.getElementById('pfGate')){ const i = document.getElementById('sq'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   document.getElementById('searchToggle')?.classList.toggle('on', S.route==='buscar');
 }
@@ -6353,6 +7126,8 @@ async function checkOwner(){
   if (!window.supabase || !cfg.supabaseUrl || !cfg.supabaseAnonKey || /TU_|xxxx/i.test(cfg.supabaseUrl + cfg.supabaseAnonKey)){ S.noDb = true; render(); return; }
   S.sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
   const db = makeDb(S.sb);
+  // Watch Party: el botón aparece solo si la base ya tiene las funciones (supabase/11-watch-party.sql)
+  S.sb.rpc('wp_now').then(({ error }) => { S.wpOn = !error; if (S.wpOn && S.route === 'title') render(); }, () => {});
   loadTop10(); setInterval(loadTop10, 60000);
   const authReady = (async () => { await checkOwner(); pfRestore(); await loadMyList(); await loadProgress(); S.authReady = true; render(); pfMaybeAsk(); })();
   // Supabase pide no llamar a otras funciones suyas dentro de este aviso: se difiere con setTimeout.

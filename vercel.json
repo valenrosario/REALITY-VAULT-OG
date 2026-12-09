@@ -30,6 +30,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/watchparty",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/watchparty/:code",
+      "destination": "/index.html"
+    },
+    {
       "source": "/series",
       "destination": "/index.html"
     },
