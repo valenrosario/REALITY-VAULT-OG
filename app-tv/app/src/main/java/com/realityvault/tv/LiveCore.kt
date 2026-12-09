@@ -249,6 +249,14 @@ fun curOrNext(blocks: List<Triple<Block, Long, Long>>, now: Long): Pair<Triple<B
     return blocks.filter { it.second > now }.minByOrNull { it.second } to true
 }
 
+/** Achica la imagen dentro de la TextureView para que entre entera, sin deformarse (barras negras). */
+private fun android.view.TextureView.fitIn(vw: Int, vh: Int) {
+    if (vw <= 0 || vh <= 0 || width == 0 || height == 0) return
+    val va = vw.toFloat() / vh; val a = width.toFloat() / height
+    val sx = if (va < a) va / a else 1f; val sy = if (va < a) 1f else a / va
+    setTransform(android.graphics.Matrix().apply { setScale(sx, sy, width / 2f, height / 2f) })
+}
+
 /** Programas de un canal entre dos horas (en milisegundos reales), repitiendo el ciclo. */
 fun blocksBetween(sc: Sched, ch: LiveChannel, fromMs: Long, toMs: Long): List<Triple<Block, Long, Long>> {
     if (sc.cycle <= 0 || sc.blocks.isEmpty()) return emptyList()
@@ -442,7 +450,7 @@ private class AdCachingFactory(ctx: android.content.Context, private val adUrls:
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, modifier: Modifier = Modifier, onTune: () -> Unit = {}) {
+fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, modifier: Modifier = Modifier, onTune: () -> Unit = {}, onFirstFrame: () -> Unit = {}, texture: Boolean = false) {
     // huella de la grilla: si el catálogo se recarga y la programación es la misma, no se toca la emisión
     val schedKey = remember(sc, ch) { ch.id + ":" + ch.epoch + ":" + sc.segs.joinToString("|") { "${it.url}@${it.from}-${it.to}" }.hashCode() }
     val ctx = LocalContext.current
@@ -508,8 +516,17 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
         fill(); player.prepare(); player.play()
         segIdx = i
     }
+    // vista previa de la guía: TextureView, que se agranda y se desvanece como cualquier vista
+    // (la SurfaceView va en una capa aparte y quedaba tapando todo al agrandarla)
+    val tvSize = remember { IntArray(2) }
+    val tvRef = remember { arrayOfNulls<android.view.TextureView>(1) }
     DisposableEffect(player, schedKey) {
         val l = object : M3Player.Listener {
+            override fun onRenderedFirstFrame() { onFirstFrame() }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                tvSize[0] = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt(); tvSize[1] = videoSize.height
+                tvRef[0]?.fitIn(tvSize[0], tvSize[1])
+            }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 segIdx = idxOf(mediaItem); cue = ""
                 val ci = player.currentMediaItemIndex
@@ -632,7 +649,13 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
     if (bug != null) lastBug = bug
 
     Box(modifier.background(Color.Black)) {
-        AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
+        if (texture) AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
+            android.view.TextureView(c).apply {
+                tvRef[0] = this
+                player.setVideoTextureView(this)
+                addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> (v as android.view.TextureView).fitIn(tvSize[0], tvSize[1]) }
+            }
+        }) else AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
             PlayerView(c).apply {
                 this.player = player; useController = false; keepScreenOn = true
                 setBackgroundColor(android.graphics.Color.BLACK)

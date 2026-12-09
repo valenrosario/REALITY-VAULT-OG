@@ -4,6 +4,15 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -54,8 +63,16 @@ import java.util.Calendar
 
 /* ---------------- la guía (pestaña "En vivo" del menú de arriba) ---------------- */
 
-private val Pink = Color(0xFFFF3D8B)
 private typealias Cell = Triple<Block, Long, Long>      // programa, desde, hasta
+
+/** Colores de los canales, en orden (la paleta de la guía de referencia). */
+private val ChColors = listOf(Color(0xFFFE6BDF), Color(0xFF8E0DFF), Color(0xFFA08582), Color(0xFF1845E5), Color(0xFFAAC832), Color(0xFFFD4400))
+private val CellBg = Color(0xFF1C1C1C)
+private val CellText = Color(0xFFEDEDED)
+private val DescGray = Color(0xFF7B7B7B)
+
+/** Recuerda el canal elegido para volver a la guía parado en el mismo. */
+object LiveUi { var lastId: String? = null; var back = false }
 
 /** Canales de videos sueltos: la guía los muestra como un solo programa de 24 hs. */
 private fun contTitle(ch: LiveChannel, cells: List<Cell>): String {
@@ -64,17 +81,22 @@ private fun contTitle(ch: LiveChannel, cells: List<Cell>): String {
     return if (n >= 6 && cells.count { it.third - it.second < 15 * 60_000L }.toDouble() / n >= .7) "Las mejores performances 24hs" else ""
 }
 
-private class RowData(val ch: LiveChannel, val cont: String, val cur: Cell?, val inPod: Boolean, val next: List<Cell>)
+/** Nombre del canal con la primera palabra en negrita ("vevo pop"). */
+private fun chName(n: String) = buildAnnotatedString {
+    val i = n.indexOf(' ')
+    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(if (i < 0) n else n.substring(0, i)) }
+    if (i >= 0) append(n.substring(i))
+}
+
+private class RowData(val ch: LiveChannel, val sc: Sched, val color: Color, val cont: String, val cur: Cell?, val cells: List<Cell>)
 
 @Composable
-private fun rowOf(ch: LiveChannel, now: Long): RowData {
+private fun rowOf(ch: LiveChannel, color: Color, now: Long): RowData {
     val sc = remember(ch, Store.titles, Store.live) { buildSched(ch, Store.live?.ads ?: emptyList()) }
-    val t0 = now - (now % (30 * 60_000L))
-    val blocks = remember(sc, t0) { blocksBetween(sc, ch, now - 3_600_000L, t0 + 8 * 3_600_000L) }
-    val (cur, inPod) = curOrNext(blocks, now)
-    val after = cur?.second ?: now
-    val next = blocks.filter { it.second > after }.sortedBy { it.second }.take(4)
-    return RowData(ch, contTitle(ch, blocks), cur, inPod, next)
+    val t0 = now - (now % 60_000L)
+    val blocks = remember(sc, t0) { blocksBetween(sc, ch, t0 - 3_600_000L, t0 + 4 * 3_600_000L).sortedBy { it.second } }
+    val (cur, _) = curOrNext(blocks, now)
+    return RowData(ch, sc, color, contTitle(ch, blocks), cur, blocks.filter { it.third > now })
 }
 
 @Composable
@@ -84,145 +106,151 @@ fun LiveGuide(nav: Nav, firstReq: FocusRequester) {
     LaunchedEffect(Unit) { while (true) { delay(15_000); now = Clock.now() } }
     // canales nuevos o cambios de programación: se consultan al abrir la guía y cada minuto mientras está abierta
     LaunchedEffect(Unit) { while (true) { Store.refreshLive(); delay(60_000) } }
-    val bg = Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF2A1430), Color(0xFF141120), Color(0xFF0B0A12)),
-        start = androidx.compose.ui.geometry.Offset(0f, 0f), end = androidx.compose.ui.geometry.Offset(1400f, 1600f)))
     if (chans.isEmpty()) {
-        Box(bg, contentAlignment = Alignment.Center) {
-            Text("Todavía no hay canales. Se crean desde el panel web, en la sección Canales en vivo.", style = ts(20, color = C.muted))
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            Text("Todavía no hay canales. Se crean desde el panel web, en la sección Canales en vivo.", style = ts(20, color = DescGray))
         }
         return
     }
-    var note by remember { mutableStateOf("") }
-    LaunchedEffect(note) { if (note.isNotBlank()) { delay(3200); note = "" } }
-    var sel by remember { mutableStateOf<Pair<String, Long>?>(null) }     // canal + hora de inicio del programa enfocado
-    val rows = chans.map { ch -> key(ch.id) { rowOf(ch, now) } }
-    val leftW = 190.dp; val nowW = 330.dp; val gap = 10.dp
-    Box(bg) {
-        BoxWithConstraints(Modifier.fillMaxSize().padding(top = 96.dp, start = 48.dp, end = 40.dp, bottom = 12.dp)) {
-            val panelH = (maxHeight * 0.30f).coerceIn(120.dp, 190.dp)
-            val rowH = ((maxHeight - panelH - 60.dp) / minOf(rows.size, 4).toFloat()).coerceIn(68.dp, 104.dp) - 8.dp
-            // el programa que se ve arriba: el enfocado (o lo que está al aire en el primer canal)
-            val selRow = rows.firstOrNull { it.ch.id == sel?.first } ?: rows.first()
-            val cell = (listOfNotNull(selRow.cur) + selRow.next).firstOrNull { it.second == sel?.second } ?: selRow.cur ?: selRow.next.firstOrNull()
-            Column {
-                if (cell != null) GuideDetail(selRow, cell, now, panelH)
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.height(24.dp)) {
-                    Spacer(Modifier.width(leftW + gap))
-                    Text("AHORA", style = ts(13, FontWeight.Bold, C.muted).copy(letterSpacing = 1.5.sp), modifier = Modifier.width(nowW + gap))
-                    Text("MÁS TARDE", style = ts(13, FontWeight.Bold, C.muted).copy(letterSpacing = 1.5.sp))
+    val rows = chans.mapIndexed { k, ch -> key(ch.id) { rowOf(ch, ChColors[k % ChColors.size], now) } }
+    var idx by remember { mutableIntStateOf(rows.indexOfFirst { it.ch.id == LiveUi.lastId }.coerceAtLeast(0)) }
+    val i = idx.coerceIn(0, rows.lastIndex)
+    val sel = rows[i]
+    LaunchedEffect(sel.ch.id) { LiveUi.lastId = sel.ch.id }
+    var focused by remember { mutableStateOf(false) }
+    // al volver de mirar un canal, el foco vuelve a la guía (no al menú)
+    LaunchedEffect(Unit) {
+        if (LiveUi.back) { LiveUi.back = false; repeat(6) { if (runCatching { firstReq.requestFocus() }.isSuccess) return@LaunchedEffect; delay(60) } }
+    }
+    // vista previa en vivo: arranca cuando el foco se queda quieto en un canal
+    var previewId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(sel.ch.id, focused) { previewId = null; if (focused) { delay(700); previewId = sel.ch.id } }
+    val zoom = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    fun tune() {
+        if (zoom.isRunning || zoom.value > 0f) return
+        val target = Screen.LiveTv(sel.ch.id)
+        if (Store.session == null) { nav.go(Screen.Login(target)); return }
+        scope.launch { zoom.animateTo(1f, tween(520, easing = FastOutSlowInEasing)); LiveUi.back = true; nav.go(target) }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val sw = maxWidth; val sh = maxHeight
+        val top = 70.dp; val side = 20.dp; val heroH = 150.dp; val gapH = 7.dp
+        val tileW = heroH * (16f / 9f)
+        val rowH = 46.dp; val pitch = 52.dp; val leftW = 187.dp; val gap = 6.dp
+        val gridTop = top + heroH - 12.dp          // la primera fila queda medio tapada por el panel de arriba
+        val p = zoom.value
+        // arriba de la lista no queda espacio vacío: la fila enfocada baja hasta su lugar y recién ahí la lista se mueve
+        val first by animateFloatAsState(maxOf(i - 3, -1).toFloat(), tween(240, easing = FastOutSlowInEasing), label = "gf")
+        Box(
+            Modifier.fillMaxSize().padding(top = top).alpha(1f - p)
+                .focusRequester(firstReq).onFocusChanged { focused = it.isFocused }.focusable()
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.DirectionDown, Key.ChannelDown -> { if (i < rows.lastIndex) idx = i + 1; true }
+                        Key.DirectionUp, Key.ChannelUp -> if (i > 0) { idx = i - 1; true } else false   // del primero, al menú
+                        Key.DirectionLeft, Key.DirectionRight -> true
+                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { tune(); true }
+                        else -> false
+                    }
                 }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                    itemsIndexed(rows, key = { _, r -> r.ch.id }) { i, r ->
-                        GuideRowB(r, now, rowH, leftW, nowW, gap, if (i == 0) firstReq else null, sel,
-                            onFocusCell = { s -> sel = r.ch.id to s },
-                            onPick = { s, live ->
-                                if (live) { val target = Screen.LiveTv(r.ch.id); if (Store.session == null) nav.go(Screen.Login(target)) else nav.go(target) }
-                                else note = "Se emite a las ${hhmm(s)} · en vivo no se puede adelantar"
-                            })
+        )
+        Box(Modifier.fillMaxSize().alpha(1f - p)) {
+            // filas: la enfocada queda siempre en el mismo lugar y la lista se mueve
+            rows.forEachIndexed { k, r ->
+                val y = gridTop + pitch * (k - first)
+                if (y > gridTop - pitch && y < sh) key(r.ch.id) {
+                    GuideLine(r, k == i, now, sw - side - leftW - gap, rowH, leftW, gap, Modifier.offset(x = side, y = y))
+                }
+            }
+            // las filas de arriba se apagan debajo del panel
+            Box(Modifier.offset(y = gridTop).fillMaxWidth().height(pitch * 2f).alpha((first + 1f).coerceIn(0f, 1f)).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .94f), Color.Black.copy(alpha = .35f), Color.Transparent))))
+            Box(Modifier.fillMaxWidth().height(top + heroH).background(Color.Black))
+            // panel de arriba: color del canal, vista previa y qué se está emitiendo
+            Row(Modifier.padding(start = side, top = top, end = side).height(heroH)) {
+                val col by animateColorAsState(sel.color, tween(240), label = "hc")
+                Box(Modifier.width(tileW).fillMaxHeight().background(col)) {
+                    Text(chName(sel.ch.name), style = ts(25, color = Color.Black).copy(lineHeight = 26.sp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 9.dp, top = 6.dp, end = 9.dp))
+                }
+                Spacer(Modifier.width(gapH + tileW + 16.dp))
+                Crossfade(sel.ch.id, Modifier.weight(1f), animationSpec = tween(260), label = "ht") { id ->
+                    val r = rows.firstOrNull { it.ch.id == id } ?: sel
+                    val c = r.cur
+                    val title = if (r.cont.isNotBlank()) r.cont else c?.let { itemTitle(it.first.item) } ?: r.ch.name
+                    val desc = if (c == null) "Sin programación" else if (r.cont.isNotBlank()) itemTitle(c.first.item) + " · " + itemSub(c.first.item)
+                        else itemSub(c.first.item) + "\n" + (if (now in c.second until c.third) "Ahora hasta las ${hhmm(c.third)}" else "A las ${hhmm(c.second)}")
+                    Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                        Text(title, style = ts(25, color = Color.White).copy(lineHeight = 26.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(desc, style = ts(25, color = DescGray).copy(lineHeight = 26.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
-        AnimatedVisibility(note.isNotBlank(), Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp), enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.background(Color(0xEE1A1520), RoundedCornerShape(99.dp)).padding(horizontal = 24.dp, vertical = 12.dp)) {
-                Text(note, style = ts(16, FontWeight.Bold, Color.White))
-            }
+        // vista previa (aparte, para poder agrandarla a pantalla completa al elegir el canal)
+        val px = side + tileW + gapH
+        Box(
+            Modifier.offset(x = lerp(px, 0.dp, p), y = lerp(top, 0.dp, p)).size(lerp(tileW, sw, p), lerp(heroH, sh, p))
+                .background(Color(0xFF0E0E0E)).clipToBounds()
+        ) {
+            val th = sel.cur?.let { itemThumb(it.first.item) }.orEmpty().ifBlank { sel.ch.guideImage }
+            // la foto queda arriba hasta que la señal muestra su primer cuadro
+            var shown by remember(sel.ch.id, previewId) { mutableStateOf(false) }
+            if (previewId == sel.ch.id) key(sel.ch.id) { LiveSignal(sel.ch, sel.sc, CcFont, CcSans, Modifier.fillMaxSize(), onFirstFrame = { shown = true }, texture = true) }
+            val ta by animateFloatAsState(if (shown) 0f else 1f, tween(300), label = "ta")
+            if (ta > 0.01f) Box(Modifier.fillMaxSize().alpha(ta).background(Color(0xFF0E0E0E))) { if (th.isNotBlank()) Img(th, Modifier.fillMaxSize()) }
         }
     }
 }
 
-/** Panel de arriba: el programa enfocado, con foto, horario y qué hacer. */
-@Composable
-private fun GuideDetail(row: RowData, cell: Cell, now: Long, h: androidx.compose.ui.unit.Dp) {
-    val (b, s, e) = cell
-    val live = now in s until e
-    val th = itemThumb(b.item).ifBlank { row.ch.guideImage }
-    Row(Modifier.fillMaxWidth().height(h), horizontalArrangement = Arrangement.spacedBy(26.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.fillMaxHeight().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1E1A26))) {
-            if (th.isNotBlank()) Img(th, Modifier.fillMaxSize())
-            Box(Modifier.align(Alignment.TopStart).padding(12.dp).background(if (live) Pink else Color.Black.copy(alpha = .55f), RoundedCornerShape(99.dp)).padding(horizontal = 12.dp, vertical = 5.dp)) {
-                Text(if (live) "●  EN VIVO" else "MÁS TARDE", style = ts(12, FontWeight.Bold, Color.White).copy(letterSpacing = 1.2.sp))
-            }
-            if (live) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(5.dp).background(Color.White.copy(alpha = .22f))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(((now - s).toFloat() / (e - s).toFloat()).coerceIn(0f, 1f)).background(Pink))
-            }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text("CANAL ${row.ch.number} · ${(row.cont.ifBlank { row.ch.name }).uppercase()}", style = ts(13, FontWeight.Bold, C.muted).copy(letterSpacing = 1.4.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(itemTitle(b.item), style = ts(34, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${itemSub(b.item)} · ${hhmm(s)} – ${hhmm(e)}", style = ts(17, color = Color.White.copy(alpha = .8f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (live) "OK para ver en vivo" else "Se emite a las ${hhmm(s)} · en vivo no se puede adelantar", style = ts(15, color = Color.White.copy(alpha = .6f)))
-        }
-    }
+private fun epLabel(it: LiveItem): String {
+    if (it.titleId.isBlank() || it.season <= 0) return itemSub(it).ifBlank { itemTitle(it) }
+    val ep = Store.byId(it.titleId)?.seasons?.firstOrNull { s -> s.number == it.season }?.episodes?.firstOrNull { e -> e.number == it.episode }
+    return ep?.title?.takeIf { x -> x.isNotBlank() } ?: "T${it.season} · E${it.episode}"
 }
 
+/** Una fila de la guía: el canal y sus programas, cada uno tan ancho como lo que dura. */
 @Composable
-private fun GuideRowB(
-    r: RowData, now: Long, h: androidx.compose.ui.unit.Dp, leftW: androidx.compose.ui.unit.Dp, nowW: androidx.compose.ui.unit.Dp,
-    gap: androidx.compose.ui.unit.Dp, req: FocusRequester?, sel: Pair<String, Long>?,
-    onFocusCell: (Long) -> Unit, onPick: (Long, Boolean) -> Unit
-) {
-    val shape = RoundedCornerShape(14.dp)
-    Row(Modifier.fillMaxWidth().height(h), horizontalArrangement = Arrangement.spacedBy(gap)) {
-        // canal: número y nombre
-        Box(Modifier.width(leftW).fillMaxHeight().background(Color.White.copy(alpha = .06f), shape), contentAlignment = Alignment.CenterStart) {
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${r.ch.number}", style = ts(24, FontWeight.Bold, Color.White.copy(alpha = .45f)))
-                if (r.ch.logo.isNotBlank()) Img(r.ch.logo, Modifier.width(96.dp).height(34.dp), scale = ContentScale.Fit)
-                else Text(r.ch.name.uppercase(), style = ts(15, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
+private fun GuideLine(r: RowData, on: Boolean, now: Long, areaW: Dp, rowH: Dp, leftW: Dp, gap: Dp, modifier: Modifier) {
+    val chBg by animateColorAsState(if (on) r.color else CellBg, tween(220), label = "cb")
+    val bg by animateColorAsState(if (on) Color.White else CellBg, tween(220), label = "pb")
+    val fg by animateColorAsState(if (on) Color.Black else CellText, tween(220), label = "pf")
+    val txt = ts(13.5f, color = fg)
+    Row(modifier.height(rowH)) {
+        Box(Modifier.width(leftW).fillMaxHeight().background(chBg), contentAlignment = Alignment.CenterStart) {
+            Text(chName(r.ch.name), style = txt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
         }
-        val cur = r.cur
-        val isNow = cur != null && now in cur.second until cur.third
-        // ahora
-        if (cur == null) Focusable({ onPick(now, true) }, Modifier.width(nowW).fillMaxHeight(), shape = shape, scale = 1f, ring = false, requester = req) { f ->
-            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = if (f) .2f else .07f)).then(if (f) Modifier.border(3.dp, Color.White, shape) else Modifier), contentAlignment = Alignment.CenterStart) {
-                Text("Sintonizar", style = ts(18, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 20.dp))
-            }
-        } else GuideCard(cur, now, isNow, r.inPod, Modifier.width(nowW).fillMaxHeight(), shape, req, onFocusCell, onPick, big = true)
-        // más tarde
-        if (r.cont.isNotBlank() && r.next.isNotEmpty()) {
-            val n = r.next[0]
-            Focusable({ onPick(n.second, false) }, Modifier.weight(1f).fillMaxHeight(), shape = shape, scale = 1f, ring = false, onFocus = { onFocusCell(n.second) }) { f ->
-                Column(Modifier.fillMaxSize().background(Color.White.copy(alpha = if (f) .2f else .07f)).then(if (f) Modifier.border(3.dp, Color.White, shape) else Modifier)
-                    .padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
-                    Text("SIGUE · 24 HS", style = ts(12, FontWeight.Bold, Color.White.copy(alpha = .55f)).copy(letterSpacing = 1.1.sp))
-                    Text(itemTitle(n.first.item), style = ts(19, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(r.next.getOrNull(1)?.let { "Después: " + itemTitle(it.first.item) } ?: "", style = ts(13.5f, color = Color.White.copy(alpha = .55f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(gap))
+        Box(Modifier.width(areaW + 40.dp).fillMaxHeight()) {
+            if (r.cont.isNotBlank() || r.cells.isEmpty()) {
+                Box(Modifier.fillMaxSize().background(bg), contentAlignment = Alignment.CenterStart) {
+                    Text(r.cont.ifBlank { "Sin programación" }, style = txt, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp))
+                }
+            } else {
+                // 2 horas a lo ancho; ningún programa queda más angosto que su nombre corto
+                val perMs = areaW.value / (120 * 60_000f)
+                val minW = 64f
+                val xs = ArrayList<Float>()
+                for ((k, c) in r.cells.withIndex()) {
+                    val raw = (c.second - now).coerceAtLeast(0) * perMs
+                    val x = if (k == 0) 0f else maxOf(raw, xs[k - 1] + if (k == 1) 120f else minW)   // lo que está al aire, siempre legible
+                    if (x > areaW.value + 40f) break
+                    xs += x
+                }
+                // canal de una sola serie: en cada programa va el episodio, no el nombre repetido
+                val same = r.cells.map { itemTitle(it.first.item) }.distinct().size == 1
+                xs.forEachIndexed { k, x ->
+                    val c = r.cells[k]
+                    val end = xs.getOrNull(k + 1) ?: maxOf(x + minW, (c.third - now) * perMs)
+                    Box(Modifier.offset(x = x.dp).width((end - x).dp - gap).fillMaxHeight().background(bg), contentAlignment = Alignment.CenterStart) {
+                        Text(if (same) epLabel(c.first.item) else itemTitle(c.first.item), style = txt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
+                    }
                 }
             }
-        } else {
-            val shown = r.next.take(3)
-            shown.forEach { GuideCard(it, now, false, false, Modifier.weight(1f).fillMaxHeight(), shape, null, onFocusCell, onPick, big = false) }
-            repeat(3 - shown.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
-
-@Composable
-private fun GuideCard(
-    c: Cell, now: Long, live: Boolean, inPod: Boolean, modifier: Modifier, shape: androidx.compose.ui.graphics.Shape, req: FocusRequester?,
-    onFocusCell: (Long) -> Unit, onPick: (Long, Boolean) -> Unit, big: Boolean
-) {
-    val (b, s, e) = c
-    Focusable({ onPick(s, live) }, modifier, shape = shape, scale = 1f, ring = false, requester = req, onFocus = { onFocusCell(s) }) { f ->
-        val base = if (live) Brush.linearGradient(listOf(Pink.copy(alpha = .30f), Color.White.copy(alpha = .09f))) else Brush.linearGradient(listOf(Color.White.copy(alpha = .07f), Color.White.copy(alpha = .07f)))
-        Box(Modifier.fillMaxSize().background(base).then(if (f) Modifier.border(3.dp, Color.White, shape) else Modifier)) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
-                val mins = ((e - now) / 60_000L).coerceAtLeast(1)
-                Text(if (live) "●  EN VIVO · QUEDAN $mins MIN" else if (inPod && big) "A CONTINUACIÓN · ${hhmm(s)}" else "${hhmm(s)} – ${hhmm(e)}",
-                    style = ts(12, FontWeight.Bold, if (live) Color(0xFFFF8FBA) else Color.White.copy(alpha = .55f)).copy(letterSpacing = 1.1.sp), maxLines = 1)
-                Text(itemTitle(b.item), style = ts(if (big) 21 else 19, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(itemSub(b.item), style = ts(13.5f, color = Color.White.copy(alpha = .55f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (live) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = .15f))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(((now - s).toFloat() / (e - s).toFloat()).coerceIn(0f, 1f)).background(Pink))
-            }
-        }
-    }
-}
-
 
 /* ---------------- mirando un canal ---------------- */
 
@@ -240,6 +268,7 @@ fun LiveWatch(s: Screen.LiveTv, nav: Nav) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Text("SIN SEÑAL", style = TextStyle(fontFamily = CcFont, fontSize = 40.sp, color = Color.White)) }
         return
     }
+    LaunchedEffect(ch.id) { LiveUi.lastId = ch.id }
     val sc = remember(ch, Store.titles, Store.live) { buildSched(ch, Store.live?.ads ?: emptyList()) }
     var banner by remember { mutableIntStateOf(0) }
     var showBanner by remember { mutableStateOf(false) }
