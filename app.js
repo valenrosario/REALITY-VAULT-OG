@@ -4524,7 +4524,7 @@ function renderFooter(){
   const sub = st.footerSub ?? '';
   const ig = safeUrl(st.instagram), tt = safeUrl(st.tiktok);
   return `<footer><div class="foot-l"><div class="foot-brand">${st.footerLogo?`<img class="foot-logo" alt="" data-img="${esc(st.footerLogo)}" hidden>`:''}${left?`<span>${esc(left)}</span>`:''}</div>${sub?`<span style="color:var(--faint)">${esc(sub)}</span>`:''}<button class="foot-link" data-dmca>DMCA</button></div>
-    <div class="foot-r">${ig||tt ? `<div class="social">${ig?`<a href="${esc(ig)}" target="_blank" rel="noopener" aria-label="Instagram">${ICONS.ig}</a>`:''}${tt?`<a href="${esc(tt)}" target="_blank" rel="noopener" aria-label="TikTok">${ICONS.tt}</a>`:''}</div>` : ''}</div></footer>`;
+    <div class="foot-r"><button class="ld-lang" data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button>${ig||tt ? `<div class="social">${ig?`<a href="${esc(ig)}" target="_blank" rel="noopener" aria-label="Instagram">${ICONS.ig}</a>`:''}${tt?`<a href="${esc(tt)}" target="_blank" rel="noopener" aria-label="TikTok">${ICONS.tt}</a>`:''}</div>` : ''}</div></footer>`;
 }
 
 app.addEventListener('submit', async e => {
