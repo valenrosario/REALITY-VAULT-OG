@@ -1,5 +1,6 @@
-// Lee una serie de Apple TV (tv.apple.com) y devuelve sus temporadas con la miniatura de cada capítulo.
-// Se usa desde el admin: GET /api/appletv?url=<enlace de la serie>
+// Lee una serie o una película de Apple TV (tv.apple.com). De una serie devuelve sus temporadas con la
+// miniatura, el nombre y la descripción de cada capítulo; de una película, su título y su descripción.
+// Se usa desde el admin: GET /api/appletv?url=<enlace>[&lang=en]  (lang=en: los textos en inglés, de la tienda de EE.UU.)
 // Solo habla con tv.apple.com (no sigue otros dominios).
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
 const FALLBACK = { utscf: 'OjAAAAEAAAAAAAMAEAAAACMAKwAtADgA', caller: 'web', v: '101', pfm: 'web' };
@@ -13,6 +14,7 @@ function showIdFrom(raw){
   if (q && ID.test(q)) return { id: q.match(ID)[0], store: (u.pathname.split('/')[1] || 'us').toLowerCase() };
   const parts = u.pathname.split('/').filter(Boolean);           // [us, show, nombre, umc.cmc.xxx]
   if (parts[1] === 'show' && ID.test(parts[parts.length - 1])) return { id: parts[parts.length - 1].match(ID)[0], store: parts[0].toLowerCase() };
+  if (parts[1] === 'movie' && ID.test(parts[parts.length - 1])) return { id: parts[parts.length - 1].match(ID)[0], store: parts[0].toLowerCase(), movie: true };
   return null;
 }
 const art = e => {
@@ -25,10 +27,20 @@ module.exports = async (req, res) => {
   try {
     const raw = String((req.query && req.query.url) || new URL(req.url, 'http://x').searchParams.get('url') || '').trim();
     const s = showIdFrom(raw);
-    if (!s) return res.status(400).json({ error: 'Pegá el enlace de la serie en Apple TV (tv.apple.com/…/show/…).' });
-    // La página de la serie trae los parámetros vigentes de la API (cambian cada tanto).
-    const page = await fetch(`https://tv.apple.com/${s.store}/show/x/${s.id}`, { headers: { 'User-Agent': UA, 'Accept-Language': 'es-AR,es;q=0.9,en;q=0.8' } });
+    if (!s) return res.status(400).json({ error: 'Pegá el enlace de la serie o la película en Apple TV (tv.apple.com/…/show/… o …/movie/…).' });
+    const en = String((req.query && req.query.lang) || new URL(req.url, 'http://x').searchParams.get('lang') || '') === 'en';
+    if (en) s.store = 'us';
+    // La página trae los parámetros vigentes de la API (cambian cada tanto) y la descripción general.
+    const page = await fetch(`https://tv.apple.com/${s.store}/${s.movie ? 'movie' : 'show'}/x/${s.id}`, { headers: { 'User-Agent': UA, 'Accept-Language': en ? 'en-US,en;q=0.9' : 'es-AR,es;q=0.9,en;q=0.8' } });
     const html = page.ok ? await page.text() : '';
+    const meta = k => { const m = html.match(new RegExp('<meta[^>]+(?:name|property)="' + k + '"[^>]+content="([^"]*)"', 'i')) || html.match(new RegExp('<meta[^>]+content="([^"]*)"[^>]+(?:name|property)="' + k + '"', 'i')); return m ? m[1].replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&').trim() : ''; };
+    const cleanTitle = t => t.replace(/[\u200e\u200f]/g, '').replace(/^(Watch|Ver)\s+/i, '').replace(/\s+(on Apple TV|en Apple TV).*$/i, '').replace(/\s*[-–—]\s*(Apple TV|Show|Serie|Series|Movie|Película).*$/i, '').trim();
+    const pageTitle = cleanTitle(meta('og:title') || (html.match(/<title>([^<]*)<\/title>/) || [])[1] || '');
+    const pageDesc = meta('og:description') || meta('description');
+    if (s.movie){
+      if (!pageTitle && !pageDesc) return res.status(502).json({ error: 'No pude leer la película en Apple TV. Probá de nuevo en un rato.' });
+      return res.status(200).json({ movie: s.id, title: pageTitle, description: pageDesc, seasons: [] });
+    }
     const cfg = (html.match(/"Default":\{"utscf":"[^}]*\}/) || [''])[0];
     const g = k => (cfg.match(new RegExp('"' + k + '":"([^"]*)"')) || [])[1];
     const p = new URLSearchParams({ sf: g('sf') || String(SF[s.store] || 143441), locale: g('locale') || 'en-US', caller: g('caller') || FALLBACK.caller,
@@ -46,7 +58,6 @@ module.exports = async (req, res) => {
       by.get(n).push({ number: e.episodeNumber, title: e.title || '', description: e.description || '', duration: e.duration ? Math.round(e.duration / 60) + ' min' : '', thumb: art(e) });
     }
     const seasons = [...by.entries()].sort((a, b) => a[0] - b[0]).map(([number, episodes]) => ({ number, episodes: episodes.sort((a, b) => a.number - b.number) }));
-    const title = (html.match(/<title>([^<]*)<\/title>/) || [])[1] || '';
-    res.status(200).json({ show: s.id, title: title.replace(/[\u200e\u200f]/g, '').replace(/^(Watch|Ver)\s+/i, '').replace(/\s+(on Apple TV|en Apple TV).*$/i, '').replace(/\s*[-–—]\s*(Apple TV|Show|Serie|Series).*$/i, '').trim(), seasons });
+    res.status(200).json({ show: s.id, title: pageTitle, description: pageDesc, seasons });
   } catch (err) { res.status(500).json({ error: 'No se pudo leer Apple TV: ' + (err.message || err) }); }
 };

@@ -79,55 +79,55 @@ fun UpdateOverlay(nav: Nav) {
         ) {
             when (state) {
                 is DownloadState.Idle, is DownloadState.Cancelled -> {
-                    Text("Hay una nueva versión disponible", style = ts(20, FontWeight.Bold, Color.White))
+                    Text(L("Hay una nueva versión disponible", "A new version is available"), style = ts(20, FontWeight.Bold, Color.White))
                     Spacer(Modifier.height(8.dp))
-                    Text("Versión ${info.versionName}", style = ts(14, FontWeight.Bold, C.accent))
+                    Text(L("Versión ${info.versionName}", "Version ${info.versionName}"), style = ts(14, FontWeight.Bold, C.accent))
                     if (state is DownloadState.Cancelled) {
                         Spacer(Modifier.height(10.dp))
-                        Text("Descarga cancelada.", style = ts(13, color = C.muted))
+                        Text(L("Descarga cancelada.", "Download canceled."), style = ts(13, color = C.muted))
                     }
                     Spacer(Modifier.height(26.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        PillButton("Actualizar ahora", { Updater.startDownload(info, scope) }, icon = null, requester = req)
-                        if (!info.mandatory) TextButtonTv("Más tarde", { dismissed = true })
+                        PillButton(L("Actualizar ahora", "Update now"), { Updater.startDownload(info, scope) }, icon = null, requester = req)
+                        if (!info.mandatory) TextButtonTv(L("Más tarde", "Later"), { dismissed = true })
                     }
                 }
                 is DownloadState.Progress -> {
-                    Text("Descargando actualización…", style = ts(18, FontWeight.Bold, Color.White))
+                    Text(L("Descargando actualización…", "Downloading update…"), style = ts(18, FontWeight.Bold, Color.White))
                     Spacer(Modifier.height(18.dp))
                     Box(Modifier.fillMaxWidth().height(6.dp).background(Color.White.copy(alpha = .18f), RoundedCornerShape(99.dp))) {
                         val frac = (if (state.pct >= 0) state.pct else 0) / 100f
                         Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(6.dp).background(C.accent, RoundedCornerShape(99.dp)))
                     }
                     Spacer(Modifier.height(10.dp))
-                    Text(if (state.pct >= 0) "${state.pct}%" else "Descargando…", style = ts(13, color = C.fg2))
+                    Text(if (state.pct >= 0) "${state.pct}%" else L("Descargando…", "Downloading…"), style = ts(13, color = C.fg2))
                     Spacer(Modifier.height(24.dp))
-                    TextButtonTv("Cancelar", { Updater.cancelDownload() }, requester = req)
+                    TextButtonTv(L("Cancelar", "Cancel"), { Updater.cancelDownload() }, requester = req)
                 }
                 is DownloadState.Verifying -> {
-                    Text("Verificando el archivo…", style = ts(18, FontWeight.Bold, Color.White))
+                    Text(L("Verificando el archivo…", "Verifying the file…"), style = ts(18, FontWeight.Bold, Color.White))
                     Spacer(Modifier.height(8.dp))
-                    Text("Comprobando que la descarga esté completa y sea segura.", style = ts(13, color = C.fg2))
+                    Text(L("Comprobando que la descarga esté completa y sea segura.", "Checking that the download is complete and safe."), style = ts(13, color = C.fg2))
                 }
                 is DownloadState.ReadyToInstall -> {
-                    Text("Descarga lista", style = ts(18, FontWeight.Bold, Color.White))
+                    Text(L("Descarga lista", "Download ready"), style = ts(18, FontWeight.Bold, Color.White))
                     Spacer(Modifier.height(10.dp))
                     if (!Updater.canInstall()) {
-                        Text("Para instalar, autorizá a Reality Vault a instalar aplicaciones desde esta fuente.", style = ts(14, color = C.fg2))
+                        Text(L("Para instalar, autorizá a Reality Vault a instalar aplicaciones desde esta fuente.", "To install, allow Reality Vault to install apps from this source."), style = ts(14, color = C.fg2))
                         Spacer(Modifier.height(18.dp))
-                        PillButton("Autorizar", { Updater.requestInstallPermission(ctx) }, icon = null, requester = req)
+                        PillButton(L("Autorizar", "Allow"), { Updater.requestInstallPermission(ctx) }, icon = null, requester = req)
                     } else {
-                        Text("Abriendo el instalador de Android…", style = ts(14, color = C.fg2))
+                        Text(L("Abriendo el instalador de Android…", "Opening the Android installer…"), style = ts(14, color = C.fg2))
                     }
                 }
                 is DownloadState.Failed -> {
-                    Text("No se pudo actualizar", style = ts(18, FontWeight.Bold, Color.White))
+                    Text(L("No se pudo actualizar", "Couldn't update"), style = ts(18, FontWeight.Bold, Color.White))
                     Spacer(Modifier.height(8.dp))
                     Text(state.msg, style = ts(14, color = C.fg2))
                     Spacer(Modifier.height(22.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        PillButton("Reintentar", { Updater.startDownload(info, scope) }, icon = null, requester = req)
-                        TextButtonTv("Cerrar", { dismissed = true })
+                        PillButton(L("Reintentar", "Retry"), { Updater.startDownload(info, scope) }, icon = null, requester = req)
+                        TextButtonTv(L("Cerrar", "Close"), { dismissed = true })
                     }
                 }
             }

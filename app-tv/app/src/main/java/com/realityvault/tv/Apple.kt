@@ -176,7 +176,7 @@ fun App(nav: Nav, onExit: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TopNavBar(nav: Nav, modifier: Modifier = Modifier, downTarget: FocusRequester? = null) {
-    val items = listOf(Screen.Home to "Inicio", Screen.Series to "Series", Screen.Movies to "Películas", Screen.MyList to "Mi lista", Screen.Live to "En vivo")
+    val items = listOf(Screen.Home to L("Inicio", "Home"), Screen.Series to "Series", Screen.Movies to L("Películas", "Movies"), Screen.MyList to L("Mi lista", "My List"), Screen.Live to L("En vivo", "Live"))
     // Píldora que se desliza y cambia de ancho para "seguir" al ítem activo del menú,
     // igual a como se mueve el foco en Netflix/Apple TV: blanca y brillante cuando el
     // control está puesto ahí, tenue cuando solo indica la sección en la que estás.
@@ -242,7 +242,7 @@ fun TopNavBar(nav: Nav, modifier: Modifier = Modifier, downTarget: FocusRequeste
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NavIcon(
-                    Ic.search, "Buscar",
+                    Ic.search, L("Buscar", "Search"),
                     isActive = 0 == activeIdx,
                     bright = bright,
                     onBounds = { bounds[0] = it },
@@ -382,20 +382,20 @@ fun homeRows(): List<RowSpec> {
     val pub = Store.published()
     val rows = mutableListOf<RowSpec>()
     val cont = Store.progress.mapNotNull { p -> Store.byId(p.titleId)?.takeIf { it.status != "borrador" } }
-    if (cont.isNotEmpty()) rows += RowSpec("cont", "Seguir viendo", "wide", cont)
+    if (cont.isNotEmpty()) rows += RowSpec("cont", L("Seguir viendo", "Continue Watching"), "wide", cont)
     val rec = Store.recommendedTitles()
-    if (rec.size >= 3) rows += RowSpec("rec", if (Store.profiles.size > 1) "Recomendado para ${Store.profile?.name}" else "Recomendado para vos", "poster", rec)
+    if (rec.size >= 3) rows += RowSpec("rec", if (Store.profiles.size > 1) L("Recomendado para ${Store.profile?.name}", "Recommended for ${Store.profile?.name}") else L("Recomendado para vos", "Recommended for you"), "poster", rec)
     val top = Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.take(10)
-    if (top.isNotEmpty()) rows += RowSpec("top", "Top 10 de la semana", "top", top)
+    if (top.isNotEmpty()) rows += RowSpec("top", L("Top 10 de la semana", "Top 10 this week"), "top", top)
     val list = Store.myList.mapNotNull { id -> pub.firstOrNull { it.id == id } }
-    if (list.isNotEmpty()) rows += RowSpec("list", "Mi lista", "wide", list)
+    if (list.isNotEmpty()) rows += RowSpec("list", L("Mi lista", "My List"), "wide", list)
     val rest = mutableListOf<RowSpec>()
     val feat = pub.filter { it.featured }
-    if (feat.isNotEmpty()) rest += RowSpec("feat", "Destacados", "poster", feat)
+    if (feat.isNotEmpty()) rest += RowSpec("feat", L("Destacados", "Featured"), "poster", feat)
     val newest = pub.sortedByDescending { it.createdAt }.take(20)
-    if (newest.isNotEmpty()) rest += RowSpec("new", "Novedades", "poster", newest)
+    if (newest.isNotEmpty()) rest += RowSpec("new", L("Novedades", "New releases"), "poster", newest)
     val series = pub.filter { it.isSerie }; if (series.isNotEmpty()) rest += RowSpec("series", "Series", "poster", series)
-    val movies = pub.filter { !it.isSerie }; if (movies.isNotEmpty()) rest += RowSpec("movies", "Películas", "poster", movies)
+    val movies = pub.filter { !it.isSerie }; if (movies.isNotEmpty()) rest += RowSpec("movies", L("Películas", "Movies"), "poster", movies)
     pub.flatMap { t -> t.genres.map { it to t } }.groupBy({ it.first }, { it.second })
         .entries.sortedByDescending { it.value.size }.take(8)
         .forEach { (g, l) -> rest += RowSpec("g-$g", g, "poster", l) }
@@ -438,7 +438,7 @@ fun HomeScreen(nav: Nav, heroReq: FocusRequester) {
     }
 
     if (!Store.loaded) { Loading(); return }
-    if (all.isEmpty() && rows.isEmpty()) { Empty("Todavía no hay títulos publicados."); return }
+    if (all.isEmpty() && rows.isEmpty()) { Empty(L("Todavía no hay títulos publicados.", "No titles published yet.")); return }
 
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
@@ -506,16 +506,16 @@ fun HeroA(all: List<Slide>, idx: Int, height: Dp, nav: Nav, req: FocusRequester,
             Spacer(Modifier.height(20.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
-                    t.isSoon -> PlayPill(if (t.releaseDate.isNotBlank()) "Próximamente · ${t.releaseDate}" else "Próximamente", null, req, onFocus = { edge = 0 }) { nav.go(Screen.Detail(t.id)) }
-                    target != null -> PlayPill(if (target.cont) target.label else "Reproducir", Ic.play, req, onFocus = { edge = 0 }) { nav.play(t, target.url, target.season, target.episode) }
-                    else -> PlayPill("Ver detalles", null, req, onFocus = { edge = 0 }) { nav.go(Screen.Detail(t.id)) }
+                    t.isSoon -> PlayPill(if (t.releaseDate.isNotBlank()) L("Próximamente · ${t.releaseDate}", "Coming soon · ${t.releaseDate}") else L("Próximamente", "Coming soon"), null, req, onFocus = { edge = 0 }) { nav.go(Screen.Detail(t.id)) }
+                    target != null -> PlayPill(if (target.cont) target.label else L("Reproducir", "Play"), Ic.play, req, onFocus = { edge = 0 }) { nav.play(t, target.url, target.season, target.episode) }
+                    else -> PlayPill(L("Ver detalles", "View details"), null, req, onFocus = { edge = 0 }) { nav.go(Screen.Detail(t.id)) }
                 }
                 LikeButton(t.id in Store.myList, onFocus = { edge = 1 }) {
                     if (Store.session == null) nav.go(Screen.Login()) else scope.launch { Store.toggleList(t.id) }
                 }
                 GlassButton(Ic.info, onFocus = { edge = 2 }) { nav.go(Screen.Detail(t.id)) }
                 if (all.size > 1) Focusable(next, Modifier.size(26.dp, 31.dp), shape = RoundedCornerShape(8.dp), scale = 1.15f, ring = false, onFocus = { edge = 3 }) { f ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Ic.chevron, "Siguiente", tint = if (f) Color.White else Color.White.copy(alpha = .8f), modifier = Modifier.size(17.dp)) }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Ic.chevron, L("Siguiente", "Next"), tint = if (f) Color.White else Color.White.copy(alpha = .8f), modifier = Modifier.size(17.dp)) }
                 }
             }
         }
@@ -681,7 +681,7 @@ fun RowA(r: RowSpec, nav: Nav, screenKey: String, state: LazyListState) {
                         CardA(k, restore, nav, screenKey, {
                             val tg = Store.playTarget(t)
                             if (r.key == "cont" && tg != null) nav.play(t, tg.url, tg.season, tg.episode) else nav.go(Screen.Detail(t.id))
-                        }, Modifier.entry(i == entryIdx, entry).width(189.dp).aspectRatio(16f / 9f)) { f -> WideCard(t, if (p?.season != null) "T${p.season}:E${p.episode}" else null, f) }
+                        }, Modifier.entry(i == entryIdx, entry).width(189.dp).aspectRatio(16f / 9f)) { f -> WideCard(t, if (p?.season != null) "${L("T", "S")}${p.season}:E${p.episode}" else null, f) }
                     }
                     "top" -> Row(verticalAlignment = Alignment.Bottom) {
                         Text("${i + 1}", modifier = Modifier.offset(x = 8.dp, y = 8.dp), style = ts(86, FontWeight.Bold, C.accent).copy(drawStyle = Stroke(width = 4f)))
@@ -737,14 +737,14 @@ private fun CollFullRow(r: RowSpec, nav: Nav, screenKey: String, state: LazyList
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .3f), .25f to Color.Transparent, .75f to Color.Transparent, 1f to Color.Black.copy(alpha = .35f))))
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.padding(start = 48.dp, end = 24.dp).width(270.dp)) {
-                Text("COLECCIÓN", style = ts(10, FontWeight.Bold, Color.White.copy(alpha = .8f)).copy(letterSpacing = 2.sp))
+                Text(L("COLECCIÓN", "COLLECTION"), style = ts(10, FontWeight.Bold, Color.White.copy(alpha = .8f)).copy(letterSpacing = 2.sp))
                 if (c.logo.isNotBlank()) Img(c.logo, Modifier.padding(top = 8.dp).width(250.dp).height(76.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
                 else Text(c.name, style = ts(28, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                 if (c.tagline.isNotBlank()) Text(c.tagline, style = ts(12.5f, color = Color.White.copy(alpha = .85f)), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Box(Modifier.padding(top = 14.dp)) {
                     CardA("${r.key}/ver", restore, nav, screenKey, { nav.go(Screen.Collection(c.id)) }, Modifier.height(36.dp), scale = 1.06f) { f ->
                         Box(Modifier.fillMaxHeight().background(if (f) Color.White else Color.White.copy(alpha = .9f)).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                            Text("Ver colección", style = ts(12.5f, FontWeight.Bold, Color.Black))
+                            Text(L("Ver colección", "See collection"), style = ts(12.5f, FontWeight.Bold, Color.Black))
                         }
                     }
                 }
@@ -800,11 +800,11 @@ private fun CollBannerRow(r: RowSpec, nav: Nav, screenKey: String, restore: Stri
                 // difuminado del lado izquierdo, donde va el texto
                 Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, .30f to bg.copy(alpha = .96f), .46f to bg.copy(alpha = .78f), .62f to bg.copy(alpha = .38f), .80f to bg.copy(alpha = .08f), 1f to Color.Transparent)))
                 Column(Modifier.align(Alignment.CenterStart).padding(start = 28.dp).fillMaxWidth(.5f)) {
-                    Text("COLECCIÓN", style = ts(10, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
+                    Text(L("COLECCIÓN", "COLLECTION"), style = ts(10, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
                     Text(c.name, style = ts(24, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                     if (c.tagline.isNotBlank()) Text(c.tagline, style = ts(12, color = Color.White.copy(alpha = .75f)), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                     Text(
-                        "Ver colección", style = ts(12, FontWeight.Bold, Color.Black),
+                        L("Ver colección", "See collection"), style = ts(12, FontWeight.Bold, Color.Black),
                         modifier = Modifier.padding(top = 12.dp).background(Color.White, RoundedCornerShape(99.dp)).padding(horizontal = 16.dp, vertical = 8.dp)
                     )
                 }
@@ -888,7 +888,7 @@ fun ExpandPoster(t: Title, baseW: Dp, key: String, restore: String?, nav: Nav, s
                 }
             }
             if (t.isSoon) Text(
-                "Próximamente", style = ts(8, FontWeight.Bold, Color.Black),
+                L("Próximamente", "Coming soon"), style = ts(8, FontWeight.Bold, Color.Black),
                 modifier = Modifier.align(Alignment.TopStart).padding(6.dp).background(C.accent, RoundedCornerShape(99.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
             )
         }
@@ -1016,7 +1016,7 @@ fun PosterCard(t: Title, focused: Boolean = false) {
     Box(Modifier.fillMaxSize().background(C.surface)) {
         if (t.poster.isNotBlank()) Img(t.poster, Modifier.fillMaxSize()) else Placeholder(t, Modifier.fillMaxSize())
         if (t.isSoon) Text(
-            "Próximamente", style = ts(8, FontWeight.Bold, Color.Black),
+            L("Próximamente", "Coming soon"), style = ts(8, FontWeight.Bold, Color.Black),
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp).background(C.accent, RoundedCornerShape(99.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
@@ -1057,7 +1057,7 @@ fun FeatCard(t: Title, item: FeatItem) {
 @Composable
 fun DetailScreen(id: String, nav: Nav) {
     val t = Store.byId(id)
-    if (t == null) { Empty("Este título ya no está disponible."); return }
+    if (t == null) { Empty(L("Este título ya no está disponible.", "This title is no longer available.")); return }
     val scope = rememberCoroutineScope()
     LaunchedEffect(id) { Store.trackView(id) }
     val target = Store.playTarget(t)
@@ -1103,7 +1103,7 @@ fun DetailScreen(id: String, nav: Nav) {
                             }
                             val facts = listOfNotNull(
                                 t.year.takeIf { it.isNotBlank() }?.let { if (t.yearEnd.isNotBlank()) "$it – ${t.yearEnd}" else it },
-                                if (t.isSerie && t.seasons.isNotEmpty()) "${t.seasons.size} temporada" + (if (t.seasons.size == 1) "" else "s") else t.duration.ifBlank { null }
+                                if (t.isSerie && t.seasons.isNotEmpty()) L("${t.seasons.size} temporada", "${t.seasons.size} season") + (if (t.seasons.size == 1) "" else "s") else t.duration.ifBlank { null }
                             ).joinToString(" · ")
                             if (facts.isNotBlank()) {
                                 Spacer(Modifier.height(10.dp))
@@ -1112,9 +1112,9 @@ fun DetailScreen(id: String, nav: Nav) {
                             Spacer(Modifier.height(20.dp))
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 when {
-                                    t.isSoon -> PlayPill(if (t.releaseDate.isNotBlank()) "Próximamente · ${t.releaseDate}" else "Próximamente", null, playReq) {}
+                                    t.isSoon -> PlayPill(if (t.releaseDate.isNotBlank()) L("Próximamente · ${t.releaseDate}", "Coming soon · ${t.releaseDate}") else L("Próximamente", "Coming soon"), null, playReq) {}
                                     target != null -> PlayPill(target.label, Ic.play, playReq) { nav.play(t, target.url, target.season, target.episode) }
-                                    else -> PlayPill("No disponible por el momento", null, playReq) {}
+                                    else -> PlayPill(L("No disponible por el momento", "Not available at the moment"), null, playReq) {}
                                 }
                                 if (!t.isSoon && Store.canRestart(t, target)) GlassButton(Ic.replay) { nav.play(t, target!!.url, target.season, target.episode, restart = true) }
                                 LikeButton(t.id in Store.myList) {
@@ -1124,7 +1124,7 @@ fun DetailScreen(id: String, nav: Nav) {
                             }
                         }
                         if (t.cast.isNotEmpty()) Text(
-                            "Reparto  " + t.cast.take(4).joinToString(", ") { it.name },
+                            L("Reparto  ", "Cast  ") + t.cast.take(4).joinToString(", ") { it.name },
                             style = ts(10.5f, color = Color.White.copy(alpha = .8f)), maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 78.dp).width(230.dp)
                         )
@@ -1144,9 +1144,9 @@ fun DetailScreen(id: String, nav: Nav) {
                             Column {
                                 if (t.seasons.size > 1) {
                                     LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        itemsIndexed(t.seasons) { i, ss -> Chip(ss.name.ifBlank { "Temporada ${ss.number}" }, i == season) { season = i; nav.memory.focus["season-$id"] = i.toString() } }
+                                        itemsIndexed(t.seasons) { i, ss -> Chip(ss.name.ifBlank { L("Temporada ${ss.number}", "Season ${ss.number}") }, i == season) { season = i; nav.memory.focus["season-$id"] = i.toString() } }
                                     }
-                                } else SectionTitle(s.name.ifBlank { "Temporada ${s.number}" })
+                                } else SectionTitle(s.name.ifBlank { L("Temporada ${s.number}", "Season ${s.number}") })
                                 LazyRow(contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(17.dp)) {
                                     items(s.episodes, key = { "${s.number}-${it.number}" }) { e ->
                                         EpisodeA(t, s, e, prog) { if (!t.isSoon && isHttp(e.url)) nav.play(t, e.url, s.number, e.number) }
@@ -1165,7 +1165,7 @@ fun DetailScreen(id: String, nav: Nav) {
                         // sombra), así que acá hace falta bastante más margen que en otras filas
                         // para que no termine pisando esta fila.
                         Column(Modifier.padding(top = 34.dp)) {
-                            SectionTitle("También te podría gustar")
+                            SectionTitle(L("También te podría gustar", "You might also like"))
                             LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 items(related, key = { it.id }) { o ->
                                     Focusable({ nav.go(Screen.Detail(o.id)) }, Modifier.width(110.dp).aspectRatio(2f / 3f), shape = RoundedCornerShape(9.dp), scale = 1.08f, ring = false, lift = true, pivotTop = true) { PosterCard(o) }
@@ -1178,7 +1178,7 @@ fun DetailScreen(id: String, nav: Nav) {
                 if (t.cast.isNotEmpty()) item(key = "cast") {
                     CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
                         Column(Modifier.padding(top = 24.dp)) {
-                            SectionTitle("Reparto")
+                            SectionTitle(L("Reparto", "Cast"))
                             LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                                 items(t.cast) { c -> CastA(c) { nav.go(Screen.Person(c.name)) } }
                             }
@@ -1213,7 +1213,7 @@ private fun ExtrasShowcase(t: Title, s: Season, nav: Nav) {
     Column(Modifier.padding(start = 48.dp, end = 48.dp, top = 34.dp).fillMaxWidth().onSizeChanged { secSize = it }.bringIntoViewResponder(whole)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             XPill()
-            Text("Extras de la temporada ${s.number}", style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 12.dp).weight(1f))
+            Text(L("Extras de la temporada ${s.number}", "Season ${s.number} extras"), style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 12.dp).weight(1f))
             Text("${xs.size} video${if (xs.size == 1) "" else "s"}" + (if (mins > 0) "  ·  $mins min" else ""), style = ts(11, color = Color.White.copy(alpha = .6f)))
         }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(top = 14.dp).fillMaxWidth()) {
@@ -1231,14 +1231,14 @@ private fun ExtrasShowcase(t: Title, s: Season, nav: Nav) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .38f to Color.Black.copy(alpha = .12f), 1f to Color.Black.copy(alpha = .88f))))
                 Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 22.dp, bottom = 20.dp)) {
                     // sobre fondo propio, para que se lea aunque la imagen sea clara
-                    Text("EXTRA ${sel + 1} DE ${xs.size}", style = ts(9, FontWeight.Bold, Color(0xFF3B0E22)).copy(letterSpacing = 1.6.sp),
+                    Text(L("EXTRA ${sel + 1} DE ${xs.size}", "EXTRA ${sel + 1} OF ${xs.size}"), style = ts(9, FontWeight.Bold, Color(0xFF3B0E22)).copy(letterSpacing = 1.6.sp),
                         modifier = Modifier.background(C.accent, RoundedCornerShape(99.dp)).padding(horizontal = 9.dp, vertical = 4.dp))
                     Text(cur.title.ifBlank { "Extra" }, style = ts(24, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
                     if (cur.description.isNotBlank()) Text(cur.description, style = ts(12, color = Color.White.copy(alpha = .84f)).copy(lineHeight = 17.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp, end = 40.dp))
                     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.background(Color.White, RoundedCornerShape(99.dp)).padding(horizontal = 13.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Ic.play, null, tint = Color.Black, modifier = Modifier.size(10.dp)); Spacer(Modifier.width(6.dp))
-                            Text("OK para ver", style = ts(11.5f, FontWeight.Bold, Color.Black))
+                            Text(L("OK para ver", "OK to watch"), style = ts(11.5f, FontWeight.Bold, Color.Black))
                         }
                         if (cur.duration.isNotBlank()) Text(cur.duration, style = ts(11.5f, color = Color.White.copy(alpha = .8f)), modifier = Modifier.padding(start = 11.dp))
                     }
@@ -1351,7 +1351,7 @@ fun EpisodeA(t: Title, s: Season, e: Episode, prog: Progress?, onClick: () -> Un
                         .background(Color.Black.copy(alpha = .6f), RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 2.dp)
                 ) { Text("E${e.number}", style = ts(10.5f, FontWeight.Bold, Color.White)) }
                 if (f && hasVideo) Icon(Ic.play, null, tint = Color.White, modifier = Modifier.align(Alignment.Center).size(26.dp))
-                if (!hasVideo) Box(Modifier.align(Alignment.Center)) { Text("Sin video", style = ts(10.5f, FontWeight.Bold, Color.White.copy(alpha = .85f))) }
+                if (!hasVideo) Box(Modifier.align(Alignment.Center)) { Text(L("Sin video", "No video"), style = ts(10.5f, FontWeight.Bold, Color.White.copy(alpha = .85f))) }
                 if (seen || current) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .25f))) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(if (current && !seen) .48f else 1f).background(C.accent))
                 }
@@ -1361,7 +1361,7 @@ fun EpisodeA(t: Title, s: Season, e: Episode, prog: Progress?, onClick: () -> Un
         // layout), así que necesita más separación que un simple padding chico o el
         // título queda tapado por el borde/sombra del foco.
         Column(Modifier.padding(top = 16.dp, start = 2.dp, end = 2.dp)) {
-            Text(e.title.ifBlank { "Episodio ${e.number}" }, style = ts(12, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(e.title.ifBlank { L("Episodio ${e.number}", "Episode ${e.number}") }, style = ts(12, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             Text(e.duration.ifBlank { " " }, style = ts(10, color = Color.White.copy(alpha = .55f)))
         }
@@ -1403,7 +1403,7 @@ fun PersonScreen(name: String, nav: Nav) {
             Spacer(Modifier.width(16.dp))
             Column {
                 Text(name, style = ts(24, FontWeight.Bold, Color.White))
-                Text("${list.size} título${if (list.size == 1) "" else "s"} en Reality Vault", style = ts(12, color = C.muted))
+                Text("${list.size} ${L("título", "title")}${if (list.size == 1) "" else "s"} ${L("en", "on")} Reality Vault", style = ts(12, color = C.muted))
             }
         }
         Spacer(Modifier.height(20.dp))

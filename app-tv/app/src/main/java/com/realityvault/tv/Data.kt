@@ -45,7 +45,7 @@ private fun skipsOf(o: JSONObject): List<Skip> {
         val k = a.optJSONObject(i) ?: return@mapNotNull null
         val from = parseSkipTime(k.s("from")) ?: 0L
         val to = parseSkipTime(k.s("to")) ?: return@mapNotNull null
-        if (to <= from) null else Skip(k.s("label").trim().ifBlank { "Saltear intro" }, from * 1000, to * 1000)
+        if (to <= from) null else Skip(k.s("label").trim().ifBlank { L("Saltear intro", "Skip intro") }, from * 1000, to * 1000)
     }.sortedBy { it.fromMs }
 }
 
@@ -85,11 +85,11 @@ data class Title(
     val tvBg get() = backdropTv.ifBlank { bg }
     /** Imagen del banner del inicio en la tele. */
     val tvHero get() = bannerTv.ifBlank { backdropTv.ifBlank { backdrop.ifBlank { bannerImage.ifBlank { thumbWide.ifBlank { poster } } } } }
-    fun kind() = if (isSerie) "Serie" else "Película"
+    fun kind() = if (isSerie) L("Serie", "Series") else L("Película", "Movie")
     fun meta(): String {
         val parts = mutableListOf<String>()
         if (year.isNotBlank()) parts += if (yearEnd.isNotBlank()) "$year–$yearEnd" else year
-        if (isSerie) { if (seasons.isNotEmpty()) parts += "${seasons.size} temporada" + if (seasons.size == 1) "" else "s" }
+        if (isSerie) { if (seasons.isNotEmpty()) parts += L("${seasons.size} temporada", "${seasons.size} season") + if (seasons.size == 1) "" else "s" }
         else if (duration.isNotBlank()) parts += duration
         if (genres.isNotEmpty()) parts += genres.take(2).joinToString(", ")
         return parts.joinToString("  •  ")
@@ -303,7 +303,7 @@ object Store {
     }
     /** Guarda los perfiles en la cuenta (los ve también la web). */
     suspend fun saveProfiles(list: List<Profile>) {
-        val tk = token() ?: throw IllegalStateException("sin sesión")
+        val tk = token() ?: throw IllegalStateException(L("sin sesión", "not signed in"))
         Api.call("PUT", "/auth/v1/user", JSONObject().put("data", JSONObject().put("profiles", profilesJson(list))).toString(), tk)
         profiles = list
         profile = list.firstOrNull { it.id == profile?.id } ?: list.first()
@@ -367,7 +367,7 @@ object Store {
     suspend fun refreshLive() {
         runCatching {
             val a = JSONArray(Api.call("GET", "/rest/v1/site?select=data&id=eq.live"))
-            a.optJSONObject(0)?.optJSONObject("data")?.let { live = parseLive(it) }
+            a.optJSONObject(0)?.optJSONObject("data")?.let { liveRaw = it; live = parseLive(if (I18n.en) I18n.loc(it) else it) }
         }
     }
 
@@ -398,6 +398,8 @@ object Store {
     fun init(ctx: Context) {
         app = ctx.applicationContext
         isOwner = prefs.getBoolean("owner", false)
+        // idioma: el de la cuenta (se guarda acá al entrar); sin cuenta, el del dispositivo
+        I18n.en = prefs.getString("lang", null)?.let { it == "en" } ?: (java.util.Locale.getDefault().language == "en")
         prefs.getString("session", null)?.let { s ->
             runCatching {
                 val j = JSONObject(s)
@@ -411,7 +413,13 @@ object Store {
     fun published() = titles.filter { it.status != "borrador" }
     fun byId(id: String) = titles.firstOrNull { it.id == id }
 
-    private fun applyCatalog(j: JSONObject) {
+    // lo último que llegó tal cual (en español + campos _en): para cambiar de idioma sin volver a descargar
+    private var lastCatalog: JSONObject? = null
+    private var liveRaw: JSONObject? = null
+
+    private fun applyCatalog(raw: JSONObject) {
+        lastCatalog = raw
+        val j = if (I18n.en) I18n.loc(raw) else raw
         val ts = j.optJSONArray("titles") ?: JSONArray()
         titles = (0 until ts.length()).mapNotNull { k ->
             val r = ts.optJSONObject(k) ?: return@mapNotNull null
@@ -513,7 +521,7 @@ object Store {
      */
     suspend fun signup(email: String, pass: String, name: String = "", avatar: String = ""): Boolean {
         val body = JSONObject().put("email", email).put("password", pass)
-            .put("data", JSONObject().put("name", name).put("avatar", avatar)).toString()
+            .put("data", JSONObject().put("name", name).put("avatar", avatar).put("lang", if (I18n.en) "en" else "es")).toString()
         val r = JSONObject(Api.call("POST", "/auth/v1/signup", body))
         if (r.s("access_token").isNotBlank()) { saveSession(r); refreshUser(); return true }
         return runCatching { login(email, pass); true }.getOrDefault(false)
@@ -589,6 +597,22 @@ object Store {
         }
     }
 
+    /** Cambia el idioma de la app y vuelve a armar el catálogo con los textos de ese idioma. */
+    fun applyLang(en: Boolean) {
+        prefs.edit().putString("lang", if (en) "en" else "es").apply()
+        if (I18n.en == en) return
+        I18n.en = en
+        lastCatalog?.let { runCatching { applyCatalog(it) } }
+        liveRaw?.let { r -> runCatching { live = parseLive(if (en) I18n.loc(r) else r) } }
+    }
+
+    /** Elegido desde la app: se guarda en la cuenta, así vale también en la web y en las otras apps. */
+    suspend fun setLang(en: Boolean) {
+        applyLang(en)
+        val tk = token() ?: return
+        runCatching { Api.call("PUT", "/auth/v1/user", JSONObject().put("data", JSONObject().put("lang", if (en) "en" else "es")).toString(), tk) }
+    }
+
     suspend fun refreshUser() {
         checkOwner()
         val tk = token() ?: return
@@ -597,6 +621,10 @@ object Store {
             val u = JSONObject(Api.call("GET", "/auth/v1/user", token = tk))
             val av = u.optJSONObject("user_metadata")?.s("avatar") ?: ""
             parseProfiles(u.optJSONObject("user_metadata"))
+            // idioma elegido en la cuenta (web, tele o celular)
+            val lg = u.optJSONObject("user_metadata")?.s("lang") ?: ""
+            // cuentas de antes (sin idioma guardado): en español, como siempre
+            applyLang(lg == "en")
             val cur = session
             if (cur != null && cur.avatar != av) {
                 session = cur.copy(avatar = av)
@@ -710,7 +738,7 @@ object Store {
         val p = progress.firstOrNull { it.titleId == t.id }
         if (!t.isSerie) return if (isHttp(t.url)) {
             val res = posResumable(p?.positions?.get("m"))
-            Target(t.url, null, null, if (res) "Continuar" else if (p != null) "Volver a ver" else "Ver", res)
+            Target(t.url, null, null, if (res) L("Continuar", "Continue") else if (p != null) L("Volver a ver", "Watch again") else L("Ver", "Watch"), res)
         } else null
         val eps = t.seasons.filter { !it.soon }.flatMap { s -> s.episodes.filter { it.ready }.map { s to it } }
         if (eps.isEmpty()) return null
@@ -725,7 +753,7 @@ object Store {
             }
         }
         val (s, e) = eps[i]
-        return Target(e.url, s.number, e.number, "${if (cont) "Continuar" else "Ver"} T${s.number}:E${e.number}", cont)
+        return Target(e.url, s.number, e.number, "${if (cont) L("Continuar", "Continue") else L("Ver", "Watch")} ${L("T", "S")}${s.number}:E${e.number}", cont)
     }
 
     /** ¿Se puede "empezar desde el principio"? Solo si lo que se va a reproducir está a medias. */

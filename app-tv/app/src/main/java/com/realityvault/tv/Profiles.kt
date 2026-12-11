@@ -218,7 +218,7 @@ fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null
     var msg by remember { mutableStateOf("") }
     LaunchedEffect(msg) { if (msg.isNotBlank()) { delay(2600); msg = "" } }
     fun newDraft() {
-        if (Store.profiles.size >= 5) { msg = "Podés tener hasta 5 perfiles"; return }
+        if (Store.profiles.size >= 5) { msg = L("Podés tener hasta 5 perfiles", "You can have up to 5 profiles"); return }
         val ch = Store.avatarChoices(); draft = PfDraft(true, Store.newProfileId(), "", ch[Store.profiles.size % ch.size], emptyList()); screen = "avatar"
     }
     LaunchedEffect(Unit) { if (startMode == "new") newDraft() }
@@ -237,7 +237,7 @@ fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null
             val p = Profile(d.id, d.name.trim().take(20), d.avatar, d.likes.take(40))
             val list = Store.profiles.toMutableList(); val i = list.indexOfFirst { it.id == p.id }
             if (i < 0) list += p else list[i] = p
-            runCatching { Store.saveProfiles(list) }.onSuccess { if (d.isNew) enter(p, true) else then() }.onFailure { msg = "No se pudo guardar el perfil" }
+            runCatching { Store.saveProfiles(list) }.onSuccess { if (d.isNew) enter(p, true) else then() }.onFailure { msg = L("No se pudo guardar el perfil", "Couldn't save the profile") }
             busy = false
         }
     }
@@ -258,16 +258,16 @@ fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null
             screen == "avatar" && d != null -> AvatarPicker(d, wide) { if (d.isNew) screen = "name" else screen = "name" }
             screen == "name" && d != null -> NameStep(d, wide, busy,
                 onPick = { screen = "avatar" },
-                onNext = { if (d.name.isBlank()) msg = "Ponele un nombre" else screen = "taste" },
-                onSave = { if (d.name.isBlank()) msg = "Ponele un nombre" else save(d) { draft = null; screen = "pick" } },
+                onNext = { if (d.name.isBlank()) msg = L("Ponele un nombre", "Give it a name") else screen = "taste" },
+                onSave = { if (d.name.isBlank()) msg = L("Ponele un nombre", "Give it a name") else save(d) { draft = null; screen = "pick" } },
                 onDelete = {
                     busy = true
                     scope.launch {
-                        Store.profiles.firstOrNull { it.id == d.id }?.let { runCatching { Store.deleteProfile(it) }.onFailure { msg = "No se pudo eliminar" } }
+                        Store.profiles.firstOrNull { it.id == d.id }?.let { runCatching { Store.deleteProfile(it) }.onFailure { msg = L("No se pudo eliminar", "Couldn't delete") } }
                         draft = null; screen = "pick"; busy = false
                     }
                 })
-            screen == "taste" && d != null -> TastePicker(d, wide, busy) { if (d.name.isBlank()) { msg = "Ponele un nombre"; screen = "name" } else save(d) { draft = null; screen = "pick" } }
+            screen == "taste" && d != null -> TastePicker(d, wide, busy) { if (d.name.isBlank()) { msg = L("Ponele un nombre", "Give it a name"); screen = "name" } else save(d) { draft = null; screen = "pick" } }
             else -> WhoIsWatching(wide, logo,
                 onUse = { p -> enter(p) },
                 onEdit = { p -> draft = PfDraft(false, p.id, p.name, p.avatar, p.likes); screen = "name" },
@@ -348,13 +348,13 @@ private fun WhoIsWatching(wide: Boolean, logo: String, onUse: (Profile) -> Unit,
             BlueScene(Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, (if (wide) .24f else 0f) to Color.Black, (if (wide) .5f else .5f) to Color.Transparent)))
             if (wide) Column(Modifier.align(Alignment.CenterEnd).padding(end = 70.dp).width(420.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Creá hasta 5 perfiles", style = pfText(36, true), textAlign = TextAlign.Center)
-                Text("Cada persona de tu casa va a tener sus propias recomendaciones según lo que le gusta mirar.", style = pfText(17, false, Color.White.copy(alpha = .92f)), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
+                Text(L("Creá hasta 5 perfiles", "Create up to 5 profiles"), style = pfText(36, true), textAlign = TextAlign.Center)
+                Text(L("Cada persona de tu casa va a tener sus propias recomendaciones según lo que le gusta mirar.", "Everyone at home gets their own recommendations based on what they like to watch."), style = pfText(17, false, Color.White.copy(alpha = .92f)), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
             }
         }
 
         // columna de perfiles: el tamaño se anima con escala (sin recargar la foto ni rearmar la pantalla)
-        Text("¿Quién está mirando?", style = pfText(if (wide) 22 else 24, true), modifier = Modifier.padding(start = if (wide) 48.dp else 24.dp, top = if (wide) 34.dp else 56.dp))
+        Text(L("¿Quién está mirando?", "Who's watching?"), style = pfText(if (wide) 22 else 24, true), modifier = Modifier.padding(start = if (wide) 48.dp else 24.dp, top = if (wide) 34.dp else 56.dp))
         val big = 104.dp; val small = if (wide) 56.dp else 72.dp
         Column(Modifier.fillMaxHeight().width(if (wide) 280.dp else 400.dp).padding(start = if (wide) 24.dp else 0.dp, top = 76.dp, bottom = 64.dp)
             .then(if (wide) Modifier else Modifier.fillMaxWidth()).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -366,7 +366,7 @@ private fun WhoIsWatching(wide: Boolean, logo: String, onUse: (Profile) -> Unit,
                     Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
                         if (isF || !wide) PfTap({ onEdit(p) }, Modifier.size(34.dp).graphicsLayer { alpha = if (wide) t else 1f }, onFocus = { focusedId = p.id }) { f ->
                             Box(Modifier.fillMaxSize().background(if (f) Color.White else Color(0xFF2B2B2B), CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(PencilIcon, "Editar", tint = if (f) Color(0xFF111111) else Color.White, modifier = Modifier.size(16.dp))
+                                Icon(PencilIcon, L("Editar", "Edit"), tint = if (f) Color(0xFF111111) else Color.White, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -395,7 +395,7 @@ private fun WhoIsWatching(wide: Boolean, logo: String, onUse: (Profile) -> Unit,
                 }
             }
         }
-        if (onAccount != null) Box(Modifier.align(Alignment.TopEnd).padding(top = if (wide) 26.dp else 50.dp, end = if (wide) 40.dp else 16.dp)) { PfButton("⚙  Mi cuenta", onClick = onAccount) }
+        if (onAccount != null) Box(Modifier.align(Alignment.TopEnd).padding(top = if (wide) 26.dp else 50.dp, end = if (wide) 40.dp else 16.dp)) { PfButton(L("⚙  Mi cuenta", "⚙  My account"), onClick = onAccount) }
         if (logo.isNotBlank()) coil.compose.AsyncImage(logo, null, Modifier.align(Alignment.BottomStart).padding(start = if (wide) 48.dp else 24.dp, bottom = 26.dp).height(18.dp).widthIn(max = 150.dp), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
 
         // al elegir: la foto va al centro, brilla y la pantalla se va a negro
@@ -429,7 +429,7 @@ private fun AvatarPicker(d: PfDraft, wide: Boolean, onDone: () -> Unit) {
         val cx = if (glowX < 0f) constraints.maxWidth * .6f else glowX
         // el brillo sale de atrás de la foto enfocada y tiñe toda la parte de abajo
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(col.copy(alpha = .8f), col.copy(alpha = .35f), col.copy(alpha = .08f), Color.Transparent), center = Offset(cx, h * .6f), radius = h * .75f)))
-        Text("Elegí tu foto", style = pfText(if (wide) 28 else 26, true), modifier = Modifier.padding(start = if (wide) 64.dp else 22.dp, top = if (wide) 44.dp else 60.dp))
+        Text(L("Elegí tu foto", "Choose your photo"), style = pfText(if (wide) 28 else 26, true), modifier = Modifier.padding(start = if (wide) 64.dp else 22.dp, top = if (wide) 44.dp else 60.dp))
         LazyRow(state = list, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (wide) 40.dp else 20.dp),
             contentPadding = PaddingValues(horizontal = if (wide) 64.dp else 24.dp), modifier = Modifier.align(Alignment.Center).offset(y = 24.dp).fillMaxWidth().height(big + 40.dp)) {
             itemsIndexed(all) { i, u ->
@@ -442,7 +442,7 @@ private fun AvatarPicker(d: PfDraft, wide: Boolean, onDone: () -> Unit) {
                 }
             }
         }
-        Text(if (wide) "Elegí con las flechas · OK para confirmar" else "Tocá una foto y tocala de nuevo para elegirla", style = pfText(13, false, Color.White.copy(alpha = .55f)),
+        Text(if (wide) L("Elegí con las flechas · OK para confirmar", "Choose with the arrows · OK to confirm") else L("Tocá una foto y tocala de nuevo para elegirla", "Tap a photo, then tap it again to choose it"), style = pfText(13, false, Color.White.copy(alpha = .55f)),
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp))
     }
 }
@@ -470,11 +470,11 @@ private fun NameStep(d: PfDraft, wide: Boolean, busy: Boolean, onPick: () -> Uni
         PfTap(onPick, Modifier.align(Alignment.TopEnd).padding(top = if (wide) 24.dp else 44.dp, end = if (wide) 44.dp else 16.dp)) { f ->
             Box(contentAlignment = Alignment.BottomCenter) {
                 ProfileAvatar(d.asProfile(), if (wide) 138.dp else 96.dp, Modifier.scale(if (f) 1.06f else 1f).border(if (f) 3.dp else 0.dp, Color.White, CircleShape))
-                if (f) Box(Modifier.offset(y = 14.dp).background(Color.White, RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 3.dp)) { Text("CAMBIAR FOTO", style = pfText(10, true, Color(0xFF111111))) }
+                if (f) Box(Modifier.offset(y = 14.dp).background(Color.White, RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 3.dp)) { Text(L("CAMBIAR FOTO", "CHANGE PHOTO"), style = pfText(10, true, Color(0xFF111111))) }
             }
         }
         Column(Modifier.fillMaxSize().padding(start = if (wide) 56.dp else 22.dp, end = if (wide) 44.dp else 22.dp, top = if (wide) 40.dp else 60.dp, bottom = if (wide) 26.dp else 30.dp)) {
-            Text(if (d.isNew) "¿Cómo se llama el perfil?" else "Editar perfil", style = pfText(if (wide) 26 else 24, true), modifier = Modifier.padding(end = if (wide) 180.dp else 110.dp))
+            Text(if (d.isNew) L("¿Cómo se llama el perfil?", "What's the profile's name?") else L("Editar perfil", "Edit profile"), style = pfText(if (wide) 26 else 24, true), modifier = Modifier.padding(end = if (wide) 180.dp else 110.dp))
             Spacer(Modifier.height(if (wide) 56.dp else 90.dp))
             if (wide) {
                 Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.height(78.dp)) {
@@ -483,7 +483,7 @@ private fun NameStep(d: PfDraft, wide: Boolean, busy: Boolean, onPick: () -> Uni
                 }
             } else {
                 BasicTextField(d.name, { d.name = it.take(20) }, Modifier.fillMaxWidth().focusRequester(field), textStyle = pfText(44, true), singleLine = true, cursorBrush = SolidColor(Color.White),
-                    decorationBox = { inner -> if (d.name.isEmpty()) Text("Nombre", style = pfText(44, true, Color.White.copy(alpha = .28f))); inner() })
+                    decorationBox = { inner -> if (d.name.isEmpty()) Text(L("Nombre", "Name"), style = pfText(44, true, Color.White.copy(alpha = .28f))); inner() })
             }
             Box(Modifier.fillMaxWidth().height(2.dp).background(Color.White.copy(alpha = .8f)))
             Spacer(Modifier.height(16.dp))
@@ -512,11 +512,11 @@ private fun NameStep(d: PfDraft, wide: Boolean, busy: Boolean, onPick: () -> Uni
             }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (d.isNew) PfButton("Siguiente", onClick = onNext)
+                if (d.isNew) PfButton(L("Siguiente", "Next"), onClick = onNext)
                 else {
-                    PfButton(if (busy) "Guardando…" else "Guardar", onClick = onSave)
-                    PfButton("Gustos", onClick = onNext)
-                    if (d.id != "main") PfButton(if (sure) "¿Seguro? Tocá de nuevo" else "Eliminar perfil", danger = true) { if (sure) onDelete() else sure = true }
+                    PfButton(if (busy) L("Guardando…", "Saving…") else L("Guardar", "Save"), onClick = onSave)
+                    PfButton(L("Gustos", "Interests"), onClick = onNext)
+                    if (d.id != "main") PfButton(if (sure) L("¿Seguro? Tocá de nuevo", "Sure? Tap again") else L("Eliminar perfil", "Delete profile"), danger = true) { if (sure) onDelete() else sure = true }
                 }
             }
         }
@@ -567,7 +567,7 @@ private fun TastePicker(d: PfDraft, wide: Boolean, busy: Boolean, onSave: () -> 
         val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
         Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(col.copy(alpha = .5f), col.copy(alpha = .12f), Color.Transparent), center = Offset(w * .95f, h * .35f), radius = w * .6f)))
         Column(Modifier.fillMaxSize().padding(top = if (wide) 30.dp else 56.dp, bottom = 18.dp)) {
-            Text("Elegí hasta $PF_MAX_LIKES títulos que te interesen\npara tener mejores recomendaciones", style = pfText(if (wide) 22 else 20, true), modifier = Modifier.padding(start = if (wide) 48.dp else 18.dp))
+            Text(L("Elegí hasta $PF_MAX_LIKES títulos que te interesen\npara tener mejores recomendaciones", "Pick up to $PF_MAX_LIKES titles you're into\nto get better recommendations"), style = pfText(if (wide) 22 else 20, true), modifier = Modifier.padding(start = if (wide) 48.dp else 18.dp))
             Spacer(Modifier.height(14.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = if (wide) 48.dp else 18.dp)) {
                 itemsIndexed(groups) { gi, (g, _) ->
@@ -611,7 +611,7 @@ private fun TastePicker(d: PfDraft, wide: Boolean, busy: Boolean, onSave: () -> 
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, start = if (wide) 48.dp else 18.dp, end = if (wide) 48.dp else 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                PfButton(if (busy) "Guardando…" else if (d.likes.isEmpty()) "Saltear" else "Listo", primary = d.likes.isNotEmpty()) { if (!busy) onSave() }
+                PfButton(if (busy) L("Guardando…", "Saving…") else if (d.likes.isEmpty()) L("Saltear", "Skip") else L("Listo", "Done"), primary = d.likes.isNotEmpty()) { if (!busy) onSave() }
                 Spacer(Modifier.weight(1f))
                 Text(pfCount(d.likes.size), style = pfText(14, true))
             }
@@ -621,5 +621,5 @@ private fun TastePicker(d: PfDraft, wide: Boolean, busy: Boolean, onSave: () -> 
 
 private fun pfCount(n: Int) = androidx.compose.ui.text.buildAnnotatedString {
     pushStyle(androidx.compose.ui.text.SpanStyle(color = PfYellow)); append("$n"); pop()
-    append(if (n == 1) " título elegido" else " títulos elegidos")
+    append(if (n == 1) L(" título elegido", " title selected") else L(" títulos elegidos", " titles selected"))
 }

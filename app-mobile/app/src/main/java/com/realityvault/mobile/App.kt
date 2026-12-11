@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.alpha
@@ -121,7 +122,7 @@ fun App(nav: Nav, onExit: () -> Unit) {
 internal fun BottomBar(nav: Nav, haze: dev.chrisbanes.haze.HazeState, glass: GlassBackdrop) {
     val shape = RoundedCornerShape(36.dp)
     val thumbShape = RoundedCornerShape(30.dp)
-    val items = listOf(Screen.Home to "Inicio", Screen.Search to "Buscar", Screen.Live to "En vivo", Screen.Mine to "Mi Vault")
+    val items = listOf(Screen.Home to L("Inicio", "Home"), Screen.Search to L("Buscar", "Search"), Screen.Live to L("En vivo", "Live"), Screen.Mine to "Mi Vault")
     val itemW = 84.dp
     val barW = itemW * items.size + 12.dp; val barH = 68.dp
     val idx = items.indexOfFirst { (sc, _) -> nav.top == sc || (sc == Screen.Mine && nav.top is Screen.Account) }
@@ -216,7 +217,7 @@ fun AvatarButton(nav: Nav, modifier: Modifier = Modifier) {
 @Composable
 fun ScreenHeader(title: String, nav: Nav, subtitle: String? = null, back: Boolean = false) {
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (back) { GlassButton(Ic.back, "Volver", { nav.back() }, size = 40.dp); androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp)) }
+        if (back) { GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp); androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(title, style = ts(26, FontWeight.Bold, Color.White))
             if (subtitle != null) Text(subtitle, style = ts(12, color = C.muted))
@@ -236,11 +237,11 @@ fun ClosedScreen(nav: Nav, onExit: () -> Unit) {
                 coil.compose.AsyncImage(Store.siteLogo, null, Modifier.height(54.dp).width(220.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                 androidx.compose.foundation.layout.Spacer(Modifier.height(30.dp))
             }
-            Text("No disponible por ahora", style = ts(24, FontWeight.Bold, Color.White).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+            Text(L("No disponible por ahora", "Not available right now"), style = ts(24, FontWeight.Bold, Color.White).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
             androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
-            Text(Store.closedMsg.ifBlank { "Estamos haciendo cambios. Volvé a intentar más tarde." }, style = ts(15, color = Color(0xFFC6A3B3)).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+            Text(Store.closedMsg.ifBlank { L("Estamos haciendo cambios. Volvé a intentar más tarde.", "We're making some changes. Please try again later.") }, style = ts(15, color = Color(0xFFC6A3B3)).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
             androidx.compose.foundation.layout.Spacer(Modifier.height(30.dp))
-            PillButton("Reintentar", { scope.launch { Store.refreshClosed() } }, icon = null)
+            PillButton(L("Reintentar", "Retry"), { scope.launch { Store.refreshClosed() } }, icon = null)
         }
     }
 }

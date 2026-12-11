@@ -2791,6 +2791,11 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
 }
 @media (max-width:820px){.wps-in input{font-size:16px}.wpm-card{padding:24px 18px 20px;border-radius:20px}.wpm{align-items:end;padding:0}.wpm-card{width:100%;max-height:88dvh;border-radius:22px 22px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}.wpm-seg{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.wpj,.wpr-main,.wpmsg,.wp-pop{animation:none}.player.wp .wps,.wpm-card{transition:none}}
+.ed2-en{border:1px solid var(--line-2,#333);border-radius:12px;padding:14px 16px;display:grid;gap:12px;background:rgba(255,255,255,.02)}
+.ed2-en-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ed2-en-h small{color:var(--muted,#999);font-size:12px}
+.ed2-en .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ed2-en .span2{grid-column:1/-1}
+@media (max-width:700px){.ed2-en .fgrid{grid-template-columns:1fr}}
+.ld-lang{margin-left:auto;background:none;border:1px solid rgba(255,255,255,.25);color:inherit;font:inherit;font-size:13px;border-radius:999px;padding:6px 14px;cursor:pointer}.ld-lang:hover{border-color:#fff}
 </style>
 </head>
 <body>
@@ -2814,6 +2819,7 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
 <input id="filePick" type="file" accept="image/*" hidden>
 <script src="/config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="/i18n.js"></script>
 <script src="/app.js"></script>
 <datalist id="skipLabels"><option value="Saltear intro"><option value="Saltear resumen"><option value="Saltear créditos"><option value="Saltear avance"></datalist>
 </body>

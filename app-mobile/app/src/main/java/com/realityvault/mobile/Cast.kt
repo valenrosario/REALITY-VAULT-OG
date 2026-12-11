@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import android.content.Context
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
@@ -138,6 +139,6 @@ fun CastButton(size: Dp = 40.dp, iconSize: Dp = 24.dp, modifier: Modifier = Modi
     if (!Cast.available) return
     val ctx = LocalContext.current
     Box(modifier.size(size).tap({ Cast.showPicker(ctx) }, .9f), contentAlignment = Alignment.Center) {
-        Icon(Ic.cast, "Transmitir a la TV", tint = if (Cast.session != null) C.accent else Color.White, modifier = Modifier.size(iconSize))
+        Icon(Ic.cast, L("Transmitir a la TV", "Cast to TV"), tint = if (Cast.session != null) C.accent else Color.White, modifier = Modifier.size(iconSize))
     }
 }

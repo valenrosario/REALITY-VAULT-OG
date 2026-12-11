@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.WindowManager
@@ -76,8 +77,8 @@ fun LiveGuideScreen(nav: Nav) {
             item(key = "head") {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("En vivo", style = ts(30, FontWeight.Bold, Color.White))
-                        Text("Como la tele: no se pausa ni se adelanta", style = ts(13, color = Color.White.copy(alpha = .6f)))
+                        Text(L("En vivo", "Live"), style = ts(30, FontWeight.Bold, Color.White))
+                        Text(L("Como la tele: no se pausa ni se adelanta", "Just like TV: no pausing or fast-forwarding"), style = ts(13, color = Color.White.copy(alpha = .6f)))
                     }
                     Box(Modifier.background(Color.White.copy(alpha = .1f), RoundedCornerShape(99.dp)).padding(horizontal = 14.dp, vertical = 7.dp)) {
                         Text(hhmm(now), style = ts(14, FontWeight.Bold, Color.White))
@@ -86,14 +87,14 @@ fun LiveGuideScreen(nav: Nav) {
             }
             if (chans.isEmpty()) item(key = "empty") {
                 Box(Modifier.fillMaxWidth().padding(top = 120.dp, start = 30.dp, end = 30.dp), contentAlignment = Alignment.Center) {
-                    Text("Todavía no hay canales al aire.", style = ts(16, color = Color.White.copy(alpha = .7f)))
+                    Text(L("Todavía no hay canales al aire.", "No channels on air yet."), style = ts(16, color = Color.White.copy(alpha = .7f)))
                 }
             }
             items(chans, key = { it.id }) { ch ->
                 ChannelCard(ch, now, onWatch = {
                     val target = Screen.LiveTv(ch.id)
                     if (Store.session == null) nav.go(Screen.Login(target)) else nav.go(target)
-                }, onFuture = { s -> note = "Se emite a las ${hhmm(s)} · en vivo no se puede adelantar" })
+                }, onFuture = { s -> note = L("Se emite a las ${hhmm(s)} · en vivo no se puede adelantar", "Airs at ${hhmm(s)} · you can't fast-forward live TV") })
             }
         }
         AnimatedVisibility(note.isNotBlank(), Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp), enter = fadeIn(), exit = fadeOut()) {
@@ -114,7 +115,7 @@ private fun ChannelCard(ch: LiveChannel, now: Long, onWatch: () -> Unit, onFutur
         Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (ch.logo.isNotBlank()) Img(ch.logo, Modifier.height(26.dp).widthIn(max = 120.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
             else Text(ch.name, style = ts(17, FontWeight.Bold, Color.White))
-            Text("  ·  Canal ${ch.number}", style = ts(13, color = Color.White.copy(alpha = .55f)))
+            Text(L("  ·  Canal ${ch.number}", "  ·  Channel ${ch.number}"), style = ts(13, color = Color.White.copy(alpha = .55f)))
         }
         // lo que va ahora: imagen grande con el progreso
         Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1E1A26)).tap(onWatch, .97f)) {
@@ -122,7 +123,7 @@ private fun ChannelCard(ch: LiveChannel, now: Long, onWatch: () -> Unit, onFutur
             if (th.isNotBlank()) Img(th, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Transparent, 1f to Color.Black.copy(alpha = .88f))))
             Box(Modifier.align(Alignment.TopStart).padding(12.dp).background(LivePink, RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                Text("● EN VIVO", style = ts(11, FontWeight.Bold, Color.White))
+                Text(L("● EN VIVO", "● LIVE"), style = ts(11, FontWeight.Bold, Color.White))
             }
             Box(Modifier.align(Alignment.Center).size(58.dp).background(Color.Black.copy(alpha = .35f), CircleShape).border(1.5.dp, Color.White.copy(alpha = .7f), CircleShape), contentAlignment = Alignment.Center) {
                 Text("▶", style = ts(22, color = Color.White))
@@ -130,7 +131,7 @@ private fun ChannelCard(ch: LiveChannel, now: Long, onWatch: () -> Unit, onFutur
             if (cur != null) Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
                 val mins = ((cur.third - now) / 60_000L).coerceAtLeast(1)
                 Text(itemTitle(cur.first.item), style = ts(19, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${itemSub(cur.first.item)} · quedan $mins min", style = ts(12.5f, color = Color.White.copy(alpha = .75f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(L("${itemSub(cur.first.item)} · quedan $mins min", "${itemSub(cur.first.item)} · $mins min left"), style = ts(12.5f, color = Color.White.copy(alpha = .75f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val p = ((now - cur.second).toFloat() / (cur.third - cur.second)).coerceIn(0f, 1f)
                 Box(Modifier.padding(top = 9.dp).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .22f), RoundedCornerShape(9.dp))) {
                     Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(LivePink, RoundedCornerShape(9.dp)))
@@ -179,7 +180,7 @@ fun LiveWatchScreen(s: Screen.LiveTv, nav: Nav) {
     }
     BackHandler { nav.back() }
     if (ch == null) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Text("SIN SEÑAL", style = ts(28, FontWeight.Bold, Color.White)) }
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Text(L("SIN SEÑAL", "NO SIGNAL"), style = ts(28, FontWeight.Bold, Color.White)) }
         return
     }
     val sc = remember(ch, Store.titles, Store.live) { buildSched(ch, Store.live?.ads ?: emptyList()) }
@@ -211,7 +212,7 @@ fun LiveWatchScreen(s: Screen.LiveTv, nav: Nav) {
                         Text("✕", style = ts(18, FontWeight.Bold, Color.White))
                     }
                     Spacer(Modifier.weight(1f))
-                    if (chans.size > 1) Text("Deslizá arriba o abajo para cambiar de canal", style = ts(12, color = Color.White.copy(alpha = .7f)))
+                    if (chans.size > 1) Text(L("Deslizá arriba o abajo para cambiar de canal", "Swipe up or down to change channels"), style = ts(12, color = Color.White.copy(alpha = .7f)))
                 }
                 Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
                     .padding(start = 28.dp, end = 28.dp, top = 40.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -222,7 +223,7 @@ fun LiveWatchScreen(s: Screen.LiveTv, nav: Nav) {
                     Spacer(Modifier.width(18.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.background(LivePink, RoundedCornerShape(99.dp)).padding(horizontal = 9.dp, vertical = 3.dp)) { Text("EN VIVO", style = ts(10.5f, FontWeight.Bold, Color.White)) }
+                            Box(Modifier.background(LivePink, RoundedCornerShape(99.dp)).padding(horizontal = 9.dp, vertical = 3.dp)) { Text(L("EN VIVO", "LIVE"), style = ts(10.5f, FontWeight.Bold, Color.White)) }
                             if (cur != null) Text("   ${hhmm(cur.second)} – ${hhmm(cur.third)}", style = ts(12.5f, FontWeight.Bold, Color.White.copy(alpha = .65f)))
                         }
                         if (cur != null) {

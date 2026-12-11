@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.wrapContentSize
@@ -97,23 +98,23 @@ fun GridScreen(nav: Nav, kind: String) {
     }
     val genres = if (kind == "milista" || kind.startsWith("g:")) emptyList() else base.flatMap { it.genres }.distinct().sorted()
     val list = if (genre.isBlank()) base else base.filter { genre in it.genres }
-    val title = when { kind == "series" -> "Series"; kind == "peliculas" -> "Películas"; kind.startsWith("g:") -> kind.removePrefix("g:"); else -> "Mi lista" }
+    val title = when { kind == "series" -> "Series"; kind == "peliculas" -> L("Películas", "Movies"); kind.startsWith("g:") -> kind.removePrefix("g:"); else -> L("Mi lista", "My List") }
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title, nav, "${list.size} título${if (list.size == 1) "" else "s"}", back = true)
+        ScreenHeader(title, nav, "${list.size} ${L("título", "title")}${if (list.size == 1) "" else "s"}", back = true)
         if (genres.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Chip("Todos", genre.isBlank()) { genre = ""; nav.memory.text["genre-$kind"] = "" } }
+            item { Chip(L("Todos", "All"), genre.isBlank()) { genre = ""; nav.memory.text["genre-$kind"] = "" } }
             items(genres) { g -> Chip(g, genre == g) { genre = g; nav.memory.text["genre-$kind"] = g } }
         }
         if (kind == "milista" && Store.session == null) {
             Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(40.dp))
-                Text("Entrá con tu cuenta para guardar series y películas en tu lista.", style = ts(15, color = C.fg2).copy(textAlign = TextAlign.Center))
+                Text(L("Entrá con tu cuenta para guardar series y películas en tu lista.", "Sign in to save series and movies to your list."), style = ts(15, color = C.fg2).copy(textAlign = TextAlign.Center))
                 Spacer(Modifier.height(20.dp))
-                PillButton("Entrar o crear cuenta", { nav.go(Screen.Login()) }, icon = null)
+                PillButton(L("Entrar o crear cuenta", "Sign in or create account"), { nav.go(Screen.Login()) }, icon = null)
             }
         } else if (list.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.TopCenter) {
-                Text(if (kind == "milista") "Todavía no guardaste nada. Tocá + en cualquier título." else "No hay títulos para mostrar.", style = ts(15, color = C.fg2).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 40.dp))
+                Text(if (kind == "milista") L("Todavía no guardaste nada. Tocá + en cualquier título.", "You haven't saved anything yet. Tap + on any title.") else L("No hay títulos para mostrar.", "No titles to show."), style = ts(15, color = C.fg2).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 40.dp))
             }
         } else PosterGrid(list, nav, "$kind-$genre")
     }
@@ -129,8 +130,8 @@ fun CollectionScreen(id: String, nav: Nav) {
     val list = c?.items?.mapNotNull { i -> pub.firstOrNull { it.id == i } } ?: emptyList()
     if (c == null || list.isEmpty()) {
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { Text("Esta colección no está disponible.", style = ts(17, FontWeight.Bold, Color.White)) }
-            Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp)) { GlassButton(Ic.back, "Volver", { nav.back() }, size = 40.dp) }
+            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { Text(L("Esta colección no está disponible.", "This collection isn't available."), style = ts(17, FontWeight.Bold, Color.White)) }
+            Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp)) { GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp) }
         }
         return
     }
@@ -150,13 +151,13 @@ fun CollectionScreen(id: String, nav: Nav) {
                         0f to Color.Black.copy(alpha = .45f), .25f to Color.Transparent, .55f to Color.Transparent, .82f to tint.darken(.35f).copy(alpha = .9f), 1f to tint.darken(.35f)
                     )))
                     Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 22.dp, bottom = 18.dp)) {
-                        Text("COLECCIÓN", style = ts(11, FontWeight.Bold, C.accent).copy(letterSpacing = 2.5.sp))
+                        Text(L("COLECCIÓN", "COLLECTION"), style = ts(11, FontWeight.Bold, C.accent).copy(letterSpacing = 2.5.sp))
                         if (c.logo.isNotBlank()) Img(c.logo, Modifier.padding(top = 8.dp).fillMaxWidth(.75f).height(90.dp), scale = androidx.compose.ui.layout.ContentScale.Fit, alignment = Alignment.BottomStart)
                         else Text(c.name, style = ts(34, FontWeight.Bold, Color.White).copy(lineHeight = 38.sp), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                         if (c.tagline.isNotBlank()) Text(c.tagline, style = ts(14.5f, color = Color.White.copy(alpha = .85f)).copy(lineHeight = 20.sp), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         Text(listOfNotNull(
-                            if (series > 0) "$series serie${if (series == 1) "" else "s"}" else null,
-                            if (movies > 0) "$movies película${if (movies == 1) "" else "s"}" else null
+                            if (series > 0) "$series " + L(if (series == 1) "serie" else "series", "series") else null,
+                            if (movies > 0) "$movies ${L("película", "movie")}${if (movies == 1) "" else "s"}" else null
                         ).joinToString(" · "), style = ts(12.5f, FontWeight.Bold, Color.White.copy(alpha = .65f)), modifier = Modifier.padding(top = 10.dp))
                     }
                 }
@@ -169,7 +170,7 @@ fun CollectionScreen(id: String, nav: Nav) {
                 }
             }
         }
-        Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp)) { GlassButton(Ic.back, "Volver", { nav.back() }, size = 40.dp) }
+        Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp)) { GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp) }
     }
 }
 
@@ -206,14 +207,14 @@ private fun CollItem(n: Int, t: Title, nav: Nav) {
             Box(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 12.dp)) { TitleLogo(t, 170.dp, 52.dp, 18, Alignment.BottomStart) }
             Text("$n", style = ts(13, FontWeight.Bold, Color.White), modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
                 .background(Color.Black.copy(alpha = .55f), RoundedCornerShape(99.dp)).padding(horizontal = 9.dp, vertical = 3.dp))
-            if (t.isSoon) Text("Próximamente", style = ts(11, FontWeight.Bold, C.accent), modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
+            if (t.isSoon) Text(L("Próximamente", "Coming soon"), style = ts(11, FontWeight.Bold, C.accent), modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
                 .background(Color.Black.copy(alpha = .6f), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
         }
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(t.title, style = ts(16, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             ListToggle(t, nav, 34.dp)
         }
-        Text(listOfNotNull(t.kind(), t.year.ifBlank { null }, if (t.isSerie && t.seasons.isNotEmpty()) "${t.seasons.size} temporada${if (t.seasons.size == 1) "" else "s"}" else t.duration.ifBlank { null }).joinToString(" · "),
+        Text(listOfNotNull(t.kind(), t.year.ifBlank { null }, if (t.isSerie && t.seasons.isNotEmpty()) "${t.seasons.size} ${L("temporada", "season")}${if (t.seasons.size == 1) "" else "s"}" else t.duration.ifBlank { null }).joinToString(" · "),
             style = ts(12.5f, color = Color.White.copy(alpha = .6f)), modifier = Modifier.padding(top = 2.dp))
         val txt = t.tagline.ifBlank { t.description }
         if (txt.isNotBlank()) Text(txt, style = ts(13.5f, color = Color.White.copy(alpha = .75f)).copy(lineHeight = 19.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
@@ -228,14 +229,14 @@ fun PersonScreen(name: String, nav: Nav) {
     val photo = Store.published().flatMap { it.cast }.firstOrNull { it.name.equals(name, true) && it.photo.isNotBlank() }?.photo ?: ""
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassButton(Ic.back, "Volver", { nav.back() }, size = 40.dp)
+            GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp)
         }
         PosterGrid(list, nav, "person-$name") {
             Row(Modifier.padding(bottom = 14.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = .14f))) { if (photo.isNotBlank()) Img(photo, Modifier.fillMaxSize()) }
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(name, style = ts(22, FontWeight.Bold, Color.White))
-                    Text("${list.size} título${if (list.size == 1) "" else "s"} en Reality Vault", style = ts(12, color = C.muted))
+                    Text("${list.size} ${L("título", "title")}${if (list.size == 1) "" else "s"} ${L("en", "on")} Reality Vault", style = ts(12, color = C.muted))
                 }
             }
         }
@@ -317,7 +318,7 @@ fun SearchScreen(nav: Nav) {
     val shown = if (n.isBlank()) Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.ifEmpty { pub.sortedByDescending { it.createdAt }.take(12) } else res
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 10.dp)) {
-            Text("Buscar", style = ts(26, FontWeight.Bold, Color.White))
+            Text(L("Buscar", "Search"), style = ts(26, FontWeight.Bold, Color.White))
             Spacer(Modifier.height(12.dp))
             Row(
                 Modifier.fillMaxWidth().height(48.dp).background(Color.White.copy(alpha = .09f), RoundedCornerShape(99.dp)).padding(horizontal = 16.dp),
@@ -326,7 +327,7 @@ fun SearchScreen(nav: Nav) {
                 Icon(Ic.search, null, tint = C.muted, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.weight(1f)) {
-                    if (q.isEmpty()) Text("Títulos, géneros, reparto…", style = ts(15, color = C.faint))
+                    if (q.isEmpty()) Text(L("Títulos, géneros, reparto…", "Titles, genres, cast…"), style = ts(15, color = C.faint))
                     BasicTextField(
                         q, { q = it; nav.memory.text["searchQ"] = it }, singleLine = true,
                         textStyle = ts(15, color = C.fg), cursorBrush = SolidColor(C.accent),
@@ -335,13 +336,13 @@ fun SearchScreen(nav: Nav) {
                         modifier = Modifier.fillMaxWidth().focusRequester(req)
                     )
                 }
-                if (q.isNotEmpty()) Icon(Ic.close, "Borrar", tint = C.muted, modifier = Modifier.size(20.dp).tap({ q = ""; nav.memory.text["searchQ"] = "" }))
+                if (q.isNotEmpty()) Icon(Ic.close, L("Borrar", "Delete"), tint = C.muted, modifier = Modifier.size(20.dp).tap({ q = ""; nav.memory.text["searchQ"] = "" }))
             }
         }
-        if (n.isNotBlank() && res.isEmpty()) Text("No encontramos nada con “$q”.", style = ts(14, color = C.fg2), modifier = Modifier.padding(start = 18.dp, top = 8.dp))
+        if (n.isNotBlank() && res.isEmpty()) Text(L("No encontramos nada con “$q”.", "We didn't find anything for “$q”."), style = ts(14, color = C.fg2), modifier = Modifier.padding(start = 18.dp, top = 8.dp))
         PosterGrid(shown, nav, "search") {
             if (shown.isNotEmpty()) Text(
-                if (n.isBlank()) "Popular ahora" else "${shown.size} resultado${if (shown.size == 1) "" else "s"}",
+                if (n.isBlank()) L("Popular ahora", "Popular now") else "${shown.size} ${L("resultado", "result")}${if (shown.size == 1) "" else "s"}",
                 style = ts(13, FontWeight.Bold, Color.White.copy(alpha = .85f)), modifier = Modifier.padding(bottom = 4.dp)
             )
         }

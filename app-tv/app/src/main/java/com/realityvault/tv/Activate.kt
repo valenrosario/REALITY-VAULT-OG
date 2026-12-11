@@ -74,7 +74,7 @@ fun LoginScreen(s: Screen.Login, nav: Nav) {
             else -> nav.back()
         }
     }
-    if (useEmail || unavailable != null) EmailLogin(nav, ::done, unavailable?.let { "La activación con el celular no funcionó ($it). Entrá con tu email y contraseña." }, required = s.required) { useEmail = false }
+    if (useEmail || unavailable != null) EmailLogin(nav, ::done, unavailable?.let { L("La activación con el celular no funcionó ($it). Entrá con tu email y contraseña.", "Activation with your phone didn't work ($it). Sign in with your email and password.") }, required = s.required) { useEmail = false }
     else ActivateTv(nav, ::done, onEmail = { useEmail = true }, onUnavailable = { unavailable = it }, required = s.required)
 }
 
@@ -85,19 +85,19 @@ fun ActivateTv(nav: Nav, done: () -> Unit, onEmail: () -> Unit, onUnavailable: (
     var secret by remember { mutableStateOf("") }
     var startedAt by remember { mutableLongStateOf(0L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var status by remember { mutableStateOf("Generando código…") }
+    var status by remember { mutableStateOf(L("Generando código…", "Generating code…")) }
     val emailReq = remember { FocusRequester() }
     AutoFocus(emailReq)
 
     // crea un código nuevo (y otro cada vez que vence)
     LaunchedEffect(round) {
-        code = ""; status = "Generando código…"
+        code = ""; status = L("Generando código…", "Generating code…")
         var tries = 0
         while (true) {
             val c = randomCode(); val sc = randomSecret()
             val ok = try { Store.tvCreate(c, sc) } catch (e: Api.HttpError) { if (e.code == 404 || e.code == 400) { onUnavailable("código: error ${e.code} · ${e.message}"); return@LaunchedEffect }; false } catch (e: Exception) { false }
-            if (ok) { code = c; secret = sc; startedAt = System.currentTimeMillis(); status = "Esperando que actives desde el celular…"; break }
-            if (++tries > 4) { status = "Sin conexión. Reintentando…"; delay(4000); tries = 0 }
+            if (ok) { code = c; secret = sc; startedAt = System.currentTimeMillis(); status = L("Esperando que actives desde el celular…", "Waiting for you to activate from your phone…"); break }
+            if (++tries > 4) { status = L("Sin conexión. Reintentando…", "No connection. Retrying…"); delay(4000); tries = 0 }
         }
         // espera a que lo actives desde el celular
         while (true) {
@@ -106,10 +106,10 @@ fun ActivateTv(nav: Nav, done: () -> Unit, onEmail: () -> Unit, onUnavailable: (
             val st = try { Store.tvStatus(code, secret) } catch (e: Exception) { "error" }
             when (st) {
                 "listo" -> {
-                    status = "¡Listo! Entrando…"
+                    status = L("¡Listo! Entrando…", "Done! Signing in…")
                     try { Store.tvFinish(code, secret); done(); return@LaunchedEffect }
-                    catch (e: Api.HttpError) { if (e.code == 404 || e.code == 401 || e.code == 403) { onUnavailable("función tv-login: error ${e.code} · ${e.message}"); return@LaunchedEffect }; status = "No se pudo entrar (${e.code} · ${e.message}). Generando otro código…"; delay(4000); round++; return@LaunchedEffect }
-                    catch (e: Exception) { status = "No se pudo entrar. Generando otro código…"; delay(2500); round++; return@LaunchedEffect }
+                    catch (e: Api.HttpError) { if (e.code == 404 || e.code == 401 || e.code == 403) { onUnavailable("función tv-login: error ${e.code} · ${e.message}"); return@LaunchedEffect }; status = L("No se pudo entrar (${e.code} · ${e.message}). Generando otro código…", "Couldn't sign in (${e.code} · ${e.message}). Generating another code…"); delay(4000); round++; return@LaunchedEffect }
+                    catch (e: Exception) { status = L("No se pudo entrar. Generando otro código…", "Couldn't sign in. Generating another code…"); delay(2500); round++; return@LaunchedEffect }
                 }
                 "vencido" -> { round++; return@LaunchedEffect }
             }
@@ -141,22 +141,22 @@ fun ActivateTv(nav: Nav, done: () -> Unit, onEmail: () -> Unit, onUnavailable: (
             if (Store.siteLogo.isNotBlank()) Img(Store.siteLogo, Modifier.height(26.dp).width(170.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
             else LocalLogo(Modifier.height(26.dp).width(170.dp))
             Spacer(Modifier.height(30.dp))
-            Text("Activá tu tele", style = ts(36, FontWeight.Bold, Color.White))
+            Text(L("Activá tu tele", "Activate your TV"), style = ts(36, FontWeight.Bold, Color.White))
             Spacer(Modifier.height(8.dp))
-            Text("Escaneá el código, creá tu cuenta gratis en segundos y quedás conectado. Sin escribir nada con el control.", style = ts(14, FontWeight.Light, C.fg2))
+            Text(L("Escaneá el código, creá tu cuenta gratis en segundos y quedás conectado. Sin escribir nada con el control.", "Scan the code, create your free account in seconds and you're connected. No typing with the remote."), style = ts(14, FontWeight.Light, C.fg2))
             Spacer(Modifier.height(26.dp))
             Step(1, active = true, pulse = numPulse) {
                 Text(buildAnnotatedString {
-                    append("Escaneá el ")
-                    withStyle(SpanStyle(color = C.accent, fontWeight = FontWeight.Bold)) { append("código QR") }
-                    append(" con la cámara del celular, o entrá a ")
+                    append(L("Escaneá el ", "Scan the "))
+                    withStyle(SpanStyle(color = C.accent, fontWeight = FontWeight.Bold)) { append(L("código QR", "QR code")) }
+                    append(L(" con la cámara del celular, o entrá a ", " with your phone's camera, or go to "))
                     withStyle(SpanStyle(color = C.accent, fontWeight = FontWeight.Bold)) { append("$siteHost/activar") }
                 }, style = ts(14, color = C.fg))
             }
-            Step(2, active = false) { Text("Creá tu cuenta o iniciá sesión.", style = ts(14)) }
+            Step(2, active = false) { Text(L("Creá tu cuenta o iniciá sesión.", "Create your account or sign in."), style = ts(14)) }
             Step(3, active = false) {
                 Column {
-                    Text("Confirmá este código:", style = ts(14))
+                    Text(L("Confirmá este código:", "Confirm this code:"), style = ts(14))
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         (0 until 6).forEach { i ->
@@ -171,13 +171,13 @@ fun ActivateTv(nav: Nav, done: () -> Unit, onEmail: () -> Unit, onUnavailable: (
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    if (code.isNotBlank()) Text("Vence en %d:%02d".format(left / 60, left % 60), style = ts(11, color = C.faint))
+                    if (code.isNotBlank()) Text(L("Vence en %d:%02d", "Expires in %d:%02d").format(left / 60, left % 60), style = ts(11, color = C.faint))
                 }
             }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("Entrar con email y contraseña", onEmail, icon = null, requester = emailReq)
-                if (!required) TextButtonTv("Ahora no", { nav.back() })
+                PillButton(L("Entrar con email y contraseña", "Sign in with email and password"), onEmail, icon = null, requester = emailReq)
+                if (!required) TextButtonTv(L("Ahora no", "Not now"), { nav.back() })
             }
         }
 
@@ -200,7 +200,7 @@ fun ActivateTv(nav: Nav, done: () -> Unit, onEmail: () -> Unit, onUnavailable: (
                 }
             }
             Spacer(Modifier.height(18.dp))
-            Text("Escaneá con la cámara para registrarte", style = ts(14, color = C.fg2))
+            Text(L("Escaneá con la cámara para registrarte", "Scan with your camera to sign up"), style = ts(14, color = C.fg2))
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).background(C.accent.copy(alpha = .4f + .6f * (1f - numPulse)), CircleShape))

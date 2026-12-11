@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -176,7 +177,7 @@ private fun AdminHome(nav: Nav, reload: () -> Unit) {
                         }
                         Column(Modifier.padding(start = 12.dp).weight(1f)) {
                             Text(t.optString("title"), style = ts(14, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("T${s.optInt("number")}:E${e.optInt("number")}" + e.optString("title").let { if (it.isNotBlank()) " · $it" else "" }, style = ts(12, color = C.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${L("T", "S")}${s.optInt("number")}:E${e.optInt("number")}" + e.optString("title").let { if (it.isNotBlank()) " · $it" else "" }, style = ts(12, color = C.muted), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         AButton("Publicar", {
                             e.put("availability", "disponible")
@@ -600,7 +601,7 @@ private fun TitleSeasons(doc: Doc) {
     var askDel by remember { mutableStateOf(false) }
     Column {
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-            items((0 until ss.length()).toList()) { i -> val s = ss.getJSONObject(i); Chip("T${s.optString("number")}" + s.optString("title").let { if (it.isNotBlank()) " · $it" else "" }, i == si) { si = i } }
+            items((0 until ss.length()).toList()) { i -> val s = ss.getJSONObject(i); Chip("${L("T", "S")}${s.optString("number")}" + s.optString("title").let { if (it.isNotBlank()) " · $it" else "" }, i == si) { si = i } }
             item {
                 Chip("+ Temporada", false) {
                     val n = ((0 until ss.length()).maxOfOrNull { ss.getJSONObject(it).optInt("number") } ?: 0) + 1
@@ -884,7 +885,7 @@ private fun AdminColls(nav: Nav) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = .055f)).tap({ nav.go(Screen.Admin("coleccion", c.optString("id"))) }, .99f)) {
                 CollPreview(c.optString("name"), c.optString("tagline"), c.optString("image"), items)
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${items.size} título${if (items.size == 1) "" else "s"}", style = ts(12.5f, color = C.muted), modifier = Modifier.weight(1f))
+                    Text("${items.size} ${L("título", "title")}${if (items.size == 1) "" else "s"}", style = ts(12.5f, color = C.muted), modifier = Modifier.weight(1f))
                     if (i > 0) AButton("↑", { val l = list.toMutableList(); l.add(i - 1, l.removeAt(i)); saveOrder(l) })
                     Spacer(Modifier.width(6.dp))
                     if (i < list.size - 1) AButton("↓", { val l = list.toMutableList(); l.add(i + 1, l.removeAt(i)); saveOrder(l) })
@@ -1186,7 +1187,7 @@ private fun AdminGenres(nav: Nav) {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = .055f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(g, style = ts(15, FontWeight.Bold, Color.White))
-                        Text("$n título${if (n == 1) "" else "s"}", style = ts(12, color = C.muted))
+                        Text("$n ${L("título", "title")}${if (n == 1) "" else "s"}", style = ts(12, color = C.muted))
                     }
                     AButton("Renombrar", { if (!busy) renaming = g })
                     Spacer(Modifier.width(6.dp))

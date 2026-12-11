@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -177,7 +178,7 @@ fun SplashScreen(nav: Nav) {
 
         // --- frase ---
         Text(
-            "TU UNIVERSO DE SERIES Y PELÍCULAS",
+            L("TU UNIVERSO DE SERIES Y PELÍCULAS", "YOUR UNIVERSE OF SERIES AND MOVIES"),
             style = ts(if (COLS == 4) 11 else 15, FontWeight.Light, C.muted).copy(textAlign = TextAlign.Center, letterSpacing = androidx.compose.ui.unit.TextUnit(if (COLS == 4) 2.6f else 4f, androidx.compose.ui.unit.TextUnitType.Sp)),
             modifier = Modifier.offset(0.dp, H / 2 + LOGO_H / 2 + 26.dp).size(W, 30.dp)
                 .graphicsLayer { alpha = clamp01((clock.longValue - 2650f) / 750f) }

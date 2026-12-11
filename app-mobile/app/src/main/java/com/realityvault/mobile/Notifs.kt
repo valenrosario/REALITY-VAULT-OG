@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +46,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /* ---------------- campanita: capítulos nuevos de las series de Mi lista ----------------
-   Cuando en el panel se saca un capítulo de "Próximamente" (o se agrega uno ya disponible) en una
+   Cuando en el panel se saca un capítulo de L("Próximamente", "Coming soon") (o se agrega uno ya disponible) en una
    serie que está en tu lista, aparece un aviso con punto rojo. Se compara con lo que la app ya
    conocía de cada serie, así que la primera vez que ve una serie no avisa de capítulos viejos. */
 
@@ -102,7 +103,7 @@ object Notifs {
 @Composable
 fun BellButton(nav: Nav, size: Dp = 40.dp, iconSize: Dp = 23.dp) {
     Box(Modifier.size(size).tap({ nav.go(Screen.Notifications) }, .9f), contentAlignment = Alignment.Center) {
-        Icon(Ic.bell, "Notificaciones", tint = Color.White, modifier = Modifier.size(iconSize))
+        Icon(Ic.bell, L("Notificaciones", "Notifications"), tint = Color.White, modifier = Modifier.size(iconSize))
         if (Notifs.unread > 0) Box(
             Modifier.align(Alignment.Center).offset(x = 7.dp, y = (-8).dp).size(11.dp)
                 .background(Color(0xFFFF3B47), CircleShape).border(2.dp, Color.Black.copy(alpha = .55f), CircleShape)
@@ -117,13 +118,13 @@ fun NotificationsScreen(nav: Nav) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 18.dp, top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassButton(Ic.back, "Volver", { nav.back() }, size = 40.dp)
-            Text("Notificaciones", style = ts(24, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 14.dp))
+            GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp)
+            Text(L("Notificaciones", "Notifications"), style = ts(24, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 14.dp))
         }
         if (list.isEmpty()) Box(Modifier.fillMaxSize().padding(36.dp), contentAlignment = Alignment.Center) {
             Text(
-                if (Store.session == null) "Entrá con tu cuenta y agregá series a Mi lista: te avisamos acá cuando salga un capítulo nuevo."
-                else "Todavía no hay novedades. Cuando salga un capítulo nuevo de una serie de Mi lista, te avisamos acá.",
+                if (Store.session == null) L("Entrá con tu cuenta y agregá series a Mi lista: te avisamos acá cuando salga un capítulo nuevo.", "Sign in and add series to My List: we'll let you know here when a new episode comes out.")
+                else L("Todavía no hay novedades. Cuando salga un capítulo nuevo de una serie de Mi lista, te avisamos acá.", "Nothing new yet. When a new episode of a series in My List comes out, we'll let you know here."),
                 style = ts(15, color = C.fg2).copy(textAlign = TextAlign.Center)
             )
         } else LazyColumn(contentPadding = PaddingValues(top = 6.dp, bottom = bottom + 24.dp)) {
@@ -136,9 +137,9 @@ fun NotificationsScreen(nav: Nav) {
                         if (img.isNotBlank()) Img(img, Modifier.fillMaxSize()) else Placeholder(t, Modifier.fillMaxSize())
                     }
                     Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                        Text("NUEVO CAPÍTULO", style = ts(10.5f, FontWeight.Bold, C.accent))
+                        Text(L("NUEVO CAPÍTULO", "NEW EPISODE"), style = ts(10.5f, FontWeight.Bold, C.accent))
                         Text(t.title, style = ts(15, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                        Text("T${n.season}:E${n.episode}" + (ep?.title ?: n.epTitle).let { if (it.isNotBlank()) " · $it" else "" },
+                        Text("${L("T", "S")}${n.season}:E${n.episode}" + (ep?.title ?: n.epTitle).let { if (it.isNotBlank()) " · $it" else "" },
                             style = ts(12.5f, color = Color.White.copy(alpha = .7f)), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                     }
                     if (n.at > 0) Spacer(Modifier.width(4.dp))

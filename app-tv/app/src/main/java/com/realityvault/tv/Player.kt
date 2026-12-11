@@ -125,9 +125,9 @@ fun Unavailable(nav: Nav) {
     val req = remember { FocusRequester() }
     AutoFocus(req)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Esta serie no está disponible en este momento.", style = ts(20, FontWeight.Bold, Color.White))
+        Text(L("Esta serie no está disponible en este momento.", "This series isn't available right now."), style = ts(20, FontWeight.Bold, Color.White))
         Spacer(Modifier.height(18.dp))
-        TextButtonTv("Volver", { nav.back() }, requester = req)
+        TextButtonTv(L("Volver", "Back"), { nav.back() }, requester = req)
     }
 }
 
@@ -194,7 +194,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 textTracks = tracks.groups.filter { it.type == M3C.TRACK_TYPE_TEXT && it.length > 0 }.mapIndexed { i, g ->
                     val f = g.getTrackFormat(0)
                     val lang = f.language?.takeIf { it.isNotBlank() && it != "und" }?.let { l -> java.util.Locale.forLanguageTag(l).getDisplayLanguage(java.util.Locale("es")).replaceFirstChar { c -> c.uppercase() } }
-                    TrackOpt(g, f.label?.takeIf { it.isNotBlank() } ?: lang ?: "Subtítulos ${i + 1}", g.isSelected)
+                    TrackOpt(g, f.label?.takeIf { it.isNotBlank() } ?: lang ?: L("Subtítulos ${i + 1}", "Subtitles ${i + 1}"), g.isSelected)
                 }
                 audioTracks = tracks.groups.filter { it.type == M3C.TRACK_TYPE_AUDIO && it.length > 0 }.mapIndexed { i, g ->
                     val f = g.getTrackFormat(0)
@@ -422,7 +422,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             if (pauseDim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = pauseDim)))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .42f to Color.Transparent, .68f to Color.Black.copy(alpha = .55f), 1f to Color.Black.copy(alpha = .88f))))
             Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, end = 48.dp, bottom = 30.dp).fillMaxWidth()) {
-                if (episode != null) Text("T${s.season} · E${episode.number}" + " • " + episode.title.ifBlank { "Episodio ${episode.number}" },
+                if (episode != null) Text("${L("T", "S")}${s.season} · E${episode.number}" + " • " + episode.title.ifBlank { L("Episodio ${episode.number}", "Episode ${episode.number}") },
                     style = ts(13, color = Color.White.copy(alpha = .85f)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     Box(Modifier.weight(1f)) { if (t != null) TitleLogo(t, 300.dp, 44.dp, 26) }
@@ -442,17 +442,17 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                             if (thumb.isNotBlank()) Img(thumb, Modifier.fillMaxSize())
                         }
                         Column(Modifier.widthIn(max = 520.dp)) {
-                            Text(episode?.title?.ifBlank { null } ?: if (episode != null) "Episodio ${episode.number}" else t?.title.orEmpty(), style = ts(18, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val meta = listOfNotNull(if (episode != null) "T${s.season} · E${episode.number}" else null, if (durMs > 0) "${(durMs / 60000).coerceAtLeast(1)} min" else null).joinToString(" · ")
+                            Text(episode?.title?.ifBlank { null } ?: if (episode != null) L("Episodio ${episode.number}", "Episode ${episode.number}") else t?.title.orEmpty(), style = ts(18, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val meta = listOfNotNull(if (episode != null) "${L("T", "S")}${s.season} · E${episode.number}" else null, if (durMs > 0) "${(durMs / 60000).coerceAtLeast(1)} min" else null).joinToString(" · ")
                             if (meta.isNotBlank()) Text(meta, style = ts(13, color = Color.White.copy(alpha = .7f)), modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
                             if (desc.isNotBlank()) Text(desc, style = ts(13, color = Color.White.copy(alpha = .9f)).copy(lineHeight = 19.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(12.dp))
-                            ApplePill("Empezar desde el principio", infoReq) { player.seekTo(0); if (!player.playWhenReady) player.play(); panel = 0; bump() }
+                            ApplePill(L("Empezar desde el principio", "Start from the beginning"), infoReq) { player.seekTo(0); if (!player.playWhenReady) player.play(); panel = 0; bump() }
                         }
                     }
                 } else Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ApplePill("Info", pillReq) { panel = 3 }
-                    if (next != null && t != null) ApplePill("Siguiente episodio", null) { playNext() }
+                    if (next != null && t != null) ApplePill(L("Siguiente episodio", "Next episode"), null) { playNext() }
                 }
             }
             // menú de subtítulos / audio: sale justo arriba de los botones, como en Apple TV
@@ -462,10 +462,10 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                     Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 168.dp).width(250.dp)
                         .shadow(24.dp, shape).background(Color(0xDB26262A), shape).padding(8.dp)
                 ) {
-                    Text(if (panel == 2) "Subtítulos" else "Audio", style = ts(12, color = Color.White.copy(alpha = .55f)), modifier = Modifier.padding(start = 34.dp, top = 6.dp, bottom = 6.dp))
+                    Text(if (panel == 2) L("Subtítulos", "Subtitles") else "Audio", style = ts(12, color = Color.White.copy(alpha = .55f)), modifier = Modifier.padding(start = 34.dp, top = 6.dp, bottom = 6.dp))
                     if (panel == 2) {
                         val selIdx = if (!subsOn) -1 else textTracks.indexOfFirst { it.selected }.let { if (it < 0 && textTracks.isNotEmpty()) 0 else it }
-                        SubRow("Desactivados", selIdx < 0, if (selIdx < 0) menuReq else null) { pickSub(null); panel = 1 }
+                        SubRow(L("Desactivados", "Off"), selIdx < 0, if (selIdx < 0) menuReq else null) { pickSub(null); panel = 1 }
                         textTracks.forEachIndexed { i, o -> SubRow(o.label, i == selIdx, if (i == selIdx) menuReq else null) { pickSub(o); panel = 1 } }
                     } else {
                         val selIdx = audioTracks.indexOfFirst { it.selected }.coerceAtLeast(0)
@@ -479,12 +479,12 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             LaunchedEffect(Unit) { AutoFocusOnce(retryReq) }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .78f)), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("No se pudo reproducir este video.", style = ts(22, FontWeight.Bold, Color.White))
-                    Text("Revisá la conexión de la tele y probá de nuevo.", style = ts(15, color = C.fg2), modifier = Modifier.padding(top = 6.dp))
+                    Text(L("No se pudo reproducir este video.", "Couldn't play this video."), style = ts(22, FontWeight.Bold, Color.White))
+                    Text(L("Revisá la conexión de la tele y probá de nuevo.", "Check the TV's connection and try again."), style = ts(15, color = C.fg2), modifier = Modifier.padding(top = 6.dp))
                     Spacer(Modifier.height(22.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        PillButton("Reintentar", { failed = false; buffering = true; player.prepare(); player.play() }, requester = retryReq)
-                        TextButtonTv("Volver", { nav.back() })
+                        PillButton(L("Reintentar", "Retry"), { failed = false; buffering = true; player.prepare(); player.play() }, requester = retryReq)
+                        TextButtonTv(L("Volver", "Back"), { nav.back() })
                     }
                 }
             }
@@ -672,14 +672,14 @@ private fun NextEpisodeCard(t: Title, next: Pair<Season, Episode>, remainMs: Lon
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Siguiente episodio · en $secs s", style = ts(11, color = Color.White.copy(alpha = .7f)))
+                Text(L("Siguiente episodio · en $secs s", "Next episode · in $secs s"), style = ts(11, color = Color.White.copy(alpha = .7f)))
                 Text(
-                    "T${next.first.number}:E${ep.number}" + (if (ep.title.isNotBlank()) " · ${ep.title}" else ""),
+                    "${L("T", "S")}${next.first.number}:E${ep.number}" + (if (ep.title.isNotBlank()) " · ${ep.title}" else ""),
                     style = ts(14, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)
                 )
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PlayPill("Reproducir ahora", null, req) { onPlay() }
-                    Text("Atrás: cancelar", style = ts(10, color = Color.White.copy(alpha = .55f)), modifier = Modifier.padding(start = 10.dp))
+                    PlayPill(L("Reproducir ahora", "Play now"), null, req) { onPlay() }
+                    Text(L("Atrás: cancelar", "Back: cancel"), style = ts(10, color = Color.White.copy(alpha = .55f)), modifier = Modifier.padding(start = 10.dp))
                 }
             }
         }

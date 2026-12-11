@@ -25,7 +25,7 @@ import java.security.MessageDigest
 /* ======================================================================
    Sistema de actualizaciones (APK fuera de la Play Store)
    ------------------------------------------------------------------------
-   La app NUNCA decide sola cuál es "la última versión": todo sale de un
+   La app NUNCA decide sola cuál es L("la última versión", "the latest version"): todo sale de un
    manifiesto JSON remoto (BuildConfig.UPDATE_URL). Publicar una versión
    nueva es, de este lado, solo actualizar ese JSON — el código del
    updater no cambia.
@@ -116,7 +116,7 @@ object Updater {
             try {
                 val url = BuildConfig.UPDATE_URL
                 if (url.isBlank()) {
-                    if (manual) lastResult = "El servidor de actualizaciones no está configurado."
+                    if (manual) lastResult = L("El servidor de actualizaciones no está configurado.", "The update server isn't set up.")
                     return@withContext
                 }
                 val j = JSONObject(httpGetJson(url))
@@ -130,17 +130,17 @@ object Updater {
                 )
                 prefs.edit().putLong("lastCheck", System.currentTimeMillis()).apply()
                 if (info.versionCode <= 0 || info.apkUrl.isBlank()) {
-                    if (manual) lastResult = "No se pudo leer la información de la última versión."
+                    if (manual) lastResult = L("No se pudo leer la información de la última versión.", "Couldn't read the latest version's info.")
                     return@withContext
                 }
                 if (ignoreVersion || info.versionCode > BuildConfig.VERSION_CODE) {
                     available = info
-                    if (manual) lastResult = if (ignoreVersion) "Simulación: mostrando el aviso con la versión publicada (${info.versionName})." else "Hay una versión nueva disponible: ${info.versionName}."
+                    if (manual) lastResult = if (ignoreVersion) "Simulación: mostrando el aviso con la versión publicada (${info.versionName})." else L("Hay una versión nueva disponible: ${info.versionName}.", "A new version is available: ${info.versionName}.")
                 } else {
-                    if (manual) lastResult = "Ya tenés instalada la última versión (${BuildConfig.VERSION_NAME})."
+                    if (manual) lastResult = L("Ya tenés instalada la última versión (${BuildConfig.VERSION_NAME}).", "You already have the latest version (${BuildConfig.VERSION_NAME}).")
                 }
             } catch (e: Exception) {
-                if (manual) lastResult = "No se pudo comprobar: revisá la conexión a internet."
+                if (manual) lastResult = L("No se pudo comprobar: revisá la conexión a internet.", "Couldn't check: check your internet connection.")
                 // si no es manual, queda en silencio — nunca bloquea ni molesta al usuario
             }
         } } finally { checking = false }
@@ -196,20 +196,20 @@ object Updater {
                             }
                         }
                     }
-                    if (total > 0 && read != total) throw Exception("La descarga quedó incompleta.")
+                    if (total > 0 && read != total) throw Exception(L("La descarga quedó incompleta.", "The download is incomplete."))
                 } finally {
                     c.disconnect()
                 }
 
                 download = DownloadState.Verifying
                 if (info.sha256.isNotBlank() && !sha256(out).equals(info.sha256, ignoreCase = true)) {
-                    throw Exception("El archivo descargado no coincide con el publicado (verificación fallida).")
+                    throw Exception(L("El archivo descargado no coincide con el publicado (verificación fallida).", "The downloaded file doesn't match the published one (verification failed)."))
                 }
                 // Confirma que el APK descargado es de ESTA app antes de ofrecer instalarlo.
                 val pkgInfo = app.packageManager.getPackageArchiveInfo(out.absolutePath, 0)
-                    ?: throw Exception("El archivo descargado no es un APK válido.")
+                    ?: throw Exception(L("El archivo descargado no es un APK válido.", "The downloaded file isn't a valid APK."))
                 if (pkgInfo.packageName != app.packageName) {
-                    throw Exception("El archivo descargado no corresponde a esta aplicación.")
+                    throw Exception(L("El archivo descargado no corresponde a esta aplicación.", "The downloaded file isn't for this app."))
                 }
 
                 apkFile = out
@@ -221,8 +221,8 @@ object Updater {
                 out.delete()
                 val msg = when {
                     e.message?.contains("ENOSPC", true) == true || e.message?.contains("No space", true) == true ->
-                        "No hay espacio suficiente para descargar la actualización."
-                    else -> e.message ?: "No se pudo descargar la actualización."
+                        L("No hay espacio suficiente para descargar la actualización.", "There isn't enough space to download the update.")
+                    else -> e.message ?: L("No se pudo descargar la actualización.", "Couldn't download the update.")
                 }
                 download = DownloadState.Failed(msg)
             }

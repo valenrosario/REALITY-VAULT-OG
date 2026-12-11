@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.layout.positionInParent
@@ -109,30 +110,30 @@ fun recommended(): List<Title> = Store.recommendedTitles()
 
 private fun tabMatch(tab: String): (Title) -> Boolean = when (tab) {
     "Series" -> { t -> t.isSerie }
-    "Películas" -> { t -> !t.isSerie }
-    "Para vos" -> { _ -> true }
+    L("Películas", "Movies") -> { t -> !t.isSerie }
+    L("Para vos", "For you") -> { _ -> true }
     else -> { t -> tab in t.genres }
 }
 
-fun homeRows(tab: String = "Para vos"): List<RowSpec> {
-    if (tab != "Para vos") return tabRows(tab)
+fun homeRows(tab: String = L("Para vos", "For you")): List<RowSpec> {
+    if (tab != L("Para vos", "For you")) return tabRows(tab)
     val pub = Store.published()
     val rows = mutableListOf<RowSpec>()
     val cont = Store.progress.mapNotNull { p -> Store.byId(p.titleId)?.takeIf { it.status != "borrador" } }
-    if (cont.isNotEmpty()) rows += RowSpec("cont", "Seguir viendo", "wide", cont)
+    if (cont.isNotEmpty()) rows += RowSpec("cont", L("Seguir viendo", "Continue Watching"), "wide", cont)
     val rec = recommended()
-    if (rec.isNotEmpty()) rows += RowSpec("rec", (if (Store.profiles.size > 1) "Recomendado para ${Store.profile?.name}" else "Recomendado para vos"), "poster", rec)
+    if (rec.isNotEmpty()) rows += RowSpec("rec", (if (Store.profiles.size > 1) L("Recomendado para ${Store.profile?.name}", "Recommended for ${Store.profile?.name}") else L("Recomendado para vos", "Recommended for you")), "poster", rec)
     val top = Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.take(10)
-    if (top.isNotEmpty()) rows += RowSpec("top", "Top 10 de la semana", "top", top)
+    if (top.isNotEmpty()) rows += RowSpec("top", L("Top 10 de la semana", "Top 10 this week"), "top", top)
     val list = Store.myList.mapNotNull { id -> pub.firstOrNull { it.id == id } }
-    if (list.isNotEmpty()) rows += RowSpec("list", "Mi lista", "wide", list)
+    if (list.isNotEmpty()) rows += RowSpec("list", L("Mi lista", "My List"), "wide", list)
     val rest = mutableListOf<RowSpec>()
     val feat = pub.filter { it.featured }
-    if (feat.isNotEmpty()) rest += RowSpec("feat", "Destacados", "poster", feat)
+    if (feat.isNotEmpty()) rest += RowSpec("feat", L("Destacados", "Featured"), "poster", feat)
     val newest = pub.sortedByDescending { it.createdAt }.take(20)
-    if (newest.isNotEmpty()) rest += RowSpec("new", "Novedades", "poster", newest)
+    if (newest.isNotEmpty()) rest += RowSpec("new", L("Novedades", "New releases"), "poster", newest)
     val series = pub.filter { it.isSerie }; if (series.isNotEmpty()) rest += RowSpec("series", "Series", "poster", series)
-    val movies = pub.filter { !it.isSerie }; if (movies.isNotEmpty()) rest += RowSpec("movies", "Películas", "poster", movies)
+    val movies = pub.filter { !it.isSerie }; if (movies.isNotEmpty()) rest += RowSpec("movies", L("Películas", "Movies"), "poster", movies)
     pub.flatMap { t -> t.genres.map { it to t } }.groupBy({ it.first }, { it.second })
         .entries.sortedByDescending { it.value.size }.take(8)
         .forEach { (g, l) -> rest += RowSpec("g-$g", g, "poster", l) }
@@ -169,15 +170,15 @@ private fun tabRows(tab: String): List<RowSpec> {
     val pub = Store.published().filter(match)
     val rows = mutableListOf<RowSpec>()
     val cont = Store.progress.mapNotNull { p -> Store.byId(p.titleId)?.takeIf { it.status != "borrador" && match(it) } }
-    if (cont.isNotEmpty()) rows += RowSpec("cont", "Seguir viendo", "wide", cont)
+    if (cont.isNotEmpty()) rows += RowSpec("cont", L("Seguir viendo", "Continue Watching"), "wide", cont)
     val rec = recommended().filter(match)
-    if (rec.size >= 3) rows += RowSpec("rec", (if (Store.profiles.size > 1) "Recomendado para ${Store.profile?.name}" else "Recomendado para vos"), "poster", rec)
+    if (rec.size >= 3) rows += RowSpec("rec", (if (Store.profiles.size > 1) L("Recomendado para ${Store.profile?.name}", "Recommended for ${Store.profile?.name}") else L("Recomendado para vos", "Recommended for you")), "poster", rec)
     val top = Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.take(10)
-    if (top.size >= 3) rows += RowSpec("top", "Top 10 de la semana", "top", top)
+    if (top.size >= 3) rows += RowSpec("top", L("Top 10 de la semana", "Top 10 this week"), "top", top)
     val newest = pub.sortedByDescending { it.createdAt }.take(20)
-    if (newest.isNotEmpty()) rows += RowSpec("new", "Novedades", "poster", newest)
+    if (newest.isNotEmpty()) rows += RowSpec("new", L("Novedades", "New releases"), "poster", newest)
     val feat = pub.filter { it.featured }
-    if (feat.isNotEmpty()) rows += RowSpec("feat", "Destacados", "poster", feat)
+    if (feat.isNotEmpty()) rows += RowSpec("feat", L("Destacados", "Featured"), "poster", feat)
     pub.flatMap { t -> t.genres.filter { it != tab }.map { it to t } }.groupBy({ it.first }, { it.second })
         .entries.filter { it.value.size >= 2 }.sortedByDescending { it.value.size }.take(8)
         .forEach { (g, l) -> rows += RowSpec("g-$g", g, "poster", l) }
@@ -195,7 +196,7 @@ private fun tabRows(tab: String): List<RowSpec> {
 
 /** Pestañas de arriba: "Para vos" + Series, Películas y los géneros con más títulos. */
 private fun homeTabs(): List<String> =
-    listOf("Para vos", "Series", "Películas") + Store.published().flatMap { it.genres }.groupingBy { it }.eachCount()
+    listOf(L("Para vos", "For you"), "Series", L("Películas", "Movies")) + Store.published().flatMap { it.genres }.groupingBy { it }.eachCount()
         .entries.sortedByDescending { it.value }.take(8).map { it.key }
 
 /** Logo a la izquierda; transmitir, novedades y perfil a la derecha. */
@@ -310,10 +311,10 @@ private fun Tabs(tabs: List<String>, selected: String, onSelect: (String) -> Uni
 fun HomeScreen(nav: Nav) {
     if (!Store.loaded) { Loading(); return }
     val tabs = homeTabs()
-    var tab by remember { mutableStateOf(nav.memory.text["homeTab"]?.takeIf { it in tabs } ?: "Para vos") }
+    var tab by remember { mutableStateOf(nav.memory.text["homeTab"]?.takeIf { it in tabs } ?: L("Para vos", "For you")) }
     val all = remember(tab, Store.titles, Store.banners) { slides(tabMatch(tab)) }
     val rows = remember(tab, Store.titles, Store.myList, Store.progress, Store.colls, Store.top10, Store.featRows) { homeRows(tab) }
-    if (Store.published().isEmpty()) { Empty("Todavía no hay títulos publicados."); return }
+    if (Store.published().isEmpty()) { Empty(L("Todavía no hay títulos publicados.", "No titles published yet.")); return }
     val pillState = remember { TabsPill() }
     val listState = nav.memory.list("home")
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -371,7 +372,7 @@ private fun Hero(all: List<Slide>, nav: Nav) {
                     else TitleLogo(t, (cfg.screenWidthDp * .74f).dp, 118.dp, 40)
                     val meta = listOfNotNull(
                         t.rating.ifBlank { null },
-                        if (t.isSerie) t.seasons.size.takeIf { it > 0 }?.let { "$it temporada${if (it == 1) "" else "s"}" } else t.duration.ifBlank { t.year.ifBlank { null } }
+                        if (t.isSerie) t.seasons.size.takeIf { it > 0 }?.let { "$it ${L("temporada", "season")}${if (it == 1) "" else "s"}" } else t.duration.ifBlank { t.year.ifBlank { null } }
                     )
                     if (meta.isNotEmpty()) Text(meta.joinToString("     "), style = ts(14, color = Color.White.copy(alpha = .8f)), modifier = Modifier.padding(top = 18.dp))
                     if (slide.text.isNotBlank()) Text(
@@ -405,7 +406,7 @@ fun ListToggle(t: Title, nav: Nav, size: androidx.compose.ui.unit.Dp = 46.dp) {
     androidx.compose.foundation.layout.Box(
         Modifier.size(size).tap({ if (Store.session == null) nav.go(Screen.Login()) else scope.launch { Store.toggleList(t.id) } }, .9f)
             .clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x9C3C3C42))
-            .semantics { this.contentDescription = if (liked) "Quitar de Mi lista" else "Agregar a Mi lista" },
+            .semantics { this.contentDescription = if (liked) L("Quitar de Mi lista", "Remove from My List") else L("Agregar a Mi lista", "Add to My List") },
         contentAlignment = Alignment.Center
     ) { com.realityvault.tv.LikeHeart(liked, size * .46f) }
 }
@@ -454,7 +455,7 @@ fun WideCard(t: Title, p: com.realityvault.tv.Progress?, modifier: Modifier = Mo
         if (t.wide.isNotBlank()) Img(t.wide, Modifier.fillMaxSize()) else Placeholder(t, Modifier.fillMaxSize())
         if (p != null) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color.Transparent, 1f to Color.Black.copy(alpha = .75f))))
-            if (p.season != null) Text("T${p.season}:E${p.episode}", style = ts(10.5f, FontWeight.Bold, Color.White), modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 16.dp))
+            if (p.season != null) Text("${L("T", "S")}${p.season}:E${p.episode}", style = ts(10.5f, FontWeight.Bold, Color.White), modifier = Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 16.dp))
             val frac = p.positions[com.realityvault.tv.posKey(p.season, p.episode)]?.let { (tt, d) -> if (d > 0) (tt.toFloat() / d).coerceIn(0f, 1f) else null } ?: .45f
             Box(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 10.dp, bottom = 8.dp).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .35f), RoundedCornerShape(9.dp))) {
                 Box(Modifier.fillMaxWidth(frac).height(3.dp).background(Color.White, RoundedCornerShape(9.dp)))
@@ -491,11 +492,11 @@ fun CollFull(r: RowSpec, nav: Nav, tab: String) {
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Transparent, .6f to Color.Transparent, 1f to Color.Black.copy(alpha = .4f))))
         Column(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().tap({ nav.go(Screen.Collection(c.id)) }, 1f).padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
-                Text("COLECCIÓN", style = ts(10.5f, FontWeight.Bold, Color.White.copy(alpha = .8f)).copy(letterSpacing = 2.5.sp))
+                Text(L("COLECCIÓN", "COLLECTION"), style = ts(10.5f, FontWeight.Bold, Color.White.copy(alpha = .8f)).copy(letterSpacing = 2.5.sp))
                 if (c.logo.isNotBlank()) Img(c.logo, Modifier.padding(top = 8.dp).fillMaxWidth(.65f).height(64.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
                 else Text(c.name, style = ts(26, FontWeight.Bold, Color.White).copy(lineHeight = 29.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                 if (c.tagline.isNotBlank()) Text(c.tagline, style = ts(13.5f, color = Color.White.copy(alpha = .88f)).copy(lineHeight = 19.sp), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                Text("Ver colección", style = ts(13, FontWeight.Bold, Color.Black),
+                Text(L("Ver colección", "See collection"), style = ts(13, FontWeight.Bold, Color.Black),
                     modifier = Modifier.padding(top = 14.dp).background(Color.White, RoundedCornerShape(99.dp)).padding(horizontal = 18.dp, vertical = 9.dp))
             }
             LazyRow(
@@ -553,11 +554,11 @@ private fun CollBanner(r: RowSpec, nav: Nav) {
             // difuminado del lado izquierdo, donde va el texto
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to bg, .30f to bg.copy(alpha = .96f), .46f to bg.copy(alpha = .78f), .62f to bg.copy(alpha = .38f), .80f to bg.copy(alpha = .08f), 1f to Color.Transparent)))
             Column(Modifier.align(Alignment.CenterStart).padding(start = 20.dp).fillMaxWidth(.56f)) {
-                Text("COLECCIÓN", style = ts(9.5f, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
+                Text(L("COLECCIÓN", "COLLECTION"), style = ts(9.5f, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
                 Text(c.name, style = ts(21, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 if (c.tagline.isNotBlank()) Text(c.tagline, style = ts(11, color = Color.White.copy(alpha = .75f)), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
                 Text(
-                    "Ver colección", style = ts(11.5f, FontWeight.Bold, Color.Black),
+                    L("Ver colección", "See collection"), style = ts(11.5f, FontWeight.Bold, Color.Black),
                     modifier = Modifier.padding(top = 10.dp).background(Color.White, RoundedCornerShape(99.dp)).padding(horizontal = 14.dp, vertical = 7.dp)
                 )
             }
@@ -575,6 +576,6 @@ fun Loading() {
 @Composable
 fun Empty(msg: String) {
     Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-        Text(if (Store.offline) "Sin conexión a internet. Revisá tu red." else msg, style = ts(17, color = C.fg2).copy(textAlign = TextAlign.Center))
+        Text(if (Store.offline) L("Sin conexión a internet. Revisá tu red.", "No internet connection. Check your network.") else msg, style = ts(17, color = C.fg2).copy(textAlign = TextAlign.Center))
     }
 }

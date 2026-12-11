@@ -78,7 +78,7 @@ object LiveUi { var lastId: String? = null; var back = false }
 private fun contTitle(ch: LiveChannel, cells: List<Cell>): String {
     if (ch.guideTitle.isNotBlank()) return ch.guideTitle.trim()
     val n = cells.size
-    return if (n >= 6 && cells.count { it.third - it.second < 15 * 60_000L }.toDouble() / n >= .7) "Las mejores performances 24hs" else ""
+    return if (n >= 6 && cells.count { it.third - it.second < 15 * 60_000L }.toDouble() / n >= .7) L("Las mejores performances 24hs", "The best performances 24/7") else ""
 }
 
 /** Nombre del canal con la primera palabra en negrita ("vevo pop"). */
@@ -108,7 +108,7 @@ fun LiveGuide(nav: Nav, firstReq: FocusRequester) {
     LaunchedEffect(Unit) { while (true) { Store.refreshLive(); delay(60_000) } }
     if (chans.isEmpty()) {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            Text("Todavía no hay canales. Se crean desde el panel web, en la sección Canales en vivo.", style = ts(20, color = DescGray))
+            Text(L("Todavía no hay canales. Se crean desde el panel web, en la sección Canales en vivo.", "No channels yet. They're created in the web panel, under Live channels."), style = ts(20, color = DescGray))
         }
         return
     }
@@ -179,8 +179,8 @@ fun LiveGuide(nav: Nav, firstReq: FocusRequester) {
                     val r = rows.firstOrNull { it.ch.id == id } ?: sel
                     val c = r.cur
                     val title = if (r.cont.isNotBlank()) r.cont else c?.let { itemTitle(it.first.item) } ?: r.ch.name
-                    val desc = if (c == null) "Sin programación" else if (r.cont.isNotBlank()) itemTitle(c.first.item) + " · " + itemSub(c.first.item)
-                        else itemSub(c.first.item) + "\n" + (if (now in c.second until c.third) "Ahora hasta las ${hhmm(c.third)}" else "A las ${hhmm(c.second)}")
+                    val desc = if (c == null) L("Sin programación", "No schedule") else if (r.cont.isNotBlank()) itemTitle(c.first.item) + " · " + itemSub(c.first.item)
+                        else itemSub(c.first.item) + "\n" + (if (now in c.second until c.third) L("Ahora hasta las ${hhmm(c.third)}", "Now until ${hhmm(c.third)}") else L("A las ${hhmm(c.second)}", "At ${hhmm(c.second)}"))
                     Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                         Text(title, style = ts(25, color = Color.White).copy(lineHeight = 26.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(desc, style = ts(25, color = DescGray).copy(lineHeight = 26.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -207,7 +207,7 @@ fun LiveGuide(nav: Nav, firstReq: FocusRequester) {
 private fun epLabel(it: LiveItem): String {
     if (it.titleId.isBlank() || it.season <= 0) return itemSub(it).ifBlank { itemTitle(it) }
     val ep = Store.byId(it.titleId)?.seasons?.firstOrNull { s -> s.number == it.season }?.episodes?.firstOrNull { e -> e.number == it.episode }
-    return ep?.title?.takeIf { x -> x.isNotBlank() } ?: "T${it.season} · E${it.episode}"
+    return ep?.title?.takeIf { x -> x.isNotBlank() } ?: "${L("T", "S")}${it.season} · E${it.episode}"
 }
 
 /** Una fila de la guía: el canal y sus programas, cada uno tan ancho como lo que dura. */
@@ -225,7 +225,7 @@ private fun GuideLine(r: RowData, on: Boolean, now: Long, areaW: Dp, rowH: Dp, l
         Box(Modifier.width(areaW + 40.dp).fillMaxHeight()) {
             if (r.cont.isNotBlank() || r.cells.isEmpty()) {
                 Box(Modifier.fillMaxSize().background(bg), contentAlignment = Alignment.CenterStart) {
-                    Text(r.cont.ifBlank { "Sin programación" }, style = txt, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp))
+                    Text(r.cont.ifBlank { L("Sin programación", "No schedule") }, style = txt, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp))
                 }
             } else {
                 // 2 horas a lo ancho; ningún programa queda más angosto que su nombre corto
@@ -265,7 +265,7 @@ fun LiveWatch(s: Screen.LiveTv, nav: Nav) {
     var chId by remember { mutableStateOf(s.channelId) }
     val ch = chans.firstOrNull { it.id == chId } ?: chans.firstOrNull()
     if (ch == null) {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Text("SIN SEÑAL", style = TextStyle(fontFamily = CcFont, fontSize = 40.sp, color = Color.White)) }
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) { Text(L("SIN SEÑAL", "NO SIGNAL"), style = TextStyle(fontFamily = CcFont, fontSize = 40.sp, color = Color.White)) }
         return
     }
     LaunchedEffect(ch.id) { LiveUi.lastId = ch.id }
@@ -310,8 +310,8 @@ fun LiveWatch(s: Screen.LiveTv, nav: Nav) {
                 Spacer(Modifier.width(28.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.background(Color(0xFFFF3D8B), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 3.dp)) { Text(if (inPod) "TANDA" else "EN VIVO", style = ts(12, FontWeight.Bold, Color.White)) }
-                        if (cur != null) Text(if (inPod) "   A continuación, ${hhmm(cur.second)}" else "   ${hhmm(cur.second)} – ${hhmm(cur.third)}", style = ts(14, FontWeight.Bold, C.muted))
+                        Box(Modifier.background(Color(0xFFFF3D8B), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 3.dp)) { Text(if (inPod) L("TANDA", "BREAK") else L("EN VIVO", "LIVE"), style = ts(12, FontWeight.Bold, Color.White)) }
+                        if (cur != null) Text(if (inPod) L("   A continuación, ${hhmm(cur.second)}", "   Up next, ${hhmm(cur.second)}") else "   ${hhmm(cur.second)} – ${hhmm(cur.third)}", style = ts(14, FontWeight.Bold, C.muted))
                     }
                     if (cur != null) {
                         Text(itemTitle(cur.first.item), style = ts(28, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 6.dp))

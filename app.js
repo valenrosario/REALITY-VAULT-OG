@@ -1116,6 +1116,7 @@ function renderCatalog(){
       </div>
       <label class="cat-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="adminFilter" placeholder="Filtrar por título" value="${esc(S.adminFilter)}"></label>
       <div class="spacer"></div>
+      <button class="btn btn-line btn-sm" data-en-all title="Completa con traducción automática los textos en inglés que falten (títulos, descripciones y capítulos)">Traducir todo al inglés</button>
       <button class="btn-new" data-nuevo-open><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M12 5v14M5 12h14"/></svg>Nuevo</button>
     </div>
     <div class="cat-stats"><div><b>${ser.length}</b>series</div><div><b>${mov.length}</b>películas</div><div><b>${ser.reduce((n,t)=>n+epCount(t),0)}</b>episodios</div><div><b>${S.titles.filter(t=>t.status==='borrador').length}</b>borradores</div>${S.titles.some(t=>!(t.description||'').trim())?`<button class="adm-ghost" data-fill-desc>Completar ${S.titles.filter(t=>!(t.description||'').trim()).length} descripciones</button>`:''}</div>
@@ -1154,6 +1155,7 @@ function renderEditor(){
       <div class="fgrid ed2-info">
         <label class="field span2"><span>Frase corta</span><input class="input" id="f-tagline" data-k="tagline" value="${esc(E.tagline)}" placeholder="Una línea que aparece bajo el título"></label>
         <label class="field span2"><span>Descripción</span><textarea class="textarea" id="f-desc" data-k="description">${esc(E.description)}</textarea></label>
+        ${enBox(E)}
         <div class="ed2-small span2">
         <label class="field"><span>Año</span><input class="input" id="f-year" data-k="year" inputmode="numeric" value="${esc(E.year)}"></label>
         ${isSerie?`<label class="field"><span>Hasta (opcional)</span><input class="input" id="f-yearend" data-k="yearEnd" inputmode="numeric" value="${esc(E.yearEnd||'')}" placeholder="Si terminó, ej: 2007"></label>`:''}
@@ -1514,6 +1516,7 @@ document.addEventListener('input', e => { if (e.target.id === 'atv-url' && S.atv
 document.addEventListener('change', e => {
   const w = e.target.closest && e.target.closest('[data-atv-what]');
   if (w && S.atv){ S.atv.what = { thumb:1, title:1, desc:1, dur:1, ...(S.atv.what||{}), [w.dataset.atvWhat]: w.checked ? 1 : 0 }; return; }
+  if (e.target.matches && e.target.matches('[data-atv-en]') && S.atv){ S.atv.en = e.target.checked; S.atv.data = null; S.atv.status = e.target.checked ? 'Tocá Buscar para traer los textos en inglés.' : ''; rerenderPanel(); return; }
   const c = e.target.closest && e.target.closest('[data-atv-pick]'); if (!c || !S.atv) return;
   const n = +c.dataset.atvPick, sel = new Set(S.atv.sel || []); c.checked ? sel.add(n) : sel.delete(n); S.atv.sel = [...sel];
   const go = document.querySelector('[data-atv-go]'); if (go) go.disabled = !sel.size;
@@ -1523,6 +1526,7 @@ function renderAtvBox(E){
   const A = S.atv || {}, d = A.data;
   return `<div class="fs tmdb"><h3>Importar de Apple TV <small>pegá el enlace de la serie y elegí qué traer</small></h3>
     <form class="toolbar" id="atvForm"><input class="input" id="atv-url" style="max-width:560px" placeholder="https://tv.apple.com/…/show/…" value="${esc(A.url||'')}" autocomplete="off" ${A.busy?'disabled':''}>
+      <label class="check"><input type="checkbox" data-atv-en ${A.en?'checked':''} ${A.busy?'disabled':''}> En inglés</label>
       <button class="btn btn-primary" type="submit" ${A.busy?'disabled':''}>${d ? 'Buscar otra vez' : 'Buscar'}</button></form>
     ${A.status ? `<p class="hint" style="margin:0">${esc(A.status)}</p>` : ''}
     ${d ? `<div><strong>${esc(d.title || 'Serie encontrada')}</strong></div>
@@ -1530,6 +1534,7 @@ function renderAtvBox(E){
         const mine = (E.seasons||[]).find(x => +x.number === s.number);
         return `<label class="check" style="border:1px solid var(--line-2);border-radius:8px;padding:8px 12px"><input type="checkbox" data-atv-pick="${s.number}" ${A.sel?.includes(s.number)?'checked':''} ${A.busy?'disabled':''}> Temporada ${s.number} <small style="color:var(--muted)">${s.episodes.length} ep.${mine ? '' : ' · se crea'}</small></label>`; }).join('')}</div>
       <div class="toolbar" style="flex-wrap:wrap">${[['thumb','Miniaturas'],['title','Nombres'],['desc','Descripciones'],['dur','Duración']].map(([k,l]) => `<label class="check"><input type="checkbox" data-atv-what="${k}" ${(A.what||{thumb:1,title:1,desc:1,dur:1})[k]?'checked':''} ${A.busy?'disabled':''}> ${l}</label>`).join('')}</div>
+      ${A.en ? '<span class="hint">En inglés: los nombres y las descripciones van a la versión en inglés (no tocan los de español).</span>' : ''}
       <div class="toolbar"><button class="btn btn-primary" data-atv-go ${A.busy || !(A.sel||[]).length ? 'disabled' : ''}>${A.busy ? 'Importando…' : 'Importar'}</button><button class="btn btn-line" data-atv-close ${A.busy?'disabled':''}>Cerrar</button></div>
       <span class="hint">Solo se cambia lo que marques en los capítulos que ya tenés; si falta un capítulo o una temporada, se crea completo. Las miniaturas se copian a tu Storage (1280 × 720). Los textos vienen en el idioma del país del enlace (con /ar/ salen en español). Después tocá Guardar.</span>` : ''}
   </div>`;
@@ -1539,7 +1544,7 @@ async function atvSearch(){
   if (!url){ A.status = 'Pegá el enlace de la serie.'; rerenderPanel(); return; }
   A.busy = true; A.status = 'Leyendo Apple TV…'; A.data = null; rerenderPanel();
   try {
-    const r = await fetch('/api/appletv?url=' + encodeURIComponent(url));
+    const r = await fetch('/api/appletv?url=' + encodeURIComponent(url) + (A.en ? '&lang=en' : ''));
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'No se pudo leer Apple TV.');
     A.data = j; A.status = '';
@@ -1562,10 +1567,11 @@ async function atvImport(){
       if (!season){ season = { id: uid('s'), number: n, title: '', extras: [], episodes: [] }; E.seasons.push(season); E.seasons.sort((a,b) => a.number - b.number); }
       for (const ae of as.episodes){
         let ep = (season.episodes ||= []).find(x => +x.number === ae.number);
-        if (!ep){ ep = { id: uid('e'), number: ae.number, title: ae.title, description: ae.description, duration: ae.duration, thumb: '', url: '' }; season.episodes.push(ep); created++; }
+        if (!ep){ ep = { id: uid('e'), number: ae.number, title: A.en ? '' : ae.title, description: A.en ? '' : ae.description, duration: ae.duration, thumb: '', url: '' }; if (A.en){ ep.title_en = ae.title; ep.description_en = ae.description; } season.episodes.push(ep); created++; }
         else {
-          if (W.title && ae.title) ep.title = ae.title;
-          if (W.desc && ae.description) ep.description = ae.description;
+          const tk = A.en ? 'title_en' : 'title', dk = A.en ? 'description_en' : 'description';
+          if (W.title && ae.title) ep[tk] = ae.title;
+          if (W.desc && ae.description) ep[dk] = ae.description;
           if (W.dur && ae.duration) ep.duration = ae.duration;
         }
         if (ae.thumb && (W.thumb || ep.thumb === '')){ jobs.push({ ep, src: ae.thumb }); total++; }
@@ -1591,6 +1597,94 @@ async function atvImport(){
   } catch(err){ A.status = err.message || 'No se pudo importar.'; }
   A.busy = false; rerenderPanel();
 }
+/* ---------- versión en inglés de la ficha (la ve quien elige English en su cuenta) ---------- */
+function enBox(E){
+  const B = S.enBox || {};
+  return `<div class="span2 ed2-en">
+    <div class="ed2-en-h"><b>En inglés</b><small>Lo ven quienes eligen English en su cuenta. Si un campo queda vacío, se muestra en español.</small><span class="ed2-sp"></span>
+      <button type="button" class="btn btn-line btn-sm" data-en-fill ${B.busy?'disabled':''}>${B.busy === 'tr' ? 'Traduciendo…' : 'Traducir lo que falta'}</button></div>
+    <div class="fgrid">
+      <label class="field"><span>Título en inglés</span><input class="input" id="f-title-en" data-k="title_en" value="${esc(E.title_en||'')}" placeholder="${esc(E.title||'')}"></label>
+      <label class="field"><span>Frase corta en inglés</span><input class="input" id="f-tagline-en" data-k="tagline_en" value="${esc(E.tagline_en||'')}"></label>
+      <label class="field span2"><span>Descripción en inglés</span><textarea class="textarea" id="f-desc-en" data-k="description_en">${esc(E.description_en||'')}</textarea></label>
+    </div>
+    <form class="toolbar" id="enAtvForm"><input class="input" id="en-atv-url" style="max-width:460px" placeholder="Enlace de Apple TV (tv.apple.com/…) para traer el título y la descripción en inglés" value="${esc(B.url||'')}" autocomplete="off" ${B.busy?'disabled':''}>
+      <button class="btn btn-line btn-sm" type="submit" ${B.busy?'disabled':''}>${B.busy === 'atv' ? 'Buscando…' : 'Traer de Apple TV'}</button></form>
+    ${B.status ? `<span class="hint">${esc(B.status)}</span>` : ''}
+  </div>`;
+}
+/** Lista de textos en español que todavía no tienen su versión en inglés: [objeto, campo]. */
+function enMissing(t){
+  const out = [];
+  const add = (o, k) => { const v = (o[k] || '').trim(); if (v && !(o[k + '_en'] || '').trim()) out.push([o, k]); };
+  add(t, 'tagline'); add(t, 'description');
+  if (/[áéíóúñ¿¡]|\b(el|la|los|las|de|del|en|y|con|para|una?)\b/i.test(t.title || '')) add(t, 'title');
+  for (const s of t.seasons || []){
+    add(s, 'title');
+    for (const e of s.episodes || []){ add(e, 'title'); add(e, 'description'); }
+    for (const x of s.extras || []){ add(x, 'title'); add(x, 'description'); }
+  }
+  return out;
+}
+async function enTranslate(texts){
+  const { data: { session } } = await S.sb.auth.getSession();
+  const r = await fetch('/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (session?.access_token || '') }, body: JSON.stringify({ texts }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'No se pudo traducir.');
+  return j.texts || [];
+}
+/** Completa en el objeto los campos _en que faltan (traducción automática). Devuelve cuántos completó. */
+async function enFill(t){
+  const miss = enMissing(t); if (!miss.length) return 0;
+  let n = 0;
+  for (let i = 0; i < miss.length; i += 300){
+    const part = miss.slice(i, i + 300);
+    const got = await enTranslate(part.map(([o, k]) => o[k]));
+    part.forEach(([o, k], j) => { const v = (got[j] || '').trim(); if (v && v !== o[k].trim()){ o[k + '_en'] = v; n++; } else if (v && k !== 'title'){ o[k + '_en'] = v; n++; } });
+  }
+  return n;
+}
+async function enFillEditing(){
+  const E = S.editing; if (!E) return;
+  S.enBox = { ...(S.enBox||{}), busy: 'tr', status: '' }; rerenderPanel();
+  try { const n = await enFill(E); if (n) markDirty(); S.enBox.status = n ? `Listo: ${n} ${n === 1 ? 'texto traducido' : 'textos traducidos'}. Revisá y tocá Guardar.` : 'Ya está todo en inglés.'; }
+  catch(err){ S.enBox.status = err.message || 'No se pudo traducir.'; }
+  S.enBox.busy = false; rerenderPanel();
+}
+async function enAtvEditing(){
+  const E = S.editing; if (!E) return;
+  const url = (document.getElementById('en-atv-url')?.value || '').trim();
+  S.enBox = { ...(S.enBox||{}), url, busy: 'atv', status: '' }; rerenderPanel();
+  try {
+    const r = await fetch('/api/appletv?lang=en&url=' + encodeURIComponent(url));
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'No se pudo leer Apple TV.');
+    if (j.title) E.title_en = j.title;
+    if (j.description) E.description_en = j.description;
+    let eps = 0;
+    for (const as of j.seasons || []){
+      const season = (E.seasons || []).find(x => +x.number === as.number); if (!season) continue;
+      for (const ae of as.episodes){ const ep = (season.episodes || []).find(x => +x.number === ae.number); if (!ep) continue; if (ae.title) ep.title_en = ae.title; if (ae.description) ep.description_en = ae.description; eps++; }
+    }
+    markDirty();
+    S.enBox.status = `Listo: título y descripción de Apple TV${eps ? ` y ${eps} capítulos` : ''} en inglés. Revisá y tocá Guardar.`;
+  } catch(err){ S.enBox.status = err.message || 'No se pudo leer Apple TV.'; }
+  S.enBox.busy = false; rerenderPanel();
+}
+/** Catálogo entero: traduce lo que falta en cada título y lo guarda. */
+async function enFillAll(btn){
+  if (!confirm('¿Traducir al inglés todo lo que falta en el catálogo? Se guarda solo en cada título (no toca los textos en español).')) return;
+  const list = S.titles.filter(t => enMissing(t).length);
+  if (!list.length){ toast('Ya está todo en inglés.'); return; }
+  let done = 0, fail = 0;
+  for (const t0 of list){
+    if (btn) btn.textContent = `Traduciendo… ${done + fail + 1} de ${list.length}`;
+    try { const t = clone(t0); if (await enFill(t)){ t.updatedAt = Date.now(); await S.db.doc('titles/' + t.id).set(t); } done++; }
+    catch(_){ fail++; }
+  }
+  if (btn) btn.textContent = 'Traducir todo al inglés';
+  toast(`Listo: ${done} títulos en inglés${fail ? ` (${fail} no se pudieron)` : ''}.`, !!fail);
+}
 function edEpForm(si, ei, e){
   const eSoon = episodeSoon(e);
   return `<div class="ep-ed ${eSoon?'ep-ed-soon':''}">
@@ -1601,6 +1695,8 @@ function edEpForm(si, ei, e){
       <label class="field span2"><span>Título del capítulo</span><input class="input" id="e-t-${si}-${ei}" data-ep="${si}.${ei}" data-f="title" value="${esc(e.title)}"></label>
     </div>
     <label class="field"><span>Sinopsis</span><textarea class="textarea" style="min-height:80px" id="e-s-${si}-${ei}" data-ep="${si}.${ei}" data-f="description">${esc(e.description)}</textarea></label>
+    <div class="fgrid ed2-en-ep"><label class="field span2"><span>Título en inglés</span><input class="input" id="e-te-${si}-${ei}" data-ep="${si}.${ei}" data-f="title_en" value="${esc(e.title_en||'')}" placeholder="Vacío = se muestra en español"></label></div>
+    <label class="field"><span>Sinopsis en inglés</span><textarea class="textarea" style="min-height:60px" id="e-se-${si}-${ei}" data-ep="${si}.${ei}" data-f="description_en" placeholder="Vacío = se muestra en español">${esc(e.description_en||'')}</textarea></label>
     <label class="field"><span>Video</span><span class="tr-row"><input class="input" id="e-u-${si}-${ei}" data-ep="${si}.${ei}" data-f="url" value="${esc(e.url)}" placeholder="Enlace o código de inserción (embed) del video" aria-label="Enlace del capítulo"><button type="button" class="btn btn-line btn-sm" data-fup="ep:${si}.${ei}:url">Subir video</button></span></label>
     <label class="field"><span>Subtítulos en español (.vtt)</span><span class="tr-row"><input class="input" id="e-v-${si}-${ei}" data-ep="${si}.${ei}" data-f="subs" value="${esc(e.subs)}" placeholder="Enlace al archivo .vtt (opcional)"><button type="button" class="btn btn-line btn-sm" data-fup="ep:${si}.${ei}:subs">Subir .vtt/.srt</button></span></label>
     <label class="field"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="e-t4-${si}-${ei}" data-ep="${si}.${ei}" data-f="urlTv" value="${esc(e.urlTv)}" placeholder="Vacío = usa el video de arriba"></span></label>
@@ -1617,6 +1713,8 @@ function edExForm(si, xi, x){
       <label class="field"><span>Duración</span><input class="input" id="x-d-${si}-${xi}" data-ex="${si}.${xi}" data-f="duration" value="${esc(x.duration)}" placeholder="12 min"></label>
     </div>
     <label class="field"><span>Descripción</span><textarea class="textarea" style="min-height:70px" id="x-s-${si}-${xi}" data-ex="${si}.${xi}" data-f="description">${esc(x.description)}</textarea></label>
+    <label class="field"><span>Título en inglés</span><input class="input" id="x-te-${si}-${xi}" data-ex="${si}.${xi}" data-f="title_en" value="${esc(x.title_en||'')}" placeholder="Vacío = se muestra en español"></label>
+    <label class="field"><span>Descripción en inglés</span><textarea class="textarea" style="min-height:60px" id="x-se-${si}-${xi}" data-ex="${si}.${xi}" data-f="description_en" placeholder="Vacío = se muestra en español">${esc(x.description_en||'')}</textarea></label>
     <label class="field"><span>Video</span><span class="tr-row"><input class="input" id="x-u-${si}-${xi}" data-ex="${si}.${xi}" data-f="url" value="${esc(x.url)}" placeholder="Enlace del video del extra" aria-label="Enlace del extra"><button type="button" class="btn btn-line btn-sm" data-fup="ex:${si}.${xi}:url">Subir video</button></span></label>
     <label class="field"><span>Subtítulos en español (.vtt)</span><span class="tr-row"><input class="input" id="x-v-${si}-${xi}" data-ex="${si}.${xi}" data-f="subs" value="${esc(x.subs)}" placeholder="Enlace al archivo .vtt (opcional)"><button type="button" class="btn btn-line btn-sm" data-fup="ex:${si}.${xi}:subs">Subir .vtt/.srt</button></span></label>
     <label class="field"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="x-t4-${si}-${xi}" data-ex="${si}.${xi}" data-f="urlTv" value="${esc(x.urlTv)}" placeholder="Vacío = usa el video de arriba"></span></label>
@@ -4092,7 +4190,7 @@ app.addEventListener('click', async e => {
   if (d.qtPick !== undefined){ tmdbQuickPick(d.qtPick); return; }
   if (d.qtConfirm !== undefined){ const id = d.qtConfirm; const sel = S.qt.sel.slice(); S.qt = null; S.quick = false; S.catalogPicker = false; S.tmdb = { open:true, specials:false, sel }; S.editorTab = 'info'; S.openSeasons = new Set(); rerenderPanel(true); tmdbImport(+id); return; }
   if (d.new){ S.tmdb = { open:false }; S.atv = null; S.catalogPicker = false; S.editing = blankTitle(d.new); S.quick = true; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(); rerenderPanel(); setTimeout(()=>document.getElementById('f-title')?.focus(), 120); return; }
-  if (d.edit){ S.edSeason = 0; S.edEp = null; S.tmdb = { open:false }; S.atv = null; S.editing = clone(byId(d.edit)); S.editing.cast ||= []; S.editing.seasons ||= []; S.editing.genres ||= []; S.editing.tags ||= []; S.editing.formats ||= {}; S.editing.formatsWeb ||= {}; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(S.editing.seasons.length===1 ? [0] : []); rerenderPanel(true); window.scrollTo(0,0); return; }
+  if (d.edit){ S.edSeason = 0; S.edEp = null; S.tmdb = { open:false }; S.atv = null; S.enBox = null; S.editing = clone(byId(d.edit)); S.editing.cast ||= []; S.editing.seasons ||= []; S.editing.genres ||= []; S.editing.tags ||= []; S.editing.formats ||= {}; S.editing.formatsWeb ||= {}; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(S.editing.seasons.length===1 ? [0] : []); rerenderPanel(true); window.scrollTo(0,0); return; }
   if (d.del !== undefined && d.del){ inlineConfirm(t.closest('[data-row]'), '¿Eliminar?', () => deleteTitle(d.del)); return; }
   if (d.back !== undefined){ S.editing=null; S.dirty=false; rerenderPanel(true); return; }
   if (d.save !== undefined){ saveTitle(); return; }
@@ -4105,6 +4203,8 @@ app.addEventListener('click', async e => {
   if (d.atvOpen !== undefined){ S.atv = S.atv?.open ? { ...S.atv, open:false } : { ...(S.atv||{}), open:true, status:S.atv?.status||'' }; rerenderPanel(); if (S.atv.open) document.getElementById('atv-url')?.focus(); return; }
   if (d.atvClose !== undefined){ S.atv = { ...S.atv, open:false }; rerenderPanel(); return; }
   if (d.atvGo !== undefined){ atvImport(); return; }
+  if (d.enFill !== undefined){ enFillEditing(); return; }
+  if (d.enAll !== undefined){ const b = e.target.closest('[data-en-all]'); b.disabled = true; enFillAll(b).finally(() => { b.disabled = false; }); return; }
   if (d.tmdbOpen !== undefined){ S.tmdb = { ...(S.tmdb||{}), open:true, editKey:false }; rerenderPanel(); document.getElementById(tmdbKey()?'tmdb-q':'tmdb-key')?.focus(); return; }
   if (d.tmdbClose !== undefined){ S.tmdb = { open:false }; rerenderPanel(); return; }
   if (d.tmdbEditkey !== undefined){ S.tmdb.editKey = true; rerenderPanel(); return; }
@@ -4398,10 +4498,11 @@ function renderPerson(slug){
   </main>`;
 }
 const DMCA_DEFAULT = "DMCA / Aviso legal y derechos de autor\nReality Vault es un catálogo de series y películas de reality. La información de cada título (descripciones, imágenes, reparto) proviene de TMDb y de fuentes públicas, y se usa solo con fines informativos.\nReality Vault no almacena archivos de video en sus propios servidores. Los videos que se reproducen en el sitio están alojados en servicios de terceros.\nRespetamos los derechos de autor. Si sos titular de derechos, o representás a quien lo es, y considerás que algún contenido accesible desde este sitio infringe tus derechos, escribinos al email de contacto que figura abajo con: tu nombre y datos de contacto, el título y el enlace exacto de la página del sitio donde aparece el contenido, una descripción de la obra protegida y una declaración de que la información es correcta y de que sos titular o estás autorizado a actuar en su nombre.\nAl recibir un reclamo completo, retiraremos el enlace o el contenido señalado del sitio en un plazo de hasta 72 horas y te responderemos por el mismo medio. También podés dirigir tu reclamo al servicio que aloja el video.\nLa inclusión de enlaces de terceros no implica que Reality Vault sea propietario de ese contenido. Las marcas, logos e imágenes pertenecen a sus respectivos dueños.\nEste aviso no excluye ni limita ninguna obligación legal que corresponda conforme a la legislación aplicable.\n© 2026 Reality Vault. Todos los derechos reservados.";
+const DMCA_EN = "DMCA / Legal notice and copyright\nReality Vault is a catalog of reality series and movies. The information on each title (descriptions, images, cast) comes from TMDb and public sources, and is used for informational purposes only.\nReality Vault does not store video files on its own servers. The videos played on the site are hosted by third-party services.\nWe respect copyright. If you are a rights holder, or represent one, and believe that any content accessible from this site infringes your rights, write to us at the contact email below with: your name and contact details, the title and exact link of the page on the site where the content appears, a description of the protected work, and a statement that the information is accurate and that you are the rights holder or are authorized to act on their behalf.\nOnce we receive a complete claim, we will remove the link or the content from the site within 72 hours and reply to you through the same channel. You can also send your claim to the service hosting the video.\nThe inclusion of third-party links does not imply that Reality Vault owns that content. Trademarks, logos and images belong to their respective owners.\nThis notice does not exclude or limit any legal obligation that applies under the relevant legislation.\n© 2026 Reality Vault. All rights reserved.";
 const DMCA_EMAIL_DEFAULT = 'valenrosario6@gmail.com';
 function openDmca(){
   closeDmca();
-  const raw = (S.site.dmcaText || DMCA_DEFAULT).trim();
+  const raw = ((window.RVI18N && RVI18N.en && !(RAW.site || {}).dmcaText_en) ? DMCA_EN : (S.site.dmcaText || DMCA_DEFAULT)).trim();
   const lines = raw.split(/\n+/).map(l => l.trim()).filter(Boolean);
   const title = lines.length > 1 ? lines.shift() : 'DMCA';
   const mail = String(S.site.dmcaEmail || DMCA_EMAIL_DEFAULT).trim();
@@ -4430,6 +4531,7 @@ app.addEventListener('submit', async e => {
   if (e.target.matches('[data-qt-form]')){ e.preventDefault(); const q = document.getElementById('qt-q').value.trim(); if (q) tmdbQuickSearch(q); return; }
   if (e.target.matches('[data-quick-form]')){ e.preventDefault(); if (!S.editing || !S.editing.title.trim()){ toast('Poné un título para crearlo.', true); document.getElementById('f-title')?.focus(); return; } S.quick = false; S.catalogPicker = false; S.editorTab = 'info'; await saveTitle(); animatePanel(); return; }
   if (e.target.id === 'atvForm'){ e.preventDefault(); atvSearch(); return; }
+  if (e.target.id === 'enAtvForm'){ e.preventDefault(); enAtvEditing(); return; }
   if (e.target.id === 'tmdbForm'){ e.preventDefault(); S.tmdb.specials = !!document.getElementById('tmdb-specials')?.checked; const q = document.getElementById('tmdb-q').value.trim(); if (q) tmdbSearch(q); return; }
   if (e.target.id !== 'loginForm') return;
   e.preventDefault();
@@ -4975,7 +5077,7 @@ function renderAccount(){
   const ic = { list: I('<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>'), tv: I('<path d="M12 4v10M7.5 9.5 12 14l4.5-4.5M5 19.5h14"/>'), pf: I('<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.8 14.3c2.3.2 4 1.8 4.7 4.7"/>'), cog: I('<circle cx="12" cy="12" r="3"/><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4z"/>') };
   const burger = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
   if (!S.session){ box.innerHTML = S.sb ? `<a class="icon-btn heart-m" href="/mi-lista" aria-label="Mi lista">${ICON_HEART}</a><button class="menu-btn" data-account-menu aria-haspopup="true" aria-expanded="false" aria-label="Menú">${burger}</button>
-    <div class="acc-menu" hidden><a href="/mi-lista">${ic.list}Mi lista</a><a href="/tv">${ic.tv}App para TV</a>
+    <div class="acc-menu" hidden><a href="/mi-lista">${ic.list}Mi lista</a><a href="/tv">${ic.tv}App para TV</a><button data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${I('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>')}${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button>
       <div class="acc-foot"><button class="acc-pill" data-auth="login">Entrar</button><button class="acc-pill w" data-auth="signup">Crear cuenta</button></div></div>` : ''; return; }
   const n = S.profile?.name || userName();
   const others = pfList().filter(p => p.id !== S.profile?.id);
@@ -4985,13 +5087,14 @@ function renderAccount(){
       <a href="/mi-lista">${ic.list}Mi lista</a>
       ${S.wpOn ? `<a href="/watchparty">${I('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>')}Watch Party</a>` : ''}
       <a href="/tv">${ic.tv}Descargar la app</a>
-      <button data-pf-gate="manage">${ic.cog}Administrar perfiles</button>${S.owner ? `<a href="/admin">${I('<rect x="3.5" y="4" width="17" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>')}Panel de control</a>` : ''}
+      <button data-pf-gate="manage">${ic.cog}Administrar perfiles</button><button data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${I('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>')}${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button>${S.owner ? `<a href="/admin">${I('<rect x="3.5" y="4" width="17" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>')}Panel de control</a>` : ''}
       <div class="acc-me"><span class="acc-av">${glitterAvatar()}</span><b>${esc(n)}</b><button class="acc-out" data-logout>Cerrar sesión</button></div></div>`;
 }
 document.addEventListener('click', e => {
   const m = document.querySelector('.acc-menu');
   const btn = e.target.closest('[data-account-menu]');
   if (btn){ const open = m.hidden; m.hidden = !open; btn.setAttribute('aria-expanded', open); return; }
+  const lb = e.target.closest('[data-lang]'); if (lb){ e.preventDefault(); lb.disabled = true; setLang(lb.dataset.lang); return; }
   if (m && !m.hidden && !e.target.closest('.acc-menu')) m.hidden = true;
   if (m && e.target.closest('.acc-menu a, .acc-menu button')) m.hidden = true;
 });
@@ -5034,7 +5137,7 @@ function renderLanding(){
     <section class="ld-faq ld-rv${landIn('faq')}" data-rv="faq"><h2>Preguntas frecuentes</h2>${faq.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>
     <section class="ld-end ld-rv${landIn('end')}" data-rv="end">${bgs.map((t,i)=>`<div class="ld-endbg${i===0?' on':''}" data-src="${esc(t.backdrop||t.bannerImage)}"></div>`).join('')}<div class="ld-endv"></div>
       <div class="ld-endc"><h2>Empezá en un minuto.</h2><p>Gratis. Entrás y ya está.</p><button class="btn btn-primary ld-btn" data-auth="signup">Crear cuenta</button></div></section>
-    <footer class="ld-foot"><img src="${LANDING_LOGO}" alt="REALITY VAULT"><span>© REALITY VAULT</span></footer>
+    <footer class="ld-foot"><img src="${LANDING_LOGO}" alt="REALITY VAULT"><span>© REALITY VAULT</span><button class="ld-lang" data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button></footer>
   </div>`;
 }
 function countUp(root){
@@ -5285,7 +5388,7 @@ overlayRoot.addEventListener('submit', async e => {
       const name = document.getElementById('au-name').value.trim(); const password = document.getElementById('au-pass').value; c.name = name;
       if (!name){ msg.textContent = 'Decinos cómo te llamamos.'; btn.disabled = false; return; }
       if (password.length < 6){ msg.textContent = 'La contraseña necesita al menos 6 caracteres.'; btn.disabled = false; return; }
-      const { data, error } = await S.sb.auth.signUp({ email:c.email, password, options:{ data:{ name, avatar:c.avatar||'' } } });
+      const { data, error } = await S.sb.auth.signUp({ email:c.email, password, options:{ data:{ name, avatar:c.avatar||'', lang: window.RVI18N ? RVI18N.lang : 'es' } } });
       if (error) throw error;
       if (!data.session){ c.done = true; c.doneName = name; c.doneMsg = 'Te mandamos un email para confirmar tu cuenta. Abrilo, tocá el enlace y después ingresá.'; c.href=''; renderAuth(); return; }
       c.doneName = name; await afterLogin();
@@ -7050,18 +7153,36 @@ document.documentElement.removeAttribute('data-theme');
 
 /* ---------- instant start: last catalog saved in this browser ---------- */
 const CACHE_KEY = 'rv-cache-v1';
+/* ---------- idioma: los datos llegan en español (con campos _en) y, si la cuenta está en inglés,
+   se muestran con el texto en inglés. Al admin se le muestran siempre tal cual (así el panel edita el original). ---------- */
+const RAW = { titles:null, banners:null, site:null, frows:null, colls:null, live:null };
+const locOn = () => !!(window.RVI18N && RVI18N.en && !S.owner);
+const LC = v => (v && locOn()) ? RVI18N.loc(v) : v;
+function relocalize(){
+  if (RAW.titles) S.titles = LC(RAW.titles);
+  if (RAW.banners) S.banners = LC(RAW.banners);
+  if (RAW.site) S.site = LC(RAW.site);
+  if (RAW.frows) S.frows = LC(RAW.frows);
+  if (RAW.colls) S.colls = LC(RAW.colls);
+  if (RAW.live) S.live = LC(RAW.live);
+}
+async function setLang(l){
+  const changed = window.RVI18N ? RVI18N.set(l) : false;
+  if (S.session && S.sb) await S.sb.auth.updateUser({ data: { lang: l } }).catch(() => {});
+  if (changed) location.reload();
+}
 function loadCache(){
   try {
     const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
     if (!c) return;
-    S.titles = c.titles || []; S.banners = c.banners || []; S.site = c.site || {}; S.frows = c.frows || []; S.colls = c.colls || []; S.siteLoaded = true;
+    RAW.titles = c.titles || []; RAW.banners = c.banners || []; RAW.site = c.site || {}; RAW.frows = c.frows || []; RAW.colls = c.colls || []; relocalize(); S.siteLoaded = true;
     S.loaded.t = true; S.loaded.b = true;
   } catch {}
 }
 let cacheT;
 function saveCache(){
   clearTimeout(cacheT);
-  cacheT = setTimeout(() => { try { localStorage.setItem(CACHE_KEY, JSON.stringify({ titles:S.titles, banners:S.banners, site:S.site, frows:S.frows, colls:S.colls, at:Date.now() })); } catch {} }, 300);
+  cacheT = setTimeout(() => { try { localStorage.setItem(CACHE_KEY, JSON.stringify({ titles:RAW.titles || S.titles, banners:RAW.banners || S.banners, site:RAW.site || S.site, frows:RAW.frows || S.frows, colls:RAW.colls || S.colls, at:Date.now() })); } catch {} }, 300);
 }
 loadCache();
 S.route = routeFromPath();
@@ -7117,9 +7238,14 @@ function makeDb(sb){
 async function checkOwner(){
   const { data:{ session } } = await S.sb.auth.getSession();
   S.session = session;
-  if (!session){ S.owner = false; return; }
+  // idioma elegido en la cuenta (vale en la web, la tele y el celular)
+  // (cuentas de antes, sin idioma guardado: en español, como siempre)
+  const lg = session ? (session.user?.user_metadata?.lang === 'en' ? 'en' : 'es') : null;
+  if (lg && window.RVI18N && RVI18N.set(lg)){ location.reload(); return; }
+  if (!session){ S.owner = false; relocalize(); return; }
   const { data, error } = await S.sb.rpc('is_admin');
   S.owner = !error && data === true;
+  relocalize();
 }
 (async () => {
   const cfg = window.RV_CONFIG || {};
@@ -7141,7 +7267,7 @@ async function checkOwner(){
   });
   S.db = db;
   db.collection('titles').onSnapshot(snap => {
-    S.titles = snap.docs.map(d => ({ ...d.data(), id:d.id }));
+    RAW.titles = snap.docs.map(d => ({ ...d.data(), id:d.id })); S.titles = LC(RAW.titles);
     S.loaded.t = true; saveCache();
     if (S.route==='admin' && S.owner){ if (!S.editing) rerenderPanel(); else { const side = document.querySelector('.side'); if (side) side.querySelector('[data-tab="catalogo"] span').textContent = S.titles.length; } }
     else { const y = window.scrollY; render(); if (S.route==='title') window.scrollTo(0,y); }
@@ -7149,32 +7275,32 @@ async function checkOwner(){
   db.doc('site/rows').onSnapshot(snap => {
     const rows = snap.exists ? (snap.data().rows || []) : [];
     if (S.route === 'admin' && S.adminTab === 'filas' && document.activeElement?.closest?.('.frow-ed')) return; // don't clobber typing
-    S.frows = rows; saveCache();
+    RAW.frows = rows; S.frows = LC(rows); saveCache();
     if (S.route === 'admin'){ if (S.owner && S.adminTab === 'filas') rerenderPanel(); }
     else if (S.route === 'home' && S.loaded.t){ const y = window.scrollY; render(); window.scrollTo(0, y); }
   }, () => {});
   db.doc('site/live').onSnapshot(snap => {
-    S.live = snap.exists ? snap.data() : { ads: [], channels: [] };
+    RAW.live = snap.exists ? snap.data() : { ads: [], channels: [] }; S.live = LC(RAW.live);
     // con un canal abierto en el editor no se toca nada (se trabaja sobre el borrador hasta "Guardar")
     if (S.route === 'admin' && S.owner && S.adminTab === 'canales' && !S.lvEd) rerenderPanel();
   }, () => {});
   db.doc('site/collections').onSnapshot(snap => {
     const list = snap.exists ? (snap.data().list || []) : [];
     if (S.route === 'admin' && S.adminTab === 'colecciones' && (document.activeElement?.closest?.('.coll-ed') || document.body.classList.contains('sorting'))) return;
-    S.colls = list; saveCache();
+    RAW.colls = list; S.colls = LC(list); saveCache();
     if (S.route === 'admin'){ if (S.owner && S.adminTab === 'colecciones') rerenderPanel(); }
     else if ((S.route === 'home' || S.route === 'coleccion') && S.loaded.t){ const y = window.scrollY; render(); window.scrollTo(0, y); }
   }, () => {});
   db.doc('site/config').onSnapshot(snap => {
     const wasShut = !!S.site.closed;
-    S.site = snap.exists ? { ...snap.data() } : {}; S.siteLoaded = true;
+    RAW.site = snap.exists ? { ...snap.data() } : {}; S.site = LC(RAW.site); S.siteLoaded = true;
     saveCache(); renderBrand();
     if (wasShut !== !!S.site.closed && S.route !== 'admin'){ render(); return; }
     const f = app.querySelector('footer'); if (f){ f.outerHTML = renderFooter(); const nf = app.querySelector('footer'); if (nf) hydrate(nf); }
     if (S.route==='admin' && S.owner && S.adminTab==='sitio') rerenderPanel();
   }, () => {});
   db.collection('banners').onSnapshot(snap => {
-    S.banners = snap.docs.map(d => ({ ...d.data(), id:d.id }));
+    RAW.banners = snap.docs.map(d => ({ ...d.data(), id:d.id })); S.banners = LC(RAW.banners);
     S.loaded.b = true; saveCache();
     if (S.route==='admin' && S.owner){ if (S.adminTab==='banners') rerenderPanel(); }
     else if (S.loaded.t) render();

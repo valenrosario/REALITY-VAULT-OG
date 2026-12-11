@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +40,7 @@ import kotlinx.coroutines.launch
 
 /* ---------------- actualizaciones dentro de la app ----------------
    La app revisa sola si hay versión nueva (al abrir y cada tanto) y avisa con un cartel.
-   "Actualizar" la descarga, la verifica y abre el instalador de Android — sin bajar el APK a mano.
+   L("Actualizar", "Update") la descarga, la verifica y abre el instalador de Android — sin bajar el APK a mano.
    La campanita del inicio muestra un punto mientras haya una versión nueva pendiente. */
 
 object UpdateUi {
@@ -84,49 +85,49 @@ fun UpdateDialog(nav: Nav) {
             when {
                 info == null && Updater.checking -> Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(color = C.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-                    Text("Buscando actualizaciones…", style = ts(15, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 14.dp))
+                    Text(L("Buscando actualizaciones…", "Checking for updates…"), style = ts(15, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 14.dp))
                 }
                 info == null -> {
-                    Text("Estás al día", style = ts(19, FontWeight.Bold, Color.White))
-                    Text(Updater.lastResult ?: "Tenés la versión ${BuildConfig.VERSION_NAME}.", style = ts(14, color = C.fg2), modifier = Modifier.padding(top = 8.dp))
+                    Text(L("Estás al día", "You're up to date"), style = ts(19, FontWeight.Bold, Color.White))
+                    Text(Updater.lastResult ?: L("Tenés la versión ${BuildConfig.VERSION_NAME}.", "You have version ${BuildConfig.VERSION_NAME}."), style = ts(14, color = C.fg2), modifier = Modifier.padding(top = 8.dp))
                     Spacer(Modifier.height(20.dp))
-                    PillButton("Listo", { close() }, icon = null)
+                    PillButton(L("Listo", "Done"), { close() }, icon = null)
                 }
                 state is DownloadState.Progress -> {
-                    Text("Descargando la actualización…", style = ts(17, FontWeight.Bold, Color.White))
+                    Text(L("Descargando la actualización…", "Downloading the update…"), style = ts(17, FontWeight.Bold, Color.White))
                     Spacer(Modifier.height(16.dp))
                     Box(Modifier.fillMaxWidth().height(6.dp).background(Color.White.copy(alpha = .18f), RoundedCornerShape(99.dp))) {
                         Box(Modifier.fillMaxWidth((state.pct.coerceAtLeast(0) / 100f).coerceIn(0f, 1f)).height(6.dp).background(C.accent, RoundedCornerShape(99.dp)))
                     }
-                    Text(if (state.pct >= 0) "${state.pct}%" else "Descargando…", style = ts(13, color = C.fg2), modifier = Modifier.padding(top = 8.dp))
+                    Text(if (state.pct >= 0) "${state.pct}%" else L("Descargando…", "Downloading…"), style = ts(13, color = C.fg2), modifier = Modifier.padding(top = 8.dp))
                     Spacer(Modifier.height(18.dp))
-                    PillButton("Cancelar", { Updater.cancelDownload() }, icon = null, dark = true)
+                    PillButton(L("Cancelar", "Cancel"), { Updater.cancelDownload() }, icon = null, dark = true)
                 }
-                state is DownloadState.Verifying -> Text("Verificando el archivo…", style = ts(16, FontWeight.Bold, Color.White))
+                state is DownloadState.Verifying -> Text(L("Verificando el archivo…", "Verifying the file…"), style = ts(16, FontWeight.Bold, Color.White))
                 state is DownloadState.ReadyToInstall -> {
-                    Text("Lista para instalar", style = ts(18, FontWeight.Bold, Color.White))
+                    Text(L("Lista para instalar", "Ready to install"), style = ts(18, FontWeight.Bold, Color.White))
                     if (!Updater.canInstall()) {
-                        Text("Android te va a pedir que autorices a Reality Vault a instalar actualizaciones. Es una sola vez.", style = ts(14, color = C.fg2), modifier = Modifier.padding(top = 8.dp))
+                        Text(L("Android te va a pedir que autorices a Reality Vault a instalar actualizaciones. Es una sola vez.", "Android will ask you to allow Reality Vault to install updates. It's only once."), style = ts(14, color = C.fg2), modifier = Modifier.padding(top = 8.dp))
                         Spacer(Modifier.height(18.dp))
-                        PillButton("Autorizar", { Updater.requestInstallPermission(ctx) }, icon = null)
+                        PillButton(L("Autorizar", "Allow"), { Updater.requestInstallPermission(ctx) }, icon = null)
                     } else {
-                        Text("Se abrió el instalador de Android: tocá \"Actualizar\".", style = ts(14, color = C.fg2), modifier = Modifier.padding(top = 8.dp))
+                        Text(L("Se abrió el instalador de Android: tocá \"Actualizar\".", "The Android installer opened: tap \"Update\"."), style = ts(14, color = C.fg2), modifier = Modifier.padding(top = 8.dp))
                         Spacer(Modifier.height(18.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PillButton("Abrir instalador", { Updater.install(ctx) }, icon = null)
-                            PillButton("Cerrar", { close() }, icon = null, dark = true)
+                            PillButton(L("Abrir instalador", "Open installer"), { Updater.install(ctx) }, icon = null)
+                            PillButton(L("Cerrar", "Close"), { close() }, icon = null, dark = true)
                         }
                     }
                 }
                 else -> {
-                    Text("Hay una versión nueva", style = ts(19, FontWeight.Bold, Color.White))
-                    Text("Versión ${info.versionName}", style = ts(13, FontWeight.Bold, C.accent), modifier = Modifier.padding(top = 4.dp))
+                    Text(L("Hay una versión nueva", "There's a new version"), style = ts(19, FontWeight.Bold, Color.White))
+                    Text(L("Versión ${info.versionName}", "Version ${info.versionName}"), style = ts(13, FontWeight.Bold, C.accent), modifier = Modifier.padding(top = 4.dp))
                     if (state is DownloadState.Failed) Text(state.msg, style = ts(13, color = Color(0xFFFF8A8A)), modifier = Modifier.padding(top = 10.dp))
-                    if (state is DownloadState.Cancelled) Text("Descarga cancelada.", style = ts(13, color = C.muted), modifier = Modifier.padding(top = 10.dp))
+                    if (state is DownloadState.Cancelled) Text(L("Descarga cancelada.", "Download canceled."), style = ts(13, color = C.muted), modifier = Modifier.padding(top = 10.dp))
                     Spacer(Modifier.height(20.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PillButton(if (state is DownloadState.Failed) "Reintentar" else "Actualizar", { Updater.startDownload(info, scope) }, icon = null)
-                        if (!info.mandatory) PillButton("Más tarde", { close() }, icon = null, dark = true)
+                        PillButton(if (state is DownloadState.Failed) L("Reintentar", "Retry") else L("Actualizar", "Update"), { Updater.startDownload(info, scope) }, icon = null)
+                        if (!info.mandatory) PillButton(L("Más tarde", "Later"), { close() }, icon = null, dark = true)
                     }
                 }
             }

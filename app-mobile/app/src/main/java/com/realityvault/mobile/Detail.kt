@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import com.realityvault.tv.posResumable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -63,7 +64,7 @@ import com.realityvault.tv.posKey
 @Composable
 fun DetailScreen(id: String, nav: Nav) {
     val t = Store.byId(id)
-    if (t == null) { Box(Modifier.fillMaxSize()) { Empty("Este título ya no está disponible."); BackFab(nav) }; return }
+    if (t == null) { Box(Modifier.fillMaxSize()) { Empty(L("Este título ya no está disponible.", "This title is no longer available.")); BackFab(nav) }; return }
     LaunchedEffect(id) { Store.trackView(id) }
     val target = Store.playTarget(t)
     val prog = Store.progress.firstOrNull { it.titleId == id }
@@ -120,20 +121,20 @@ fun DetailScreen(id: String, nav: Nav) {
                     KindLine(t, center = true)
                     val facts = listOfNotNull(
                         t.year.takeIf { it.isNotBlank() }?.let { if (t.yearEnd.isNotBlank()) "$it – ${t.yearEnd}" else it },
-                        if (t.isSerie && t.seasons.isNotEmpty()) "${t.seasons.size} temporada" + (if (t.seasons.size == 1) "" else "s") else t.duration.ifBlank { null }
+                        if (t.isSerie && t.seasons.isNotEmpty()) L("${t.seasons.size} temporada", "${t.seasons.size} season") + (if (t.seasons.size == 1) "" else "s") else t.duration.ifBlank { null }
                     ).joinToString(" · ")
                     if (facts.isNotBlank()) Text(facts, style = ts(12.5f, color = Color.White.copy(alpha = .8f)), modifier = Modifier.padding(top = 6.dp))
                     Spacer(Modifier.height(16.dp))
                     when {
-                        t.isSoon -> PillButton(if (t.releaseDate.isNotBlank()) "Próximamente · ${t.releaseDate}" else "Próximamente", {}, Modifier.fillMaxWidth(), icon = null, dark = true)
+                        t.isSoon -> PillButton(if (t.releaseDate.isNotBlank()) L("Próximamente · ${t.releaseDate}", "Coming soon · ${t.releaseDate}") else L("Próximamente", "Coming soon"), {}, Modifier.fillMaxWidth(), icon = null, dark = true)
                         target != null -> PillButton(target.label, { nav.play(t, target.url, target.season, target.episode) }, Modifier.fillMaxWidth())
-                        else -> PillButton("No disponible por el momento", {}, Modifier.fillMaxWidth(), icon = null, dark = true)
+                        else -> PillButton(L("No disponible por el momento", "Not available at the moment"), {}, Modifier.fillMaxWidth(), icon = null, dark = true)
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!t.isSoon && Store.canRestart(t, target)) GlassButton(Ic.replay, "Empezar desde el principio", { nav.play(t, target!!.url, target.season, target.episode, restart = true) }, size = 46.dp)
+                        if (!t.isSoon && Store.canRestart(t, target)) GlassButton(Ic.replay, L("Empezar desde el principio", "Start from the beginning"), { nav.play(t, target!!.url, target.season, target.episode, restart = true) }, size = 46.dp)
                         ListToggle(t, nav)
-                        if (mediaFor(t.trailer) != null) GlassButton(Ic.clapper, "Ver tráiler", { nav.go(Screen.Player(t.id, t.trailer, null, null, trailer = true)) }, size = 46.dp)
+                        if (mediaFor(t.trailer) != null) GlassButton(Ic.clapper, L("Ver tráiler", "Watch trailer"), { nav.go(Screen.Player(t.id, t.trailer, null, null, trailer = true)) }, size = 46.dp)
                     }
                     if (t.description.isNotBlank()) {
                         Text(
@@ -141,7 +142,7 @@ fun DetailScreen(id: String, nav: Nav) {
                             maxLines = if (more) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(top = 16.dp).fillMaxWidth().animateContentSize().tap({ more = !more }, .99f)
                         )
-                        if (!more && t.description.length > 190) Text("Ver más", style = ts(12.5f, FontWeight.Bold, C.accent), modifier = Modifier.padding(top = 4.dp).tap({ more = true }))
+                        if (!more && t.description.length > 190) Text(L("Ver más", "More"), style = ts(12.5f, FontWeight.Bold, C.accent), modifier = Modifier.padding(top = 4.dp).tap({ more = true }))
                     }
                 }
                 }
@@ -152,8 +153,8 @@ fun DetailScreen(id: String, nav: Nav) {
                 item(key = "seasons") {
                     Column(Modifier.padding(top = 26.dp)) {
                         if (t.seasons.size > 1) LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(t.seasons) { i, ss -> Chip(ss.name.ifBlank { "Temporada ${ss.number}" }, i == season) { season = i } }
-                        } else Text(s.name.ifBlank { "Temporada ${s.number}" }, style = ts(16, FontWeight.Bold, Color.White), modifier = Modifier.padding(horizontal = 20.dp))
+                            itemsIndexed(t.seasons) { i, ss -> Chip(ss.name.ifBlank { L("Temporada ${ss.number}", "Season ${ss.number}") }, i == season) { season = i } }
+                        } else Text(s.name.ifBlank { L("Temporada ${s.number}", "Season ${s.number}") }, style = ts(16, FontWeight.Bold, Color.White), modifier = Modifier.padding(horizontal = 20.dp))
                     }
                 }
                 itemsIndexed(s.episodes, key = { i, e -> "ep-${s.number}-${e.number}-$i" }) { _, e ->
@@ -163,7 +164,7 @@ fun DetailScreen(id: String, nav: Nav) {
             }
             if (related.isNotEmpty()) item(key = "rel") {
                 Column(Modifier.padding(top = 28.dp)) {
-                    Text("Títulos similares", style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 20.dp, bottom = 12.dp))
+                    Text(L("Títulos similares", "Similar titles"), style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 20.dp, bottom = 12.dp))
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(related, key = { it.id }) { o ->
                             PosterCard(o, Modifier.width((cfg.screenWidthDp * .36f).coerceAtMost(200f).dp).aspectRatio(2f / 3f).tap({ nav.go(Screen.Detail(o.id)) }).clip(RoundedCornerShape(6.dp)))
@@ -173,7 +174,7 @@ fun DetailScreen(id: String, nav: Nav) {
             }
             if (t.cast.isNotEmpty()) item(key = "cast") {
                 Column(Modifier.padding(top = 26.dp)) {
-                    Text("Reparto", style = ts(15, FontWeight.Bold, Color.White.copy(alpha = .94f)), modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
+                    Text(L("Reparto", "Cast"), style = ts(15, FontWeight.Bold, Color.White.copy(alpha = .94f)), modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         items(t.cast) { c -> CastCard(c) { nav.go(Screen.Person(c.name)) } }
                     }
@@ -186,7 +187,7 @@ fun DetailScreen(id: String, nav: Nav) {
 
 @Composable
 private fun BackFab(nav: Nav) {
-    Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp)) { GlassButton(Ic.back, "Volver", { nav.back() }, size = 40.dp) }
+    Box(Modifier.statusBarsPadding().padding(start = 12.dp, top = 8.dp)) { GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp) }
 }
 
 /* ---------------- capítulo ---------------- */
@@ -210,7 +211,7 @@ private fun EpisodeRow(t: Title, s: Season, e: Episode, prog: Progress?, onClick
                 val img = e.thumb.ifBlank { t.wide }
                 if (img.isNotBlank()) Img(img, Modifier.fillMaxSize()) else Placeholder(t, Modifier.fillMaxSize())
                 if (!hasVideo) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), contentAlignment = Alignment.Center) {
-                    Text(if (soonEp) "Próximamente" else "Sin video", style = ts(12, FontWeight.Bold, if (soonEp) C.accent else Color.White.copy(alpha = .85f)),
+                    Text(if (soonEp) L("Próximamente", "Coming soon") else L("Sin video", "No video"), style = ts(12, FontWeight.Bold, if (soonEp) C.accent else Color.White.copy(alpha = .85f)),
                         modifier = if (soonEp) Modifier.background(Color.Black.copy(alpha = .55f), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 4.dp) else Modifier)
                 }
                 else Box(
@@ -222,8 +223,8 @@ private fun EpisodeRow(t: Title, s: Season, e: Episode, prog: Progress?, onClick
                 }
             }
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                Text("${e.number}. ${e.title.ifBlank { "Episodio ${e.number}" }}", style = ts(15.5f, FontWeight.Bold, Color.White), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                val meta = listOfNotNull(e.duration.ifBlank { null }, if (seen && (pos == null || frac >= 1f)) "Visto" else null).joinToString(" · ")
+                Text("${e.number}. ${e.title.ifBlank { L("Episodio ${e.number}", "Episode ${e.number}") }}", style = ts(15.5f, FontWeight.Bold, Color.White), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                val meta = listOfNotNull(e.duration.ifBlank { null }, if (seen && (pos == null || frac >= 1f)) L("Visto", "Watched") else null).joinToString(" · ")
                 if (meta.isNotBlank()) Text(meta, style = ts(12.5f, color = Color.White.copy(alpha = .6f)), modifier = Modifier.padding(top = 4.dp))
             }
         }
@@ -249,8 +250,8 @@ private fun ExtrasShowcase(t: Title, s: Season, nav: Nav) {
     ) {
         Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(tint.copy(alpha = .38f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(900f, 0f), radius = 900f)))
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 16.dp)) {
-            Text("★  CONTENIDO EXTRA", style = ts(10, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
-            Text("Más de la temporada ${s.number}", style = ts(21, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+            Text(L("★  CONTENIDO EXTRA", "★  EXTRA CONTENT"), style = ts(10, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
+            Text(L("Más de la temporada ${s.number}", "More from season ${s.number}"), style = ts(21, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).tap({ nav.playExtra(t, f.url) }, .98f).clip(RoundedCornerShape(13.dp)).background(C.surface)) {
                 if (f.thumb.isNotBlank()) Img(f.thumb, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .4f to Color.Black.copy(alpha = .2f), 1f to Color.Black.copy(alpha = .9f))))
@@ -261,7 +262,7 @@ private fun ExtrasShowcase(t: Title, s: Season, nav: Nav) {
                     Row(Modifier.padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.background(Color.White, RoundedCornerShape(99.dp)).padding(horizontal = 13.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Ic.play, null, tint = Color.Black, modifier = Modifier.size(11.dp)); Spacer(Modifier.width(6.dp))
-                            Text("Ver extra", style = ts(12, FontWeight.Bold, Color.Black))
+                            Text(L("Ver extra", "Watch extra"), style = ts(12, FontWeight.Bold, Color.Black))
                         }
                         if (f.duration.isNotBlank()) Text(f.duration, style = ts(11, color = Color.White.copy(alpha = .75f)), modifier = Modifier.padding(start = 10.dp))
                     }
@@ -269,7 +270,7 @@ private fun ExtrasShowcase(t: Title, s: Season, nav: Nav) {
             }
             if (xs.size > 1) {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-                    Text("Todos los extras", style = ts(14, FontWeight.Bold, Color.White), modifier = Modifier.weight(1f))
+                    Text(L("Todos los extras", "All extras"), style = ts(14, FontWeight.Bold, Color.White), modifier = Modifier.weight(1f))
                     Text("${xs.size} videos" + (if (mins > 0) " · $mins min" else ""), style = ts(10.5f, color = Color.White.copy(alpha = .55f)))
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .1f)))

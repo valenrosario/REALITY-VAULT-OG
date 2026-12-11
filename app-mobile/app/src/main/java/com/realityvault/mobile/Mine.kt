@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import kotlinx.coroutines.launch
@@ -51,10 +52,10 @@ fun MineScreen(nav: Nav) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     if (s == null) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text("Tu espacio en Reality Vault", style = ts(22, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center))
-            Text("Entrá para tener tu lista, seguir donde dejaste y recibir avisos de capítulos nuevos.", style = ts(14.5f, color = C.fg2).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 8.dp))
+            Text(L("Tu espacio en Reality Vault", "Your space on Reality Vault"), style = ts(22, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center))
+            Text(L("Entrá para tener tu lista, seguir donde dejaste y recibir avisos de capítulos nuevos.", "Sign in to get your list, pick up where you left off and get new-episode alerts."), style = ts(14.5f, color = C.fg2).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(22.dp))
-            PillButton("Entrar o crear cuenta", { nav.go(Screen.Login()) }, icon = null)
+            PillButton(L("Entrar o crear cuenta", "Sign in or create account"), { nav.go(Screen.Login()) }, icon = null)
         }
         return
     }
@@ -80,7 +81,7 @@ fun MineScreen(nav: Nav) {
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(62.dp).tap({ com.realityvault.tv.PfUi.open = "manage" }, .92f)) {
                         Box(Modifier.size(46.dp).border(1.5.dp, Color.White.copy(alpha = .35f), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) { Text("✎", style = ts(18, color = Color.White)) }
-                        Text("Perfiles", style = ts(11.5f, color = C.muted), modifier = Modifier.padding(top = 5.dp))
+                        Text(L("Perfiles", "Profiles"), style = ts(11.5f, color = C.muted), modifier = Modifier.padding(top = 5.dp))
                     }
                 }
             }
@@ -95,21 +96,21 @@ fun MineScreen(nav: Nav) {
             ) {
                 Box(Modifier.size(46.dp).background(C.accent.copy(alpha = .18f), CircleShape), contentAlignment = Alignment.Center) { Icon(Ic.settings, null, tint = C.accent, modifier = Modifier.size(24.dp)) }
                 Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                    Text("Panel de control", style = ts(17, FontWeight.Bold, Color.White))
-                    Text("Catálogo, banners, filas, colecciones y más", style = ts(12.5f, color = Color.White.copy(alpha = .7f)), modifier = Modifier.padding(top = 2.dp))
+                    Text(L("Panel de control", "Control panel"), style = ts(17, FontWeight.Bold, Color.White))
+                    Text(L("Catálogo, banners, filas, colecciones y más", "Catalog, banners, rows, collections and more"), style = ts(12.5f, color = Color.White.copy(alpha = .7f)), modifier = Modifier.padding(top = 2.dp))
                 }
                 Icon(Ic.chevron, null, tint = Color.White.copy(alpha = .7f), modifier = Modifier.size(20.dp))
             }
         }
         item(key = "menu") {
             Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = .06f))) {
-                MenuRow(Ic.bell, "Notificaciones", if (Notifs.unread > 0) "${Notifs.unread} nueva${if (Notifs.unread > 1) "s" else ""}" else null, Notifs.unread > 0) { nav.go(Screen.Notifications) }
-                MenuRow(Ic.plus, "Mi lista", "${list.size}", false) { nav.go(Screen.MyList) }
-                MenuRow(Ic.user, "Mi cuenta", null, false) { nav.go(Screen.Account) }
+                MenuRow(Ic.bell, L("Notificaciones", "Notifications"), if (Notifs.unread > 0) "${Notifs.unread} " + L(if (Notifs.unread > 1) "nuevas" else "nueva", "new") else null, Notifs.unread > 0) { nav.go(Screen.Notifications) }
+                MenuRow(Ic.plus, L("Mi lista", "My List"), "${list.size}", false) { nav.go(Screen.MyList) }
+                MenuRow(Ic.user, L("Mi cuenta", "My account"), null, false) { nav.go(Screen.Account) }
             }
         }
-        if (cont.isNotEmpty()) item(key = "cont") { MineRow("Seguir viendo", cont.take(20), nav, wide = true) }
-        if (list.isNotEmpty()) item(key = "list") { MineRow("Mi lista", list, nav) }
+        if (cont.isNotEmpty()) item(key = "cont") { MineRow(L("Seguir viendo", "Continue Watching"), cont.take(20), nav, wide = true) }
+        if (list.isNotEmpty()) item(key = "list") { MineRow(L("Mi lista", "My List"), list, nav) }
     }
 }
 

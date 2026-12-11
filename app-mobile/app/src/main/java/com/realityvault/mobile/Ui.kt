@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -217,7 +218,7 @@ fun PosterCard(t: Title, modifier: Modifier = Modifier) {
     Box(modifier.background(C.surface)) {
         if (t.poster.isNotBlank()) Img(t.poster, Modifier.fillMaxSize()) else Placeholder(t, Modifier.fillMaxSize())
         if (t.isSoon) Text(
-            "Próximamente", style = ts(8, FontWeight.Bold, Color.Black),
+            L("Próximamente", "Coming soon"), style = ts(8, FontWeight.Bold, Color.Black),
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp).background(C.accent, RoundedCornerShape(99.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }

@@ -228,12 +228,12 @@ fun liveChannels(): List<LiveChannel> {
     return d.channels.filter { it.active && it.items.isNotEmpty() }.sortedBy { it.number }
 }
 
-fun itemTitle(it: LiveItem): String = Store.byId(it.titleId)?.title ?: it.label.ifBlank { "Programa" }
+fun itemTitle(it: LiveItem): String = Store.byId(it.titleId)?.title ?: it.label.ifBlank { L("Programa", "Show") }
 fun itemSub(it: LiveItem): String {
     if (it.titleId.isBlank()) return it.sub.ifBlank { "Performance" }
-    if (it.season <= 0) return it.label.takeIf { l -> l.isNotBlank() && l != itemTitle(it) } ?: "Película"
+    if (it.season <= 0) return it.label.takeIf { l -> l.isNotBlank() && l != itemTitle(it) } ?: L("Película", "Movie")
     val ep = Store.byId(it.titleId)?.seasons?.firstOrNull { s -> s.number == it.season }?.episodes?.firstOrNull { e -> e.number == it.episode }
-    return "T${it.season} · E${it.episode}" + (ep?.title?.takeIf { x -> x.isNotBlank() }?.let { x -> " · $x" } ?: "")
+    return "${L("T", "S")}${it.season} · E${it.episode}" + (ep?.title?.takeIf { x -> x.isNotBlank() }?.let { x -> " · $x" } ?: "")
 }
 fun itemThumb(it: LiveItem): String {
     if (it.thumb.isNotBlank()) return it.thumb
@@ -700,7 +700,7 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
         }
         if (fade > 0.01f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = fade)))
         if (failed || sc.segs.isEmpty()) Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            Text("SIN SEÑAL", style = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 40.sp, color = Color.White))
+            Text(L("SIN SEÑAL", "NO SIGNAL"), style = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 40.sp, color = Color.White))
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
+import com.realityvault.tv.I18n
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
@@ -126,18 +128,18 @@ fun LoginScreen(s: Screen.Login, nav: Nav) {
     fun errText(e: Exception, login: Boolean): String {
         val m = (e as? Api.HttpError)?.message.orEmpty()
         return when {
-            e !is Api.HttpError -> "Sin conexión. Probá de nuevo."
-            Regex("already registered|already been registered", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "Ese email ya tiene una cuenta. Tocá \"Ingresá\"."
-            Regex("not confirmed", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "Tenés que confirmar tu email antes de ingresar. Revisá tu correo."
-            Regex("rate limit", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "Demasiados intentos. Probá en unos minutos."
-            Regex("signups not allowed", RegexOption.IGNORE_CASE).containsMatchIn(m) -> "El registro está desactivado por ahora."
-            login && e.code == 400 -> "Email o contraseña incorrectos."
-            else -> m.ifBlank { "No se pudo completar." }
+            e !is Api.HttpError -> L("Sin conexión. Probá de nuevo.", "No connection. Try again.")
+            Regex("already registered|already been registered", RegexOption.IGNORE_CASE).containsMatchIn(m) -> L("Ese email ya tiene una cuenta. Tocá \"Ingresá\".", "That email already has an account. Tap \"Sign in\".")
+            Regex("not confirmed", RegexOption.IGNORE_CASE).containsMatchIn(m) -> L("Tenés que confirmar tu email antes de ingresar. Revisá tu correo.", "You need to confirm your email before signing in. Check your inbox.")
+            Regex("rate limit", RegexOption.IGNORE_CASE).containsMatchIn(m) -> L("Demasiados intentos. Probá en unos minutos.", "Too many attempts. Try again in a few minutes.")
+            Regex("signups not allowed", RegexOption.IGNORE_CASE).containsMatchIn(m) -> L("El registro está desactivado por ahora.", "Sign-ups are turned off for now.")
+            login && e.code == 400 -> L("Email o contraseña incorrectos.", "Wrong email or password.")
+            else -> m.ifBlank { L("No se pudo completar.", "Couldn't complete it.") }
         }
     }
     fun doLogin() {
         if (busy) return
-        if (!email.contains("@") || pass.isEmpty()) { err = "Escribí tu email y tu contraseña."; return }
+        if (!email.contains("@") || pass.isEmpty()) { err = L("Escribí tu email y tu contraseña.", "Enter your email and password."); return }
         kb?.hide(); busy = true; err = ""
         scope.launch {
             try { Store.login(email.trim(), pass); done() } catch (e: Exception) { err = errText(e, true) }
@@ -146,8 +148,8 @@ fun LoginScreen(s: Screen.Login, nav: Nav) {
     }
     fun doSignup() {
         if (busy) return
-        if (name.isBlank()) { err = "Decinos cómo te llamamos."; return }
-        if (pass.length < 6) { err = "La contraseña necesita al menos 6 caracteres."; return }
+        if (name.isBlank()) { err = L("Decinos cómo te llamamos.", "Tell us what to call you."); return }
+        if (pass.length < 6) { err = L("La contraseña necesita al menos 6 caracteres.", "The password needs at least 6 characters."); return }
         kb?.hide(); busy = true; err = ""
         scope.launch {
             try {
@@ -181,22 +183,22 @@ fun LoginScreen(s: Screen.Login, nav: Nav) {
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                    if (!s.required) GlassButton(Ic.close, "Cerrar", { nav.back() }, size = 40.dp) else Spacer(Modifier.size(40.dp))
+                    if (!s.required) GlassButton(Ic.close, L("Cerrar", "Close"), { nav.back() }, size = 40.dp) else Spacer(Modifier.size(40.dp))
                 }
                 Spacer(Modifier.weight(1f))
                 if (Store.siteLogo.isNotBlank()) Img(Store.siteLogo, Modifier.width(260.dp).height(52.dp), scale = ContentScale.Fit)
                 else LocalLogo(Modifier.width(260.dp).height(52.dp))
                 Text(
-                    if (s.then != null) "Para ver necesitás una cuenta. Es gratis y tarda un minuto." else "El lugar donde viven tus realities favoritos",
+                    if (s.then != null) L("Para ver necesitás una cuenta. Es gratis y tarda un minuto.", "You need an account to watch. It's free and takes a minute.") else L("El lugar donde viven tus realities favoritos", "The home of your favorite realities"),
                     style = ts(21, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center, lineHeight = 27.sp), modifier = Modifier.padding(top = 18.dp)
                 )
-                Text("Series, películas y especiales en un solo lugar.", style = ts(14.5f, color = C.fg2).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 8.dp))
+                Text(L("Series, películas y especiales en un solo lugar.", "Series, movies and specials in one place."), style = ts(14.5f, color = C.fg2).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(30.dp))
-                PillButton("Crear cuenta gratis", { mode = "signup"; step = 1; err = "" }, Modifier.fillMaxWidth().widthIn(max = 460.dp), icon = null)
+                PillButton(L("Crear cuenta gratis", "Create free account"), { mode = "signup"; step = 1; err = "" }, Modifier.fillMaxWidth().widthIn(max = 460.dp), icon = null)
                 Spacer(Modifier.height(12.dp))
-                PillButton("Iniciar sesión", { mode = "login"; err = "" }, Modifier.fillMaxWidth().widthIn(max = 460.dp), icon = null, dark = true)
+                PillButton(L("Iniciar sesión", "Sign in"), { mode = "login"; err = "" }, Modifier.fillMaxWidth().widthIn(max = 460.dp), icon = null, dark = true)
                 Spacer(Modifier.height(if (s.required) 34.dp else 10.dp))
-                if (!s.required) Text("Ahora no", style = ts(13.5f, FontWeight.Bold, C.muted), modifier = Modifier.tap({ nav.back() }).padding(14.dp))
+                if (!s.required) Text(L("Ahora no", "Not now"), style = ts(13.5f, FontWeight.Bold, C.muted), modifier = Modifier.tap({ nav.back() }).padding(14.dp))
             }
             return@Box
         }
@@ -207,8 +209,8 @@ fun LoginScreen(s: Screen.Login, nav: Nav) {
             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 when {
                     confirmMail || (signup && step == 4) -> Spacer(Modifier.size(40.dp))
-                    signup && step in 2..3 -> GlassButton(Ic.back, "Volver", { step--; err = "" }, size = 40.dp)
-                    else -> GlassButton(Ic.back, "Volver", { mode = "choose"; err = "" }, size = 40.dp)
+                    signup && step in 2..3 -> GlassButton(Ic.back, L("Volver", "Back"), { step--; err = "" }, size = 40.dp)
+                    else -> GlassButton(Ic.back, L("Volver", "Back"), { mode = "choose"; err = "" }, size = 40.dp)
                 }
             }
             Spacer(Modifier.height(if (signup && step == 4) 4.dp else 28.dp))
@@ -224,61 +226,61 @@ fun LoginScreen(s: Screen.Login, nav: Nav) {
                 Column(Modifier.fillMaxWidth().widthIn(max = 460.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     when {
                         cm -> {
-                            Title("¡Listo, ${name.trim().split(" ").first()}!", "Te mandamos un email para confirmar tu cuenta. Abrilo, tocá el enlace y después ingresá.")
+                            Title(L("¡Listo, ", "All set, ") + "${name.trim().split(" ").first()}!", L("Te mandamos un email para confirmar tu cuenta. Abrilo, tocá el enlace y después ingresá.", "We sent you an email to confirm your account. Open it, tap the link and then sign in."))
                             Spacer(Modifier.height(22.dp))
-                            PillButton("Ingresar", { confirmMail = false; mode = "login"; step = 1; pass = "" }, Modifier.fillMaxWidth(), icon = null)
+                            PillButton(L("Ingresar", "Sign in"), { confirmMail = false; mode = "login"; step = 1; pass = "" }, Modifier.fillMaxWidth(), icon = null)
                         }
                         !su -> {
-                            Title("Qué bueno verte de nuevo", if (s.then != null) "Entrá con tu cuenta para ver este video." else "Entrá con tu cuenta.")
+                            Title(L("Qué bueno verte de nuevo", "Great to see you again"), if (s.then != null) L("Entrá con tu cuenta para ver este video.", "Sign in to watch this video.") else L("Entrá con tu cuenta.", "Sign in with your account."))
                             Spacer(Modifier.height(22.dp))
                             Field("EMAIL", email, { email = it }, KeyboardType.Email, ImeAction.Next, onNext = { focus.moveFocus(FocusDirection.Down) })
                             Spacer(Modifier.height(12.dp))
-                            Field("CONTRASEÑA", pass, { pass = it }, KeyboardType.Password, ImeAction.Done, secret = !show, onDone = { doLogin() },
-                                trailing = { Text(if (show) "Ocultar" else "Ver", style = ts(12, FontWeight.Bold, C.accent), modifier = Modifier.tap({ show = !show }).padding(6.dp)) })
+                            Field(L("CONTRASEÑA", "PASSWORD"), pass, { pass = it }, KeyboardType.Password, ImeAction.Done, secret = !show, onDone = { doLogin() },
+                                trailing = { Text(if (show) L("Ocultar", "Hide") else L("Ver", "Watch"), style = ts(12, FontWeight.Bold, C.accent), modifier = Modifier.tap({ show = !show }).padding(6.dp)) })
                             ErrLine(err)
                             Spacer(Modifier.height(20.dp))
-                            PillButton(if (busy) "Ingresando…" else "Ingresar", { doLogin() }, Modifier.fillMaxWidth(), icon = null)
+                            PillButton(if (busy) L("Ingresando…", "Signing in…") else L("Ingresar", "Sign in"), { doLogin() }, Modifier.fillMaxWidth(), icon = null)
                             Spacer(Modifier.height(18.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("¿No tenés cuenta? ", style = ts(13.5f, color = C.fg2))
-                                Text("Creá una gratis", style = ts(13.5f, FontWeight.Bold, C.accent), modifier = Modifier.tap({ mode = "signup"; step = 1; err = "" }).padding(vertical = 8.dp))
+                                Text(L("¿No tenés cuenta? ", "Don't have an account? "), style = ts(13.5f, color = C.fg2))
+                                Text(L("Creá una gratis", "Create one for free"), style = ts(13.5f, FontWeight.Bold, C.accent), modifier = Modifier.tap({ mode = "signup"; step = 1; err = "" }).padding(vertical = 8.dp))
                             }
                         }
                         st == 1 -> {
                             Steps(1)
-                            Title("Creá tu cuenta gratis", "Es gratis y tarda un minuto.")
+                            Title(L("Creá tu cuenta gratis", "Create your free account"), L("Es gratis y tarda un minuto.", "It's free and takes a minute."))
                             Spacer(Modifier.height(22.dp))
                             Field("EMAIL", email, { email = it }, KeyboardType.Email, ImeAction.Next, onNext = {
-                                if (Regex("^\\S+@\\S+\\.\\S+$").matches(email.trim())) { step = 2; err = "" } else err = "Revisá el email, no parece válido."
+                                if (Regex("^\\S+@\\S+\\.\\S+$").matches(email.trim())) { step = 2; err = "" } else err = L("Revisá el email, no parece válido.", "Check the email, it doesn't look valid.")
                             })
                             ErrLine(err)
                             Spacer(Modifier.height(20.dp))
-                            PillButton("Continuar", { if (Regex("^\\S+@\\S+\\.\\S+$").matches(email.trim())) { step = 2; err = ""; kb?.hide() } else err = "Revisá el email, no parece válido." }, Modifier.fillMaxWidth(), icon = null)
+                            PillButton(L("Continuar", "Continue"), { if (Regex("^\\S+@\\S+\\.\\S+$").matches(email.trim())) { step = 2; err = ""; kb?.hide() } else err = L("Revisá el email, no parece válido.", "Check the email, it doesn't look valid.") }, Modifier.fillMaxWidth(), icon = null)
                             Spacer(Modifier.height(18.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("¿Ya tenés cuenta? ", style = ts(13.5f, color = C.fg2))
-                                Text("Ingresá", style = ts(13.5f, FontWeight.Bold, C.accent), modifier = Modifier.tap({ mode = "login"; err = "" }).padding(vertical = 8.dp))
+                                Text(L("¿Ya tenés cuenta? ", "Already have an account? "), style = ts(13.5f, color = C.fg2))
+                                Text(L("Ingresá", "Sign in"), style = ts(13.5f, FontWeight.Bold, C.accent), modifier = Modifier.tap({ mode = "login"; err = "" }).padding(vertical = 8.dp))
                             }
                         }
                         st == 2 -> {
                             Steps(2)
-                            Title("Elegí tu foto de perfil", "Así te vamos a ver en REALITY VAULT.")
+                            Title(L("Elegí tu foto de perfil", "Choose your profile photo"), L("Así te vamos a ver en REALITY VAULT.", "This is how we'll see you on REALITY VAULT."))
                             Spacer(Modifier.height(26.dp))
                             AvatarPicker(avatar) { avatar = it }
                             Spacer(Modifier.height(26.dp))
-                            PillButton("Continuar", { if (avatar.isNotBlank()) step = 3 }, Modifier.fillMaxWidth(), icon = null, dark = avatar.isBlank())
+                            PillButton(L("Continuar", "Continue"), { if (avatar.isNotBlank()) step = 3 }, Modifier.fillMaxWidth(), icon = null, dark = avatar.isBlank())
                         }
                         st == 3 -> {
                             Steps(3)
-                            Title("Casi listo", "Un último paso para tener tu cuenta.")
+                            Title(L("Casi listo", "Almost done"), L("Un último paso para tener tu cuenta.", "One last step to get your account."))
                             Spacer(Modifier.height(22.dp))
-                            Field("¿CÓMO TE LLAMAMOS?", name, { if (it.length <= 40) name = it }, KeyboardType.Text, ImeAction.Next, onNext = { focus.moveFocus(FocusDirection.Down) })
+                            Field(L("¿CÓMO TE LLAMAMOS?", "WHAT SHOULD WE CALL YOU?"), name, { if (it.length <= 40) name = it }, KeyboardType.Text, ImeAction.Next, onNext = { focus.moveFocus(FocusDirection.Down) })
                             Spacer(Modifier.height(12.dp))
-                            Field("CONTRASEÑA (MÍNIMO 6 CARACTERES)", pass, { pass = it }, KeyboardType.Password, ImeAction.Done, secret = !show, onDone = { doSignup() },
-                                trailing = { Text(if (show) "Ocultar" else "Ver", style = ts(12, FontWeight.Bold, C.accent), modifier = Modifier.tap({ show = !show }).padding(6.dp)) })
+                            Field(L("CONTRASEÑA (MÍNIMO 6 CARACTERES)", "PASSWORD (AT LEAST 6 CHARACTERS)"), pass, { pass = it }, KeyboardType.Password, ImeAction.Done, secret = !show, onDone = { doSignup() },
+                                trailing = { Text(if (show) L("Ocultar", "Hide") else L("Ver", "Watch"), style = ts(12, FontWeight.Bold, C.accent), modifier = Modifier.tap({ show = !show }).padding(6.dp)) })
                             ErrLine(err)
                             Spacer(Modifier.height(20.dp))
-                            PillButton(if (busy) "Creando tu cuenta…" else "Crear mi cuenta", { doSignup() }, Modifier.fillMaxWidth(), icon = null)
+                            PillButton(if (busy) L("Creando tu cuenta…", "Creating your account…") else L("Crear mi cuenta", "Create my account"), { doSignup() }, Modifier.fillMaxWidth(), icon = null)
                         }
                         else -> FavPicker(favs, busy) { skip ->
                             if (busy) return@FavPicker
@@ -295,7 +297,7 @@ fun LoginScreen(s: Screen.Login, nav: Nav) {
 
 @Composable
 private fun Steps(n: Int) {
-    Text("PASO $n DE 4", style = ts(11, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
+    Text(L("PASO $n DE 4", "STEP $n OF 4"), style = ts(11, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
     Row(Modifier.padding(top = 8.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         repeat(4) { i -> Box(Modifier.width(34.dp).height(4.dp).clip(RoundedCornerShape(9.dp)).background(if (i < n) C.accent else Color.White.copy(alpha = .2f))) }
     }
@@ -367,7 +369,7 @@ private fun FavPicker(favs: MutableList<String>, busy: Boolean, onFinish: (skip:
     DisposableEffect(Unit) { onDispose { sfx.release() } }
     val pool = remember { Store.published().filter { it.poster.isNotBlank() }.shuffled().take(12) }
     Steps(4)
-    Title("Armemos tu inicio", "Elegí lo que te gusta: lo guardamos en Mi lista y te recomendamos según tus gustos.")
+    Title(L("Armemos tu inicio", "Let's set up your home"), L("Elegí lo que te gusta: lo guardamos en Mi lista y te recomendamos según tus gustos.", "Pick what you like: we'll save it in My List and recommend things based on your taste."))
     Spacer(Modifier.height(20.dp))
     pool.chunked(3).forEach { row ->
         Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -381,12 +383,12 @@ private fun FavPicker(favs: MutableList<String>, busy: Boolean, onFinish: (skip:
     }
     Spacer(Modifier.height(10.dp))
     PillButton(
-        if (busy) "Guardando…" else if (favs.isNotEmpty()) "Guardar y entrar" else "Entrar a REALITY VAULT",
+        if (busy) L("Guardando…", "Saving…") else if (favs.isNotEmpty()) L("Guardar y entrar", "Save and enter") else L("Entrar a REALITY VAULT", "Enter REALITY VAULT"),
         { onFinish(false) }, Modifier.fillMaxWidth(), icon = null
     )
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (favs.isEmpty()) "Elegí los que quieras · " else "${favs.size} elegido${if (favs.size > 1) "s" else ""} · ", style = ts(13, color = C.fg2))
-        Text("Saltar", style = ts(13, FontWeight.Bold, C.accent), modifier = Modifier.tap({ onFinish(true) }).padding(vertical = 8.dp))
+        Text(if (favs.isEmpty()) L("Elegí los que quieras · ", "Pick as many as you like · ") else "${favs.size} " + L(if (favs.size > 1) "elegidos" else "elegido", "selected") + " · ", style = ts(13, color = C.fg2))
+        Text(L("Saltar", "Skip"), style = ts(13, FontWeight.Bold, C.accent), modifier = Modifier.tap({ onFinish(true) }).padding(vertical = 8.dp))
     }
 }
 
@@ -455,8 +457,8 @@ fun AccountScreen(nav: Nav) {
     var changing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassButton(Ic.back, "Volver", { nav.back() }, size = 40.dp)
-            Text(if (s != null) "Mi cuenta" else "Entrar", style = ts(24, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 14.dp))
+            GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp)
+            Text(if (s != null) L("Mi cuenta", "My account") else L("Entrar", "Sign in"), style = ts(24, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 14.dp))
         }
         Spacer(Modifier.height(24.dp))
         if (s != null) {
@@ -468,7 +470,7 @@ fun AccountScreen(nav: Nav) {
                 }
                 Column(Modifier.padding(start = 16.dp)) {
                     Text(s.email, style = ts(16, FontWeight.Bold))
-                    Text(if (changing) "Cerrar" else "Cambiar foto de perfil", style = ts(13, FontWeight.Bold, C.accent), modifier = Modifier.padding(top = 2.dp).tap({ changing = !changing }).padding(vertical = 4.dp))
+                    Text(if (changing) L("Cerrar", "Close") else L("Cambiar foto de perfil", "Change profile photo"), style = ts(13, FontWeight.Bold, C.accent), modifier = Modifier.padding(top = 2.dp).tap({ changing = !changing }).padding(vertical = 4.dp))
                 }
             }
             if (changing) {
@@ -478,20 +480,28 @@ fun AccountScreen(nav: Nav) {
                 }
             }
             Spacer(Modifier.height(26.dp))
-            PillButton("Cerrar sesión", { Store.logout(); nav.memory.clear(); nav.section(Screen.Login(required = true)) }, icon = null, dark = true)
+            PillButton(L("Cerrar sesión", "Sign out"), { Store.logout(); nav.memory.clear(); nav.section(Screen.Login(required = true)) }, icon = null, dark = true)
         } else {
-            Text("Con tu cuenta podés ver capítulos, guardar series en Mi lista y seguir donde dejaste.", style = ts(15, color = C.fg2))
+            Text(L("Con tu cuenta podés ver capítulos, guardar series en Mi lista y seguir donde dejaste.", "With your account you can watch episodes, save series to My List and pick up where you left off."), style = ts(15, color = C.fg2))
             Spacer(Modifier.height(22.dp))
-            PillButton("Entrar o crear cuenta", { nav.go(Screen.Login()) }, icon = null)
+            PillButton(L("Entrar o crear cuenta", "Sign in or create account"), { nav.go(Screen.Login()) }, icon = null)
         }
-        Spacer(Modifier.height(40.dp))
-        Text("Acerca de", style = ts(16, FontWeight.Bold, Color.White))
+        Spacer(Modifier.height(34.dp))
+        // idioma de toda la app: se guarda en la cuenta (vale también en la web y en la tele)
+        Text(L("Idioma", "Language"), style = ts(16, FontWeight.Bold, Color.White))
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("Español", { scope.launch { Store.setLang(false) } }, icon = null, dark = I18n.en)
+            PillButton("English", { scope.launch { Store.setLang(true) } }, icon = null, dark = !I18n.en)
+        }
+        Spacer(Modifier.height(34.dp))
+        Text(L("Acerca de", "About"), style = ts(16, FontWeight.Bold, Color.White))
         Spacer(Modifier.height(8.dp))
-        Text("Reality Vault · versión ${BuildConfig.VERSION_NAME}", style = ts(13, color = C.muted))
-        Text(if (Store.offline) "Sin conexión: mostrando el último catálogo guardado." else "Catálogo al día.", style = ts(13, color = C.muted), modifier = Modifier.padding(top = 4.dp))
+        Text(L("Reality Vault · versión ${BuildConfig.VERSION_NAME}", "Reality Vault · version ${BuildConfig.VERSION_NAME}"), style = ts(13, color = C.muted))
+        Text(if (Store.offline) L("Sin conexión: mostrando el último catálogo guardado.", "Offline: showing the last saved catalog.") else L("Catálogo al día.", "Catalog up to date."), style = ts(13, color = C.muted), modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PillButton(if (Updater.available != null) "Instalar versión nueva" else "Buscar actualizaciones", {
+            PillButton(if (Updater.available != null) L("Instalar versión nueva", "Install new version") else L("Buscar actualizaciones", "Check for updates"), {
                 UpdateUi.open = true; scope.launch { Updater.checkManually() }
             }, icon = null, dark = Updater.available == null)
             if (Updater.checking) CircularProgressIndicator(color = C.accent, strokeWidth = 2.dp, modifier = Modifier.padding(start = 12.dp).size(18.dp))

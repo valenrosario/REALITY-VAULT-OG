@@ -137,28 +137,28 @@ fun GridScreen(nav: Nav, kind: String) {
     }
     val genres = if (kind == "milista") emptyList() else base.flatMap { it.genres }.distinct().sorted()
     val list = if (genre.isBlank()) base else base.filter { genre in it.genres }
-    val title = when (kind) { "series" -> "Series"; "peliculas" -> "Películas"; else -> "Mi lista" }
+    val title = when (kind) { "series" -> "Series"; "peliculas" -> L("Películas", "Movies"); else -> L("Mi lista", "My List") }
     val firstReq = remember { FocusRequester() }
     val restore = nav.memory.focus[kind]
 
     Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 74.dp)) {
         Text(title, style = ts(24, FontWeight.Bold, Color.White))
-        Text("${list.size} título${if (list.size == 1) "" else "s"}", style = ts(12, color = C.muted))
+        Text("${list.size} ${L("título", "title")}${if (list.size == 1) "" else "s"}", style = ts(12, color = C.muted))
         if (kind == "milista" && Store.session == null) {
             Spacer(Modifier.height(24.dp))
-            Text("Entrá con tu cuenta para guardar series en tu lista.", style = ts(15, color = C.fg2))
+            Text(L("Entrá con tu cuenta para guardar series en tu lista.", "Sign in to save series to your list."), style = ts(15, color = C.fg2))
             Spacer(Modifier.height(16.dp))
-            TextButtonTv("Entrar", { nav.go(Screen.Login()) }, requester = firstReq)
+            TextButtonTv(L("Entrar", "Sign in"), { nav.go(Screen.Login()) }, requester = firstReq)
             AutoFocus(firstReq, kind)
             return@Column
         }
         if (genres.isNotEmpty()) {
             LazyRow(contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { Chip("Todo", genre.isBlank()) { genre = "" } }
+                item { Chip(L("Todo", "All"), genre.isBlank()) { genre = "" } }
                 items(genres) { g -> Chip(g, genre == g) { genre = g } }
             }
         } else Spacer(Modifier.height(16.dp))
-        if (list.isEmpty()) { Text(if (kind == "milista") "Todavía no agregaste nada." else "No hay títulos.", style = ts(15, color = C.fg2)); return@Column }
+        if (list.isEmpty()) { Text(if (kind == "milista") L("Todavía no agregaste nada.", "You haven't added anything yet.") else L("No hay títulos.", "No titles."), style = ts(15, color = C.fg2)); return@Column }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(100.dp), state = nav.memory.grid(kind + genre),
             contentPadding = PaddingValues(top = 10.dp, end = 48.dp, bottom = 40.dp),
@@ -202,9 +202,9 @@ fun CollectionScreen(id: String, nav: Nav) {
     val firstReq = remember { FocusRequester() }
     if (c == null || list.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 74.dp)) {
-            Text("Esta colección no está disponible.", style = ts(18, FontWeight.Bold, Color.White))
+            Text(L("Esta colección no está disponible.", "This collection isn't available."), style = ts(18, FontWeight.Bold, Color.White))
             Spacer(Modifier.height(16.dp))
-            TextButtonTv("Volver", { nav.back() }, requester = firstReq)
+            TextButtonTv(L("Volver", "Back"), { nav.back() }, requester = firstReq)
             AutoFocus(firstReq, key)
         }
         return
@@ -218,11 +218,11 @@ fun CollectionScreen(id: String, nav: Nav) {
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = .65f), .6f to Color.Transparent)))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color.Transparent, 1f to tint.copy(alpha = .92f))))
             Column(Modifier.align(Alignment.BottomStart).padding(start = 30.dp, bottom = 22.dp, end = 30.dp).width(520.dp)) {
-                Text("COLECCIÓN", style = ts(11, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
+                Text(L("COLECCIÓN", "COLLECTION"), style = ts(11, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
                 if (c.logo.isNotBlank()) Img(c.logo, Modifier.padding(top = 6.dp).width(260.dp).height(62.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
                 else Text(c.name, style = ts(30, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 if (c.tagline.isNotBlank()) Text(c.tagline, style = ts(13, color = Color.White.copy(alpha = .85f)), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                Text("${list.size} título${if (list.size == 1) "" else "s"}", style = ts(12, color = Color.White.copy(alpha = .6f)), modifier = Modifier.padding(top = 6.dp))
+                Text("${list.size} ${L("título", "title")}${if (list.size == 1) "" else "s"}", style = ts(12, color = Color.White.copy(alpha = .6f)), modifier = Modifier.padding(top = 6.dp))
             }
         }
         LazyRow(
@@ -315,20 +315,20 @@ fun SearchScreen(nav: Nav) {
     val shown = if (n.isBlank()) Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.ifEmpty { pub.sortedByDescending { it.createdAt }.take(12) } else res
     Row(Modifier.fillMaxSize().padding(start = 48.dp, top = 74.dp, end = 48.dp)) {
         Column(Modifier.width(420.dp)) {
-            Text("Buscar", style = ts(24, FontWeight.Bold, Color.White))
+            Text(L("Buscar", "Search"), style = ts(24, FontWeight.Bold, Color.White))
             Spacer(Modifier.height(14.dp))
-            TvFieldDisplay("BUSCAR", q, "Títulos, géneros…")
+            TvFieldDisplay(L("BUSCAR", "SEARCH"), q, L("Títulos, géneros…", "Titles, genres…"))
             Spacer(Modifier.height(14.dp))
             TvKeyboard(
                 onChar = { c -> q += c; nav.memory.focus["searchQ"] = q },
                 onBackspace = { q = q.dropLast(1); nav.memory.focus["searchQ"] = q },
-                onDone = {}, doneLabel = "Listo",
+                onDone = {}, doneLabel = L("Listo", "Done"),
                 firstReq = req
             )
         }
         Column(Modifier.fillMaxWidth().padding(start = 40.dp, top = 38.dp)) {
-            if (n.isNotBlank() && res.isEmpty()) Text("No encontramos nada con “$q”.", style = ts(14, color = C.fg2))
-            if (shown.isNotEmpty()) Text(if (n.isBlank()) "Popular ahora" else "${shown.size} resultado${if (shown.size == 1) "" else "s"}", style = ts(13, FontWeight.Bold, Color.White.copy(alpha = .85f)))
+            if (n.isNotBlank() && res.isEmpty()) Text(L("No encontramos nada con “$q”.", "We didn't find anything for “$q”."), style = ts(14, color = C.fg2))
+            if (shown.isNotEmpty()) Text(if (n.isBlank()) L("Popular ahora", "Popular now") else "${shown.size} ${L("resultado", "result")}${if (shown.size == 1) "" else "s"}", style = ts(13, FontWeight.Bold, Color.White.copy(alpha = .85f)))
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(100.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(34.dp)
@@ -355,22 +355,22 @@ fun EmailLogin(nav: Nav, done: () -> Unit, note: String?, required: Boolean = fa
     AutoFocus(kbReq)
     fun run(signup: Boolean) {
         if (busy) return
-        if (!email.contains("@") || pass.length < 6) { err = "Escribí tu email y una contraseña de al menos 6 caracteres."; return }
+        if (!email.contains("@") || pass.length < 6) { err = L("Escribí tu email y una contraseña de al menos 6 caracteres.", "Enter your email and a password of at least 6 characters."); return }
         busy = true; err = ""
         scope.launch {
             try {
                 if (signup) {
                     val ok = Store.signup(email.trim(), pass)
                     // si el proyecto pide confirmar el email, no hay sesión todavía: se lo decimos en vez de seguir como si nada
-                    if (!ok && Store.session == null) { err = "Te mandamos un email para confirmar la cuenta. Confirmalo y después tocá Entrar."; busy = false; return@launch }
+                    if (!ok && Store.session == null) { err = L("Te mandamos un email para confirmar la cuenta. Confirmalo y después tocá Entrar.", "We sent you an email to confirm the account. Confirm it and then tap Sign in."); busy = false; return@launch }
                 } else Store.login(email.trim(), pass)
                 done()
             }
             catch (e: Exception) {
                 err = when {
-                    e is Api.HttpError && e.code == 400 && !signup -> "Email o contraseña incorrectos."
-                    e is Api.HttpError -> e.message ?: "No se pudo entrar."
-                    else -> "Sin conexión. Probá de nuevo."
+                    e is Api.HttpError && e.code == 400 && !signup -> L("Email o contraseña incorrectos.", "Wrong email or password.")
+                    e is Api.HttpError -> e.message ?: L("No se pudo entrar.", "Couldn't sign in.")
+                    else -> L("Sin conexión. Probá de nuevo.", "No connection. Try again.")
                 }
             }
             busy = false
@@ -382,25 +382,25 @@ fun EmailLogin(nav: Nav, done: () -> Unit, note: String?, required: Boolean = fa
                 if (Store.siteLogo.isNotBlank()) Img(Store.siteLogo, Modifier.width(220.dp).height(42.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
                 else LocalLogo(Modifier.width(220.dp).height(42.dp))
                 Spacer(Modifier.height(18.dp))
-                Text(note ?: "Entrá con tu cuenta para ver series y películas", style = ts(14, color = C.fg2))
+                Text(note ?: L("Entrá con tu cuenta para ver series y películas", "Sign in to watch series and movies"), style = ts(14, color = C.fg2))
                 Spacer(Modifier.height(22.dp))
                 TvFieldChip("EMAIL", email, active == "email") { active = "email" }
                 Spacer(Modifier.height(10.dp))
-                TvFieldChip("CONTRASEÑA", pass, active == "password", masked = true) { active = "password" }
+                TvFieldChip(L("CONTRASEÑA", "PASSWORD"), pass, active == "password", masked = true) { active = "password" }
                 if (err.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text(err, style = ts(13, FontWeight.Bold, C.accent)) }
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    PillButton(if (busy) "Entrando…" else "Entrar", { run(false) }, icon = null)
-                    TextButtonTv("Crear cuenta", { run(true) })
+                    PillButton(if (busy) L("Entrando…", "Signing in…") else L("Entrar", "Sign in"), { run(false) }, icon = null)
+                    TextButtonTv(L("Crear cuenta", "Create account"), { run(true) })
                 }
                 Spacer(Modifier.height(10.dp))
-                TextButtonTv(if (note == null) "Volver" else "Ahora no", { if (note == null || required) onBack() else nav.back() })
+                TextButtonTv(if (note == null) L("Volver", "Back") else L("Ahora no", "Not now"), { if (note == null || required) onBack() else nav.back() })
             }
             TvKeyboard(
                 onChar = { c -> if (active == "email") email += c else pass += c },
                 onBackspace = { if (active == "email") email = email.dropLast(1) else pass = pass.dropLast(1) },
                 onDone = { run(false) },
-                doneLabel = "Entrar ✓",
+                doneLabel = L("Entrar ✓", "Sign in ✓"),
                 modifier = Modifier.width(460.dp),
                 firstReq = kbReq
             )
@@ -414,7 +414,7 @@ fun AccountScreen(nav: Nav) {
     val req = remember { FocusRequester() }
     AutoFocus(req)
     Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 74.dp)) {
-        Text(if (s != null) "Mi cuenta" else "Entrar", style = ts(24, FontWeight.Bold, Color.White))
+        Text(if (s != null) L("Mi cuenta", "My account") else L("Entrar", "Sign in"), style = ts(24, FontWeight.Bold, Color.White))
         Spacer(Modifier.height(18.dp))
         if (s != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -427,13 +427,22 @@ fun AccountScreen(nav: Nav) {
                 Text(s.email, style = ts(16, FontWeight.Bold))
             }
             Spacer(Modifier.height(26.dp))
-            TextButtonTv("Cerrar sesión", { Store.logout(); nav.section(Screen.Home) }, requester = req)
+            TextButtonTv(L("Cerrar sesión", "Sign out"), { Store.logout(); nav.section(Screen.Home) }, requester = req)
         } else {
-            Text("Con tu cuenta podés ver capítulos, guardar series en Mi lista y seguir donde dejaste.", style = ts(15, color = C.fg2), modifier = Modifier.width(560.dp))
+            Text(L("Con tu cuenta podés ver capítulos, guardar series en Mi lista y seguir donde dejaste.", "With your account you can watch episodes, save series to My List and pick up where you left off."), style = ts(15, color = C.fg2), modifier = Modifier.width(560.dp))
             Spacer(Modifier.height(22.dp))
-            TextButtonTv("Entrar o crear cuenta", { nav.go(Screen.Login()) }, requester = req)
+            TextButtonTv(L("Entrar o crear cuenta", "Sign in or create account"), { nav.go(Screen.Login()) }, requester = req)
         }
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(34.dp))
+        // idioma de toda la app: se guarda en la cuenta (vale también en la web y en el celular)
+        val scope = rememberCoroutineScope()
+        Text(L("Idioma", "Language"), style = ts(16, FontWeight.Bold, Color.White))
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            TextButtonTv((if (!I18n.en) "✓  " else "") + "Español", { scope.launch { Store.setLang(false) } })
+            TextButtonTv((if (I18n.en) "✓  " else "") + "English", { scope.launch { Store.setLang(true) } })
+        }
+        Spacer(Modifier.height(34.dp))
         AboutSection()
     }
 }
@@ -444,12 +453,12 @@ fun AccountScreen(nav: Nav) {
 private fun AboutSection() {
     val scope = rememberCoroutineScope()
     Column(Modifier.width(560.dp)) {
-        Text("Acerca de", style = ts(16, FontWeight.Bold, Color.White))
+        Text(L("Acerca de", "About"), style = ts(16, FontWeight.Bold, Color.White))
         Spacer(Modifier.height(8.dp))
-        Text("Versión ${BuildConfig.VERSION_NAME}", style = ts(13, color = C.muted))
+        Text(L("Versión ${BuildConfig.VERSION_NAME}", "Version ${BuildConfig.VERSION_NAME}"), style = ts(13, color = C.muted))
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            TextButtonTv(if (Updater.checking) "Buscando…" else "Buscar actualizaciones", { scope.launch { Updater.checkManually() } })
+            TextButtonTv(if (Updater.checking) L("Buscando…", "Checking…") else L("Buscar actualizaciones", "Check for updates"), { scope.launch { Updater.checkManually() } })
             // Herramienta de prueba: muestra el aviso real (con el manifiesto/APK publicados de
             // verdad) sin esperar a que exista una versión nueva. Pensada para verificar el
             // diálogo y la descarga/instalación sin tener que subir una build falsa.
@@ -473,7 +482,7 @@ fun Loading() {
 @Composable
 fun Empty(msg: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(if (Store.offline) "Sin conexión a internet. Revisá la red de la tele." else msg, style = ts(20, color = C.fg2))
+        Text(if (Store.offline) L("Sin conexión a internet. Revisá la red de la tele.", "No internet connection. Check the TV's network.") else msg, style = ts(20, color = C.fg2))
     }
 }
 
@@ -495,13 +504,13 @@ fun ClosedScreen(nav: Nav, onExit: () -> Unit) {
                 coil.compose.AsyncImage(Store.siteLogo, null, Modifier.height(70.dp).width(300.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                 Spacer(Modifier.height(34.dp))
             }
-            Text("No disponible por ahora", style = ts(40, FontWeight.Bold, Color.White))
+            Text(L("No disponible por ahora", "Not available right now"), style = ts(40, FontWeight.Bold, Color.White))
             Spacer(Modifier.height(12.dp))
-            Text(Store.closedMsg.ifBlank { "Estamos haciendo cambios. Volvé a intentar más tarde." }, style = ts(18, color = C.muted))
+            Text(Store.closedMsg.ifBlank { L("Estamos haciendo cambios. Volvé a intentar más tarde.", "We're making some changes. Please try again later.") }, style = ts(18, color = C.muted))
             Spacer(Modifier.height(36.dp))
             Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
-                TextButtonTv("Reintentar", { scope.launch { Store.refreshClosed() } }, requester = req)
-                TextButtonTv("Salir", onExit)
+                TextButtonTv(L("Reintentar", "Retry"), { scope.launch { Store.refreshClosed() } }, requester = req)
+                TextButtonTv(L("Salir", "Exit"), onExit)
             }
         }
     }

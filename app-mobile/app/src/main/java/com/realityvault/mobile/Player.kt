@@ -1,5 +1,6 @@
 package com.realityvault.mobile
 
+import com.realityvault.tv.L
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -183,9 +184,9 @@ fun PlayerScreen(s: Screen.Player, nav: Nav) {
                 CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
             }
             null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
-                Text("Este video no está disponible en este momento.", style = ts(17, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center))
+                Text(L("Este video no está disponible en este momento.", "This video isn't available right now."), style = ts(17, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center))
                 Spacer(Modifier.height(18.dp))
-                PillButton("Volver", { nav.back() }, icon = Ic.back)
+                PillButton(L("Volver", "Back"), { nav.back() }, icon = Ic.back)
             }
         }
     }
@@ -319,11 +320,11 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 when {
                     e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> { player.seekToDefaultPosition(); player.prepare() }
                     netErr && retries < 4 -> { retries++; scope.launch { delay(1500L * retries); if (!player.isReleased()) { player.prepare(); player.play() } } }
-                    netErr -> fatal = "No hay conexión estable. Revisá tu internet y probá de nuevo."
+                    netErr -> fatal = L("No hay conexión estable. Revisá tu internet y probá de nuevo.", "The connection isn't stable. Check your internet and try again.")
                     e.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED || e.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
                         e.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED || e.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ->
-                        fatal = "Tu celular no puede reproducir el formato de este video."
-                    else -> fatal = "No se pudo reproducir este video."
+                        fatal = L("Tu celular no puede reproducir el formato de este video.", "Your phone can't play this video's format.")
+                    else -> fatal = L("No se pudo reproducir este video.", "Couldn't play this video.")
                 }
             }
             // subtítulos propios: tipografía del sitio y cuadro negro, bien arriba del borde
@@ -346,8 +347,8 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     val castS = Cast.session
     var wasCasting by remember { mutableStateOf(false) }
     val castLine = when {
-        episode != null -> "T${s.season}:E${episode.number} · " + episode.title.ifBlank { "Episodio ${episode.number}" }
-        s.extra -> "Extra"; s.trailer -> "Tráiler"; else -> ""
+        episode != null -> "${L("T", "S")}${s.season}:E${episode.number} · " + episode.title.ifBlank { L("Episodio ${episode.number}", "Episode ${episode.number}") }
+        s.extra -> "Extra"; s.trailer -> L("Tráiler", "Trailer"); else -> ""
     }
     val castImg = (episode?.thumb?.takeIf { it.isNotBlank() } ?: t?.wide?.takeIf { it.isNotBlank() } ?: t?.backdrop).orEmpty()
     LaunchedEffect(castS, url) {
@@ -546,7 +547,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(34.dp))
             }
             if (offline && fatal == null) Text(
-                "Sin conexión · esperando internet…", style = ts(12, FontWeight.Bold, Color.White),
+                L("Sin conexión · esperando internet…", "Offline · waiting for internet…"), style = ts(12, FontWeight.Bold, Color.White),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Color.Black.copy(alpha = .7f), RoundedCornerShape(99.dp)).padding(horizontal = 14.dp, vertical = 6.dp)
             )
 
@@ -555,11 +556,11 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = .78f), RoundedCornerShape(18.dp)).padding(24.dp).widthIn(max = 340.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(fatal ?: "La conexión está muy lenta.", style = ts(15, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center))
+                Text(fatal ?: L("La conexión está muy lenta.", "The connection is very slow."), style = ts(15, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center))
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton("Reintentar", { val p = player.currentPosition; fatal = null; stuck = false; retries = 0; player.seekTo(p); player.prepare(); player.play() }, icon = null)
-                    PillButton("Volver", { nav.back() }, icon = null, dark = true)
+                    PillButton(L("Reintentar", "Retry"), { val p = player.currentPosition; fatal = null; stuck = false; retries = 0; player.seekTo(p); player.prepare(); player.play() }, icon = null)
+                    PillButton(L("Volver", "Back"), { nav.back() }, icon = null, dark = true)
                 }
             }
 
@@ -594,7 +595,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             // ---- controles ----
             if (locked) {
                 AnimatedVisibility(controlsVisible, Modifier.align(Alignment.CenterStart).padding(start = 28.dp), enter = fadeIn(), exit = fadeOut()) {
-                    GlassButton(Ic.lock, "Desbloquear controles", { locked = false; bump() }, size = 48.dp)
+                    GlassButton(Ic.lock, L("Desbloquear controles", "Unlock controls"), { locked = false; bump() }, size = 48.dp)
                 }
             } else AnimatedVisibility(controlsVisible, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
                 Box(Modifier.fillMaxSize()
@@ -603,27 +604,27 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 ) {
                     // arriba: volver, título y botones
                     Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GlassButton(Ic.back, "Volver", { nav.back() }, size = 40.dp)
+                        GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp)
                         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                             Text(t?.title ?: "", style = ts(15, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val sub = when {
-                                episode != null -> "T${s.season}:E${episode.number} · " + episode.title.ifBlank { "Episodio ${episode.number}" }
-                                s.extra -> "Extra"; s.trailer -> "Tráiler"; else -> ""
+                                episode != null -> "${L("T", "S")}${s.season}:E${episode.number} · " + episode.title.ifBlank { L("Episodio ${episode.number}", "Episode ${episode.number}") }
+                                s.extra -> "Extra"; s.trailer -> L("Tráiler", "Trailer"); else -> ""
                             }
                             if (sub.isNotBlank()) Text(sub, style = ts(12, color = Color.White.copy(alpha = .75f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (Cast.available) Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x9C3C3C42)), contentAlignment = Alignment.Center) { CastButton(40.dp, 21.dp) }
-                            GlassButton(Ic.settings, "Audio, subtítulos y calidad", { panel = true; controlsVisible = false }, size = 40.dp)
-                            GlassButton(Ic.lock, "Bloquear controles", { locked = true; controlsVisible = true; lastTouch = System.currentTimeMillis() }, size = 40.dp)
-                            GlassButton(if (portrait) Ic.fullscreen else Ic.fullscreenExit, "Girar pantalla", { portrait = !portrait; bump() }, size = 40.dp)
+                            GlassButton(Ic.settings, L("Audio, subtítulos y calidad", "Audio, subtitles and quality"), { panel = true; controlsVisible = false }, size = 40.dp)
+                            GlassButton(Ic.lock, L("Bloquear controles", "Lock controls"), { locked = true; controlsVisible = true; lastTouch = System.currentTimeMillis() }, size = 40.dp)
+                            GlassButton(if (portrait) Ic.fullscreen else Ic.fullscreenExit, L("Girar pantalla", "Rotate screen"), { portrait = !portrait; bump() }, size = 40.dp)
                         }
                     }
                     // centro: -10 / play-pausa / +10
                     Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(34.dp), verticalAlignment = Alignment.CenterVertically) {
                         SeekBtn(true) { seekBy(-1) }
                         Box(Modifier.size(70.dp).tap({ toggle() }, .92f).clip(CircleShape).background(Color.White.copy(alpha = .96f)), contentAlignment = Alignment.Center) {
-                            Icon(if (userPaused || ended) Ic.play else Ic.pause, if (userPaused) "Reproducir" else "Pausar", tint = Color.Black, modifier = Modifier.size(30.dp))
+                            Icon(if (userPaused || ended) Ic.play else Ic.pause, if (userPaused) L("Reproducir", "Play") else L("Pausar", "Pause"), tint = Color.Black, modifier = Modifier.size(30.dp))
                         }
                         SeekBtn(false) { seekBy(1) }
                     }
@@ -638,7 +639,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                             Text(fmtTime(posMs), style = ts(12.5f, color = Color.White.copy(alpha = .85f)))
                             if (next != null && !s.extra) Row(Modifier.tap({ playNext() }).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Ic.next, null, tint = Color.White, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp))
-                                Text("Siguiente episodio", style = ts(12, FontWeight.Bold, Color.White))
+                                Text(L("Siguiente episodio", "Next episode"), style = ts(12, FontWeight.Bold, Color.White))
                             }
                             Text("-" + fmtTime((durMs - posMs).coerceAtLeast(0)), style = ts(12.5f, color = Color.White.copy(alpha = .85f)))
                         }
@@ -671,8 +672,8 @@ private fun ExoPlayer.isReleased(): Boolean = runCatching { playbackState; false
 
 private fun trackLabel(f: Format, i: Int, audio: Boolean): String {
     val lang = f.language?.takeIf { it != "und" }?.let { Locale(it).getDisplayLanguage(Locale("es")).replaceFirstChar { c -> c.uppercase() } }
-    val base = f.label?.takeIf { it.isNotBlank() } ?: lang ?: if (audio) "Audio ${i + 1}" else "Subtítulo ${i + 1}"
-    val ch = if (audio && f.channelCount > 0) when { f.channelCount >= 6 -> " · 5.1"; f.channelCount == 2 -> " · Estéreo"; else -> "" } else ""
+    val base = f.label?.takeIf { it.isNotBlank() } ?: lang ?: if (audio) "Audio ${i + 1}" else L("Subtítulo ${i + 1}", "Subtitle ${i + 1}")
+    val ch = if (audio && f.channelCount > 0) when { f.channelCount >= 6 -> " · 5.1"; f.channelCount == 2 -> L(" · Estéreo", " · Stereo"); else -> "" } else ""
     return base + ch
 }
 
@@ -704,7 +705,7 @@ private fun subtitleOptions(tr: Tracks, p: ExoPlayer, on: Boolean, setOn: (Boole
         }
     }
     if (!any) return emptyList()
-    return listOf(Opt("Sin subtítulos", !on) {
+    return listOf(Opt(L("Sin subtítulos", "No subtitles"), !on) {
         setOn(false); p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, true).build()
     }) + out
 }
@@ -715,9 +716,9 @@ private fun qualityOptions(tr: Tracks, p: ExoPlayer): List<Opt> {
     tr.groups.filter { it.type == M3C.TRACK_TYPE_VIDEO }.forEach { g -> for (i in 0 until g.length) if (g.isTrackSupported(i)) vids += Triple(g, i, g.getTrackFormat(i).height) }
     if (vids.size < 2) return emptyList()
     val manual = p.trackSelectionParameters.overrides.keys.any { it.type == M3C.TRACK_TYPE_VIDEO }
-    val auto = Opt("Automática", !manual) { p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().clearOverridesOfType(M3C.TRACK_TYPE_VIDEO).build() }
+    val auto = Opt(L("Automática", "Auto"), !manual) { p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().clearOverridesOfType(M3C.TRACK_TYPE_VIDEO).build() }
     return listOf(auto) + vids.sortedByDescending { it.third }.map { (g, i, h) ->
-        Opt(if (h > 0) "${h}p" else "Pista ${i + 1}", manual && g.isTrackSelected(i)) {
+        Opt(if (h > 0) "${h}p" else L("Pista ${i + 1}", "Track ${i + 1}"), manual && g.isTrackSelected(i)) {
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
         }
     }
@@ -749,23 +750,23 @@ private fun CastLayer(title: String, line: String, image: String, castable: Bool
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } }) {
         if (image.isNotBlank()) Img(image, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .78f), .5f to Color.Black.copy(alpha = .62f), 1f to Color.Black.copy(alpha = .92f))))
-        GlassButton(Ic.back, "Volver", onBack, Modifier.align(Alignment.TopStart).padding(18.dp), size = 40.dp)
+        GlassButton(Ic.back, L("Volver", "Back"), onBack, Modifier.align(Alignment.TopStart).padding(18.dp), size = 40.dp)
         Column(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Ic.cast, null, tint = C.accent, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                Text("Transmitiendo en ${Cast.deviceName}", style = ts(13, FontWeight.Bold, C.accent))
+                Text(L("Transmitiendo en ${Cast.deviceName}", "Casting to ${Cast.deviceName}"), style = ts(13, FontWeight.Bold, C.accent))
             }
             Text(title, style = ts(22, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
             if (line.isNotBlank()) Text(line, style = ts(13, color = Color.White.copy(alpha = .75f)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
             if (!castable) {
-                Text("Este video todavía no se puede transmitir: se está preparando su versión compatible. Probá en unos minutos.",
+                Text(L("Este video todavía no se puede transmitir: se está preparando su versión compatible. Probá en unos minutos.", "This video can't be cast yet: its compatible version is being prepared. Try again in a few minutes."),
                     style = ts(13, color = Color.White.copy(alpha = .85f)).copy(textAlign = TextAlign.Center), modifier = Modifier.padding(top = 18.dp).widthIn(max = 420.dp))
             } else {
                 Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(34.dp), verticalAlignment = Alignment.CenterVertically) {
                     SeekBtn(true) { seekTo(pos - 10_000) }
                     Box(Modifier.size(66.dp).tap({ if (playing) rmc?.pause() else rmc?.play(); playing = !playing }, .92f).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
                         if (loading && !playing) CircularProgressIndicator(color = Color.Black, strokeWidth = 2.5.dp, modifier = Modifier.size(26.dp))
-                        else Icon(if (playing) Ic.pause else Ic.play, if (playing) "Pausar" else "Reproducir", tint = Color.Black, modifier = Modifier.size(28.dp))
+                        else Icon(if (playing) Ic.pause else Ic.play, if (playing) L("Pausar", "Pause") else L("Reproducir", "Play"), tint = Color.Black, modifier = Modifier.size(28.dp))
                     }
                     SeekBtn(false) { seekTo(pos + 10_000) }
                 }
@@ -777,7 +778,7 @@ private fun CastLayer(title: String, line: String, image: String, castable: Bool
                     }
                 }
             }
-            Text("Dejar de transmitir", style = ts(13, FontWeight.Bold, Color.White),
+            Text(L("Dejar de transmitir", "Stop casting"), style = ts(13, FontWeight.Bold, Color.White),
                 modifier = Modifier.padding(top = 16.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = .14f)).tap({ Cast.stop() }).padding(horizontal = 18.dp, vertical = 10.dp))
         }
     }
@@ -788,9 +789,9 @@ private fun CastLayer(title: String, line: String, image: String, castable: Bool
 /** Ajustes a pantalla completa, en columnas (audio · subtítulos · calidad · velocidad), como en Netflix o Disney+. */
 @Composable
 private fun SettingsPanel(modifier: Modifier, audio: List<Opt>, subs: List<Opt>, quality: List<Opt>, speed: List<Opt>, onClose: () -> Unit) {
-    val cols = listOf("Audio" to audio, "Subtítulos" to subs, "Calidad" to quality, "Velocidad" to speed).filter { it.second.isNotEmpty() }
+    val cols = listOf("Audio" to audio, L("Subtítulos", "Subtitles") to subs, L("Calidad", "Quality") to quality, L("Velocidad", "Speed") to speed).filter { it.second.isNotEmpty() }
     Box(modifier.background(Color(0xF00A080B)).pointerInput(Unit) { detectTapGestures { } }) {
-        GlassButton(Ic.close, "Cerrar", onClose, Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 20.dp), size = 42.dp)
+        GlassButton(Ic.close, L("Cerrar", "Close"), onClose, Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 20.dp), size = 42.dp)
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(start = 28.dp, end = 28.dp, top = 26.dp, bottom = 12.dp)) {
             val gap = 30.dp
             if (maxWidth > 560.dp) {
@@ -828,7 +829,7 @@ private fun Section(title: String, opts: List<Opt>) {
 @Composable
 private fun SeekBtn(back: Boolean, onClick: () -> Unit) {
     Box(Modifier.size(54.dp).tap(onClick, .9f).clip(CircleShape).background(Color.Black.copy(alpha = .35f)), contentAlignment = Alignment.Center) {
-        Icon(if (back) Ic.replay else Ic.forward, if (back) "Retroceder 10 segundos" else "Adelantar 10 segundos", tint = Color.White, modifier = Modifier.size(34.dp))
+        Icon(if (back) Ic.replay else Ic.forward, if (back) L("Retroceder 10 segundos", "Back 10 seconds") else L("Adelantar 10 segundos", "Forward 10 seconds"), tint = Color.White, modifier = Modifier.size(34.dp))
         Text("10", style = ts(9.5f, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 2.dp))
     }
 }
@@ -878,11 +879,11 @@ private fun SeekBar(pos: Long, dur: Long, buffered: Long, onStart: () -> Unit, o
 private fun NextCard(next: Pair<Season, Episode>, remainMs: Long, ended: Boolean, modifier: Modifier, onCancel: () -> Unit, onPlay: () -> Unit) {
     val secs = if (ended) 0 else ((remainMs + 999) / 1000).toInt()
     Column(modifier.widthIn(max = 280.dp).background(Color(0xE6101014), RoundedCornerShape(14.dp)).border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(14.dp)).padding(14.dp)) {
-        Text("SIGUIENTE EPISODIO · en $secs s", style = ts(10, FontWeight.Bold, C.accent))
-        Text("T${next.first.number}:E${next.second.number} · " + next.second.title.ifBlank { "Episodio ${next.second.number}" }, style = ts(14, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Text(L("SIGUIENTE EPISODIO · en $secs s", "NEXT EPISODE · in $secs s"), style = ts(10, FontWeight.Bold, C.accent))
+        Text("${L("T", "S")}${next.first.number}:E${next.second.number} · " + next.second.title.ifBlank { L("Episodio ${next.second.number}", "Episode ${next.second.number}") }, style = ts(14, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillButton("Reproducir ahora", onPlay, Modifier.height(38.dp), icon = Ic.play)
-            PillButton("Cancelar", onCancel, Modifier.height(38.dp), icon = null, dark = true)
+            PillButton(L("Reproducir ahora", "Play now"), onPlay, Modifier.height(38.dp), icon = Ic.play)
+            PillButton(L("Cancelar", "Cancel"), onCancel, Modifier.height(38.dp), icon = null, dark = true)
         }
     }
 }

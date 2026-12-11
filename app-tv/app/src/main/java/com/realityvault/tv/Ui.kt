@@ -250,7 +250,7 @@ fun TvKeyboard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KeyTv("espacio", Modifier.weight(2.4f).height(42.dp)) { onChar(" ") }
-            KeyTv("⌫ borrar", Modifier.weight(2.4f).height(42.dp)) { onBackspace() }
+            KeyTv(L("⌫ borrar", "⌫ delete"), Modifier.weight(2.4f).height(42.dp)) { onBackspace() }
             KeyTv(doneLabel, Modifier.weight(2.4f).height(42.dp), accent = true) { onDone() }
         }
     }
