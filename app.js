@@ -1064,8 +1064,9 @@ function renderAdminApple(tab, sections){
   const item = ([id, label, count]) => `<button class="as-item" data-tab="${id}" aria-pressed="${tab===id}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ADM_IC[id] || ''}"/></svg><span class="as-l">${esc(label)}</span>${count!=null?`<span class="as-c">${count}</span>`:''}</button>`;
   const site = ['stats','sitio'];
   const shut = !!S.site.closed;
-  return `<div class="admin admin-light admin-apple">
+  return `<div class="admin admin-light admin-apple"><div class="adm-win">
     <aside class="adm-side">
+      <div class="as-dots" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="as-brand"><span class="as-logo">RV</span><span class="as-bt"><b>Reality Vault</b><small>Panel de control</small></span></div>
       <nav class="as-nav" aria-label="Secciones del panel">
         <div class="as-h">Contenido</div>${sections.filter(x=>!site.includes(x[0])).map(item).join('')}
@@ -1078,7 +1079,7 @@ function renderAdminApple(tab, sections){
       </div>
     </aside>
     <div class="adm-main"><section class="panel" id="panel">${admPanelHtml(tab)}</section></div>
-  </div>`;
+  </div></div>`;
 }
 function catalogList(){
   const f = S.adminFilter.toLowerCase();
@@ -1141,6 +1142,7 @@ function catPicker(){
 function renderCatalog(){
   const ser = S.titles.filter(t=>t.type==='serie'), mov = S.titles.filter(t=>t.type!=='serie');
   const nEps = ser.reduce((n,t)=>n+epCount(t),0);
+  if (!admClassic()) return renderCatalogApple(ser, mov, nEps);
   return `${admClassic() ? '' : `<div class="cat-title"><h1>Catálogo</h1><span>${S.titles.length} títulos · ${nEps} capítulos</span></div>`}<div class="cat-tools">
       <div class="pillseg"><span class="pillseg-pill"></span>
         <button data-catfilter="todo" aria-pressed="${S.catalogFilter==='todo'}">Todo</button>
@@ -1153,6 +1155,33 @@ function renderCatalog(){
       <button class="btn-new" data-nuevo-open><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M12 5v14M5 12h14"/></svg>Nuevo</button>
     </div>
     <div class="cat-stats"><div><b>${ser.length}</b>series</div><div><b>${mov.length}</b>películas</div><div><b>${ser.reduce((n,t)=>n+epCount(t),0)}</b>episodios</div><div><b>${S.titles.filter(t=>t.status==='borrador').length}</b>borradores</div>${S.titles.some(t=>!(t.description||'').trim())?`<button class="adm-ghost" data-fill-desc>Completar ${S.titles.filter(t=>!(t.description||'').trim()).length} descripciones</button>`:''}</div>
+    <div id="catGrid">${catalogGridHtml()}</div>
+    ${catPicker()}`;
+}
+function renderCatalogApple(ser, mov, nEps){
+  const tools = `<div class="pillseg" role="tablist" aria-label="Tipo"><span class="pillseg-pill"></span>
+        <button data-catfilter="todo" aria-pressed="${S.catalogFilter==='todo'}">Todo</button>
+        <button data-catfilter="serie" aria-pressed="${S.catalogFilter==='serie'}">Series</button>
+        <button data-catfilter="pelicula" aria-pressed="${S.catalogFilter==='pelicula'}">Películas</button>
+      </div>
+      <label class="cat-search"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="adminFilter" placeholder="Buscar" aria-label="Buscar en el catálogo" value="${esc(S.adminFilter)}"></label>
+      <button class="btn btn-line btn-sm" data-en-all title="Completa con traducción automática los textos en inglés que falten (títulos, descripciones y capítulos)">Traducir todo al inglés</button>
+      <button class="btn-new" data-nuevo-open><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Nuevo</button>`;
+  const epsEn = ser.reduce((n,t)=>n+(t.seasons||[]).reduce((m,x)=>m+(x.episodes||[]).filter(e=>(e.title_en||e.description_en||'').trim()).length,0),0);
+  const tEn = S.titles.filter(t=>(t.description_en||t.title_en||'').trim()).length;
+  const drafts = S.titles.filter(t=>t.status==='borrador').length;
+  const chans = (S.live?.channels||[]).length;
+  const noDesc = S.titles.filter(t=>!(t.description||'').trim()).length;
+  const card = (k, v, d) => `<div class="cat-card"><span class="cc-k">${k}</span><b>${v}</b><span class="cc-d">${d}</span></div>`;
+  return `<div class="cat-bar"><div class="cat-title"><h1>Catálogo</h1><span>${S.titles.length} títulos · ${nEps} capítulos</span></div><div class="cat-bar-tools">${tools}</div></div>
+    <div class="cat-cards">
+      ${card('Títulos', S.titles.length, `${ser.length} series · ${mov.length} películas`)}
+      ${card('Capítulos', nEps, `${epsEn} con inglés`)}
+      ${card('En inglés', tEn, tEn >= S.titles.length ? 'Todo el catálogo' : `Faltan ${S.titles.length - tEn} títulos`)}
+      ${card(chans ? 'Canales en vivo' : 'Borradores', chans || drafts, chans ? 'Al aire 24 hs' : 'Sin publicar')}
+    </div>
+    ${noDesc ? `<div class="cat-note"><span>${noDesc} ${noDesc === 1 ? 'título no tiene' : 'títulos no tienen'} descripción.</span><button class="btn btn-line btn-sm" data-fill-desc>Completar descripciones</button></div>` : ''}
+    <div class="cat-sec"><h2>Agregados recientemente</h2><span>Más nuevos primero${drafts ? ` · ${drafts} ${drafts === 1 ? 'borrador' : 'borradores'}` : ''}</span></div>
     <div id="catGrid">${catalogGridHtml()}</div>
     ${catPicker()}`;
 }
