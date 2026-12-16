@@ -2796,6 +2796,86 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
 .ed2-en .fgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ed2-en .span2{grid-column:1/-1}
 @media (max-width:700px){.ed2-en .fgrid{grid-template-columns:1fr}}
 .ld-lang{margin-left:auto;background:none;border:1px solid rgba(255,255,255,.25);color:inherit;font:inherit;font-size:13px;border-radius:999px;padding:6px 14px;cursor:pointer}.ld-lang:hover{border-color:#fff}
+
+/* ===== Panel: diseño estilo Apple (el anterior sigue disponible con "Diseño anterior") ===== */
+.admin-apple{--display:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;--body:var(--display);--accent:#ff2d78;--accent-strong:#e0195f;--accent-rgb:255,45,120;--accent-ink:#fff;--radius:10px;
+  --bg:#f5f5f7;--surface:#fff;--surface-2:rgba(118,118,128,.12);--line:rgba(0,0,0,.07);--line-2:rgba(0,0,0,.12);--fg:#1d1d1f;--fg-2:#1d1d1f;--muted:#6e6e73;--faint:#8e8e93;--bg-rgb:245,245,247;
+  display:flex;align-items:flex-start;min-height:100vh;font-family:var(--display);color:var(--fg);letter-spacing:-.005em;
+  background:radial-gradient(1200px 700px at 0% 0%,#f8e3ee 0%,rgba(248,227,238,0) 60%),radial-gradient(1000px 700px at 100% 100%,#e1e9f8 0%,rgba(225,233,248,0) 60%),#f2f2f6;background-attachment:fixed}
+.admin-apple .adm-side{position:sticky;top:0;flex:0 0 252px;height:100vh;box-sizing:border-box;padding:20px 12px 16px;display:flex;flex-direction:column;gap:6px;background:rgba(246,246,249,.72);-webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);border-right:1px solid rgba(0,0,0,.06);overflow-y:auto}
+.as-brand{display:flex;align-items:center;gap:10px;padding:2px 10px 16px}
+.as-logo{width:34px;height:34px;border-radius:9px;background:linear-gradient(160deg,#ff3d8b,#b4127a);color:#fff;font-weight:700;font-size:13px;display:grid;place-items:center;letter-spacing:-.02em;flex:none}
+.as-bt{display:flex;flex-direction:column;line-height:1.25}.as-bt b{font-size:14px;letter-spacing:-.01em}.as-bt small{font-size:12px;color:var(--muted)}
+.as-nav{display:flex;flex-direction:column;gap:2px}
+.as-h{font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;padding:12px 12px 4px}
+.as-item{display:flex;align-items:center;gap:10px;width:100%;border:0;background:transparent;color:var(--fg);font:inherit;font-size:14px;text-align:left;padding:8px 12px;border-radius:9px;cursor:pointer;transition:background .15s,transform .12s}
+.as-item:hover{background:rgba(0,0,0,.045)}
+.as-item:active{transform:scale(.98)}
+.as-item[aria-pressed="true"]{background:var(--accent);color:#fff;font-weight:600}
+.as-item svg{flex:none;opacity:.85}
+.as-l{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.as-c{font-size:12px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.as-item[aria-pressed="true"] .as-c{color:#fff}
+.as-foot{margin-top:auto;display:flex;flex-direction:column;gap:10px;padding:14px 4px 0}
+.as-status{display:flex;flex-direction:column;align-items:flex-start;gap:4px;border:0;cursor:pointer;text-align:left;font:inherit;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.75);box-shadow:0 0 0 1px rgba(0,0,0,.04)}
+.as-status span{font-size:12px;color:var(--muted)}
+.as-status b{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--fg)}
+.as-status i{width:8px;height:8px;border-radius:50%;flex:none}.as-status i.on{background:#34c759}.as-status i.off{background:#ff9f0a}
+.as-acts{display:flex;gap:6px}
+.as-acts a,.as-acts button{flex:1;font:inherit;font-size:13px;text-align:center;text-decoration:none;border:0;cursor:pointer;padding:8px 10px;border-radius:9px;background:rgba(0,0,0,.05);color:var(--fg)}
+.as-acts a:hover,.as-acts button:hover{background:rgba(0,0,0,.08)}
+.as-old{border:0;background:none;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;padding:2px;text-decoration:underline;text-underline-offset:3px}
+.admin-apple .adm-main{flex:1;min-width:0}
+.admin-apple .panel{padding:26px clamp(16px,3vw,36px) 80px;gap:20px}
+.cat-title{display:flex;flex-direction:column;gap:2px}
+.cat-title h1,.admin-apple .panel-head h1{margin:0;font-size:30px;line-height:1.1;font-weight:700;letter-spacing:-.025em}
+.cat-title span{font-size:13px;color:var(--muted)}
+.admin-apple .pillseg{background:var(--surface-2);border-radius:10px;padding:3px}
+.admin-apple .pillseg-pill{top:3px;left:3px;height:calc(100% - 6px);border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.admin-apple .pillseg button{font-size:13px;padding:6px 14px;border-radius:8px;color:#48484a}
+.admin-apple .pillseg button[aria-pressed="true"]{color:var(--fg)}
+.admin-apple .cat-search{border-radius:10px;padding:9px 12px;background:var(--surface-2)}
+.admin-apple .cat-search svg{color:var(--muted)}
+.admin-apple .btn{border-radius:10px;font-weight:600;letter-spacing:0;padding:9px 16px;transition:transform .12s,background .2s}
+.admin-apple .btn:active,.admin-apple .btn-new:active{transform:scale(.97)}
+.admin-apple .btn-sm{padding:7px 12px}
+.admin-apple .btn-line{border:0;background:rgba(0,0,0,.05)}
+.admin-apple .btn-line:hover{background:rgba(0,0,0,.08)}
+.admin-apple .btn-new{background:var(--accent);border-radius:10px;padding:10px 18px;font-weight:600}
+.admin-apple .btn-new:hover{background:#ff4a8a;transform:none}
+.admin-apple .cat-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:4px;color:var(--muted);font-size:12px;font-weight:500}
+.admin-apple .cat-stats > div{padding:14px 16px;border-radius:16px;background:rgba(255,255,255,.9);box-shadow:0 1px 2px rgba(0,0,0,.04),0 0 0 1px rgba(0,0,0,.04)}
+.admin-apple .cat-stats b{font-size:26px;letter-spacing:-.02em;margin-bottom:4px}
+.admin-apple .admin-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 18px}
+.admin-apple .admin-poster .poster{border-radius:14px;box-shadow:0 6px 16px rgba(0,0,0,.12),0 0 0 1px rgba(0,0,0,.04);overflow:hidden}
+.admin-apple .admin-poster:hover .poster{transform:none}
+.admin-apple .admin-name{font-weight:600;font-size:13px;letter-spacing:-.005em}
+.admin-apple .admin-badges .pill{background:rgba(255,255,255,.82);color:#1d1d1f;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.admin-apple .admin-badges .pill::before{display:none}
+.admin-apple .fs{border:0;border-radius:16px;background:rgba(255,255,255,.92);box-shadow:0 1px 2px rgba(0,0,0,.04),0 0 0 1px rgba(0,0,0,.05);padding:20px 22px}
+.admin-apple .fs > h3{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.admin-apple .fs h3::before{display:none}
+.admin-apple .field > span{font-size:12px;font-weight:500;color:var(--muted)}
+.admin-apple .input,.admin-apple .textarea,.admin-apple .select{background:#fff;border:1px solid rgba(0,0,0,.1);border-radius:10px;font-family:inherit}
+.admin-apple .input:focus,.admin-apple .textarea:focus,.admin-apple .select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.18)}
+.admin-apple .savebar{background:rgba(250,250,252,.72);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border-top:1px solid rgba(0,0,0,.06)}
+.admin-apple .table-wrap{border-radius:14px;background:#fff}
+.admin-apple .ed2-en{background:rgba(255,255,255,.6);border:0;box-shadow:0 0 0 1px rgba(0,0,0,.05);border-radius:16px}
+@media (max-width:860px){
+  .admin-apple{flex-direction:column;align-items:stretch}
+  .admin-apple .adm-side{position:sticky;top:0;z-index:20;flex:none;width:auto;height:auto;padding:10px 12px;flex-direction:row;align-items:center;gap:8px;border-right:0;border-bottom:1px solid rgba(0,0,0,.06);overflow:visible}
+  .as-brand{padding:0}.as-bt,.as-h,.as-status,.as-old{display:none}
+  .as-nav{flex-direction:row;gap:4px;overflow-x:auto;flex:1;min-width:0;scrollbar-width:none}
+  .as-nav::-webkit-scrollbar{display:none}
+  .as-item{width:auto;flex:none;padding:7px 12px;border-radius:999px;font-size:13px}
+  .as-item svg{display:none}
+  .as-foot{margin:0;padding:0;flex:none}.as-acts a{display:none}
+  .cat-title h1,.admin-apple .panel-head h1{font-size:26px}
+}
+.admin-apple .ed2-tabs{display:inline-flex;align-self:flex-start;gap:0;border:0;padding:3px;border-radius:10px;background:var(--surface-2);max-width:100%}
+.admin-apple .ed2-tabs button{padding:6px 16px;border-radius:8px;font-weight:600;font-size:13px;color:#48484a;transition:background .2s,color .2s}
+.admin-apple .ed2-tabs button[aria-pressed="true"]{background:#fff;color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+@media (prefers-reduced-transparency:reduce){.admin-apple .adm-side,.admin-apple .savebar{background:#f6f6f9;-webkit-backdrop-filter:none;backdrop-filter:none}}
 </style>
 </head>
 <body>

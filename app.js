@@ -1039,14 +1039,46 @@ function renderAdmin(){
     ['stats','Estadísticas', null],
     ['sitio','Sitio', null],
   ];
+  if (!admClassic()) return renderAdminApple(tab, sections);
   return `<div class="admin admin-light">
     <div class="adm-top">
       <div class="adm-brand">${S.site.logo ? `<img src="${esc(S.site.logo)}" alt="REALITY VAULT">` : 'REALITY <span>VAULT</span>'}</div>
       <div class="spacer"></div>
       <nav class="adm-nav">${sections.map(([id,label,count])=>`<button data-tab="${id}" aria-pressed="${tab===id}">${esc(label)}${count!=null?`<span>${count}</span>`:''}</button>`).join('')}</nav>
-      <div class="adm-top-actions"><a class="adm-ghost" href="/">← Volver al sitio</a><button class="adm-ghost" data-logout>Cerrar sesión</button></div>
+      <div class="adm-top-actions"><button class="adm-ghost" data-adm-style="apple">Probar el diseño nuevo</button><a class="adm-ghost" href="/">← Volver al sitio</a><button class="adm-ghost" data-logout>Cerrar sesión</button></div>
     </div>
-    <section class="panel" id="panel">${tab==='catalogo' ? (S.editing && !S.quick ? renderEditor() : renderCatalog()) : tab==='banners' ? renderBanners() : tab==='sitio' ? renderSite() : tab==='filas' ? renderFrowsAdmin() : tab==='canales' ? renderLiveAdmin() : tab==='stats' ? renderStats() : tab==='colecciones' ? renderCollsAdmin() : renderTaxonomy()}</section></div>`;
+    <section class="panel" id="panel">${admPanelHtml(tab)}</section></div>`;
+}
+function admPanelHtml(tab){
+  return tab==='catalogo' ? (S.editing && !S.quick ? renderEditor() : renderCatalog()) : tab==='banners' ? renderBanners() : tab==='sitio' ? renderSite() : tab==='filas' ? renderFrowsAdmin() : tab==='canales' ? renderLiveAdmin() : tab==='stats' ? renderStats() : tab==='colecciones' ? renderCollsAdmin() : renderTaxonomy();
+}
+/* ---------- panel con diseño estilo Apple (el anterior queda a un clic: "Diseño anterior") ---------- */
+function admClassic(){ try { return localStorage.getItem('rv.admin.style') === 'classic'; } catch(_){ return false; } }
+const ADM_IC = {
+  catalogo: 'M4 5h16v14H4zM4 9h16M9 5v14', banners: 'M3 6h18v12H3zM3 14l5-4 4 3 3-2 6 4', etiquetas: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01',
+  filas: 'M4 6h16M4 12h16M4 18h10', colecciones: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', canales: 'M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10',
+  stats: 'M5 20V10M12 20V4M19 20v-7', sitio: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9'
+};
+function renderAdminApple(tab, sections){
+  if (!document.getElementById('adm-inter')){ const l = document.createElement('link'); l.id = 'adm-inter'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap'; document.head.appendChild(l); }
+  const item = ([id, label, count]) => `<button class="as-item" data-tab="${id}" aria-pressed="${tab===id}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ADM_IC[id] || ''}"/></svg><span class="as-l">${esc(label)}</span>${count!=null?`<span class="as-c">${count}</span>`:''}</button>`;
+  const site = ['stats','sitio'];
+  const shut = !!S.site.closed;
+  return `<div class="admin admin-light admin-apple">
+    <aside class="adm-side">
+      <div class="as-brand"><span class="as-logo">RV</span><span class="as-bt"><b>Reality Vault</b><small>Panel de control</small></span></div>
+      <nav class="as-nav" aria-label="Secciones del panel">
+        <div class="as-h">Contenido</div>${sections.filter(x=>!site.includes(x[0])).map(item).join('')}
+        <div class="as-h">Sitio</div>${sections.filter(x=>site.includes(x[0])).map(item).join('')}
+      </nav>
+      <div class="as-foot">
+        <button class="as-status" data-tab="sitio"><span>Sitio</span><b><i class="${shut?'off':'on'}"></i>${shut ? 'Cerrado por mantenimiento' : 'Abierto'}</b></button>
+        <div class="as-acts"><a href="/">Ver el sitio</a><button data-logout>Salir</button></div>
+        <button class="as-old" data-adm-style="classic">Diseño anterior</button>
+      </div>
+    </aside>
+    <div class="adm-main"><section class="panel" id="panel">${admPanelHtml(tab)}</section></div>
+  </div>`;
 }
 function catalogList(){
   const f = S.adminFilter.toLowerCase();
@@ -1108,7 +1140,8 @@ function catPicker(){
 }
 function renderCatalog(){
   const ser = S.titles.filter(t=>t.type==='serie'), mov = S.titles.filter(t=>t.type!=='serie');
-  return `<div class="cat-tools">
+  const nEps = ser.reduce((n,t)=>n+epCount(t),0);
+  return `${admClassic() ? '' : `<div class="cat-title"><h1>Catálogo</h1><span>${S.titles.length} títulos · ${nEps} capítulos</span></div>`}<div class="cat-tools">
       <div class="pillseg"><span class="pillseg-pill"></span>
         <button data-catfilter="todo" aria-pressed="${S.catalogFilter==='todo'}">Todo</button>
         <button data-catfilter="serie" aria-pressed="${S.catalogFilter==='serie'}">Series</button>
@@ -4173,6 +4206,7 @@ app.addEventListener('click', async e => {
   if (d.dot){ setHero(+d.dot); startHero(); return; }
   if (d.genre !== undefined && t.classList.contains('chip')){ S.genre = d.genre; render(); return; }
   if (d.logout !== undefined){ await doLogout(); return; }
+  if (d.admStyle){ try { localStorage.setItem('rv.admin.style', d.admStyle); } catch(_){} render(); return; }
   if (!S.owner) return;
   if (d.backupDl !== undefined){ downloadBackup(); return; }
   if (d.backupUp !== undefined){ importBackup(); return; }
