@@ -1158,7 +1158,7 @@ fun DetailScreen(id: String, nav: Nav) {
                     }
                 }
                 // extras de una película: la misma vitrina que en las temporadas
-                if (!t.isSerie && t.extras.isNotEmpty()) item(key = "xmovie") { ExtrasShowcase(t, Season(0, "", emptyList(), t.extras), nav) }
+                if (!t.isSerie && t.extras.isNotEmpty()) item(key = "xmovie") { MovieExtras(t, nav) }
                 // también te podría gustar
                 if (related.isNotEmpty()) item(key = "rel") {
                     CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
@@ -1495,4 +1495,27 @@ fun BlurPageBg(url: String) = BlurPage(url, 480, 270, left = true)
 fun AppleBlurBg(url: String, @Suppress("UNUSED_PARAMETER") tint: Color) {
     val (w, h) = heroBakeSize()
     BlurHero(url, w, h, TV_BLUR_FROM, left = true, top = false)
+}
+
+/* ---------------- extras de una película: una fila simple de tarjetas ---------------- */
+@Composable
+private fun MovieExtras(t: Title, nav: Nav) {
+    Column(Modifier.padding(top = 28.dp)) {
+        SectionTitle("Extras")
+        LazyRow(contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 10.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(17.dp)) {
+            items(t.extras, key = { "mx-${it.number}" }) { x ->
+                Focusable({ nav.playExtra(t, x.url) }, Modifier.width(240.dp).aspectRatio(16f / 9f), shape = RoundedCornerShape(12.dp), scale = 1.05f) {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF1C1C1E))) {
+                        val img = x.thumb.ifBlank { t.backdrop }
+                        if (img.isNotBlank()) Img(img, Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = .75f))))
+                        Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+                            Text(x.title.ifBlank { "Extra" }, style = ts(14, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (x.duration.isNotBlank()) Text("▶  " + x.duration, style = ts(11, color = Color.White.copy(alpha = .8f)))
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

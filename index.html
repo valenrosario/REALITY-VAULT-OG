@@ -2210,6 +2210,14 @@ body.home .top,body.r-title .top{margin-bottom:calc(-1 * var(--top-h,76px))}
 .fx-ib svg{width:17px;height:17px}
 .fx-dv{width:1px;height:18px;background:rgba(255,255,255,.3)}
 .fx-wrap{position:relative;padding:0 0 60px}
+.mx-rail{grid-auto-columns:clamp(220px,22vw,300px)}
+.mx-card{position:relative;display:block;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#1c1c1e;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12);color:#fff;text-decoration:none;transition:transform .2s}
+.mx-card:hover{transform:scale(1.03)}
+.mx-img{position:absolute;inset:0;background-size:cover;background-position:center}
+.mx-card::after{content:"";position:absolute;inset:45% 0 0;background:linear-gradient(transparent,rgba(0,0,0,.75))}
+.mx-txt{position:absolute;left:12px;right:12px;bottom:10px;z-index:1;display:flex;flex-direction:column;gap:2px}
+.mx-txt b{font-size:15px;font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx-txt small{font-size:12px;color:rgba(255,255,255,.8);display:flex;align-items:center;gap:5px}
 .fx-sec{margin-top:56px}
 .fx-sec:first-child{margin-top:8px}
 .fx-sh{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px;padding:0 var(--gutter)}

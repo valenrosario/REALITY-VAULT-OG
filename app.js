@@ -4448,7 +4448,7 @@ function renderTitlePage(id){
   </section>
   <div class="fx-wrap">
     ${isSerie && seasons.length ? fxEpisodes(t, seasons) : ''}
-    ${!isSerie && (t.extras || []).length ? extrasPanel(t, { number: 0, extras: t.extras }) : ''}
+    ${!isSerie ? movieExtras(t) : ''}
     ${fxCast(t)}
     ${fxMore(t)}
   </div></div>`;
@@ -4514,6 +4514,17 @@ function extrasPanel(t, s){
       ${xs.length > 1 ? `<div class="xv-list"><div class="xv-lh"><b>Todos los extras</b><span>${xs.length} videos${mins ? ' · ' + mins + ' min' : ''}</span></div>
         ${xs.map(x => `<a class="xv-i" ${attrs(x)}><span class="xv-t" ${x.thumb ? `data-src="${esc(x.thumb)}"` : ''}>${x.duration ? `<i>${esc(x.duration)}</i>` : ''}</span><span class="xv-it"><b>${esc(x.title || 'Extra')}</b>${x.description ? `<span>${esc(cut(x.description, 70))}</span>` : ''}</span></a>`).join('')}</div>` : ''}
     </div></section>`;
+}
+/** Extras de una película: una fila simple de tarjetas (como los tráilers de Apple TV). */
+function movieExtras(t){
+  const xs = extrasOf({ extras: t.extras }); if (!xs.length) return '';
+  const play = '<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8z"/></svg>';
+  return `<section class="fx-sec"><div class="fx-sh"><h2>Extras</h2></div>
+    <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anteriores">‹</button>
+    <div class="rail mx-rail">${xs.map(x => `<a class="mx-card" data-watch data-x="${esc(t.id)}:0:${x.xi}" href="${esc(watchHref(t, null, null, { s: 0, i: x.xi }))}">
+      <span class="mx-img" ${(x.thumb || t.backdrop) ? `data-src="${esc(x.thumb || t.backdrop)}"` : ''}></span>
+      <span class="mx-txt"><b>${esc(x.title || 'Extra')}</b>${x.duration ? `<small>${play} ${esc(x.duration)}</small>` : ''}</span></a>`).join('')}</div>
+    <button class="rail-btn r" data-scroll="1" aria-label="Siguientes">›</button></div></section>`;
 }
 function renderEpisodesTab(t, seasons){
   const s = seasons[S.tpSeason] || seasons[0]; if (!s) return '';

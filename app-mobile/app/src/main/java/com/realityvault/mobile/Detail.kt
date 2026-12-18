@@ -163,7 +163,25 @@ fun DetailScreen(id: String, nav: Nav) {
                 if (s.extras.isNotEmpty()) item(key = "extras-${s.number}") { ExtrasShowcase(t, s, nav) }
             }
             // extras de una película: la misma vitrina que en las temporadas
-            if (!t.isSerie && t.extras.isNotEmpty()) item(key = "extras-movie") { ExtrasShowcase(t, Season(0, "", emptyList(), t.extras), nav) }
+            // extras de una película: una fila simple de tarjetas
+            if (!t.isSerie && t.extras.isNotEmpty()) item(key = "extras-movie") {
+                Column(Modifier.padding(top = 26.dp)) {
+                    Text("Extras", style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 20.dp, bottom = 12.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(t.extras, key = { "mx-${it.number}" }) { x ->
+                            Box(Modifier.width((cfg.screenWidthDp * .62f).coerceAtMost(300f).dp).aspectRatio(16f / 9f).tap({ nav.playExtra(t, x.url) }, .98f).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1C1C1E))) {
+                                val img = x.thumb.ifBlank { t.backdrop }
+                                if (img.isNotBlank()) Img(img, Modifier.fillMaxSize())
+                                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = .75f))))
+                                Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+                                    Text(x.title.ifBlank { "Extra" }, style = ts(15, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (x.duration.isNotBlank()) Text("▶  " + x.duration, style = ts(12, color = Color.White.copy(alpha = .8f)))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (related.isNotEmpty()) item(key = "rel") {
                 Column(Modifier.padding(top = 28.dp)) {
                     Text(L("Títulos similares", "Similar titles"), style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 20.dp, bottom = 12.dp))
