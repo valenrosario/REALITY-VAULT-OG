@@ -162,6 +162,8 @@ fun DetailScreen(id: String, nav: Nav) {
                 }
                 if (s.extras.isNotEmpty()) item(key = "extras-${s.number}") { ExtrasShowcase(t, s, nav) }
             }
+            // extras de una película: la misma vitrina que en las temporadas
+            if (!t.isSerie && t.extras.isNotEmpty()) item(key = "extras-movie") { ExtrasShowcase(t, Season(0, "", emptyList(), t.extras), nav) }
             if (related.isNotEmpty()) item(key = "rel") {
                 Column(Modifier.padding(top = 28.dp)) {
                     Text(L("Títulos similares", "Similar titles"), style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 20.dp, bottom = 12.dp))
@@ -251,7 +253,7 @@ private fun ExtrasShowcase(t: Title, s: Season, nav: Nav) {
         Box(Modifier.matchParentSize().background(Brush.radialGradient(listOf(tint.copy(alpha = .38f), Color.Transparent), center = androidx.compose.ui.geometry.Offset(900f, 0f), radius = 900f)))
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 16.dp)) {
             Text(L("★  CONTENIDO EXTRA", "★  EXTRA CONTENT"), style = ts(10, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
-            Text(L("Más de la temporada ${s.number}", "More from season ${s.number}"), style = ts(21, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+            Text(if (s.number == 0) L("Más de la película", "More from the movie") else L("Más de la temporada ${s.number}", "More from season ${s.number}"), style = ts(21, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).tap({ nav.playExtra(t, f.url) }, .98f).clip(RoundedCornerShape(13.dp)).background(C.surface)) {
                 if (f.thumb.isNotBlank()) Img(f.thumb, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .4f to Color.Black.copy(alpha = .2f), 1f to Color.Black.copy(alpha = .9f))))

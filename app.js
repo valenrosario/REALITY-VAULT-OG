@@ -1269,7 +1269,7 @@ function renderEditor(){
       <label class="field span2"><span>Enlace para ver la película</span><span class="tr-row"><input class="input" id="f-url" data-k="url" value="${esc(E.url)}" placeholder="https://…"><button type="button" class="btn btn-line btn-sm" data-fup="k:url">Subir video</button></span><span class="hint">Se reproduce dentro del sitio. Funciona con YouTube, Vimeo, Google Drive, Dailymotion, OK.ru, Internet Archive, archivos .mp4, .ts o .m3u8 y servicios como StreamHG: ahí copiá el <b>Embed code</b> completo y pegalo acá (el sitio se queda solo con el enlace). <b>Si subís el archivo acá, alcanza con una sola vez:</b> la tele usa el original (4K, varios audios) y la web una copia liviana que se hace sola en unos minutos.</span></label>
       <label class="field span2"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="f-urltv" data-k="urlTv" value="${esc(E.urlTv)}" placeholder="https://…/pelicula-4k.mkv"></span><span class="hint">Solo lo usa la app de la TV (4K, Dolby, varios audios). Si lo dejás vacío, la TV usa el enlace de arriba. La web siempre usa el de arriba.</span></label>
       <label class="field span2"><span>Subtítulos en español (.vtt)</span><span class="tr-row"><input class="input" id="f-subs" data-k="subs" value="${esc(E.subs)}" placeholder="https://…/pelicula.es.vtt"><button type="button" class="btn btn-line btn-sm" data-fup="k:subs">Subir .vtt/.srt</button></span><span class="hint">Opcional. Enlace a un archivo .vtt. Solo se muestran con enlaces de archivo .mp4, .webm o .m3u8.</span></label>
-    </div>${skipsEd(E.skips, 'm')}</div>`}
+    </div>${skipsEd(E.skips, 'm')}</div>${renderMovieExtrasEd(E)}`}
     <details class="fs ed2-det"><summary><h3>Video del banner principal <small>${E.previewVideo ? 'cargado' : 'sin video'}</small></h3></summary>
       <p class="hint" style="margin:0 0 12px">Cuando esta serie aparece en el banner del inicio, se ve la imagen unos segundos y después arranca este video sin sonido (con un botón para activarlo). Al terminar, pasa al siguiente banner. Tiene que ser un archivo de video: los enlaces de YouTube no sirven acá.</p>
       <div class="vid-grid">
@@ -1366,10 +1366,13 @@ function skipsOf(o){
     return { label: String(k?.label || '').trim() || 'Saltear intro', from, to };
   }).filter(k => k.to != null && k.to > k.from).sort((a, b) => a.from - b.from);
 }
+/** Extras de una temporada, o de la película entera (si = -1 en el panel, temporada 0 en los enlaces). */
+function exArr(E, si){ return +si < 0 ? (E.extras ||= []) : ((E.seasons[+si] || {}).extras ||= []); }
+function xList(t, n){ if (!t) return []; return (t.type !== 'serie' && +n === 0) ? (t.extras || []) : ((t.seasons || []).find(z => +z.number === +n)?.extras || []); }
 function skipTarget(path){
   const [k, a, b] = path.split('.'); const E = S.editing;
   if (k === 'm') return E;
-  return k === 'e' ? E.seasons[+a].episodes[+b] : E.seasons[+a].extras[+b];
+  return k === 'e' ? E.seasons[+a].episodes[+b] : exArr(E, a)[+b];
 }
 function skipState(k){
   const f = parseSkipTime(k.from), t = parseSkipTime(k.to);
@@ -1681,6 +1684,7 @@ function enMissing(t){
   const add = (o, k) => { const v = (o[k] || '').trim(); if (v && !(o[k + '_en'] || '').trim()) out.push([o, k]); };
   add(t, 'tagline'); add(t, 'description');
   if (/[áéíóúñ¿¡]|\b(el|la|los|las|de|del|en|y|con|para|una?)\b/i.test(t.title || '')) add(t, 'title');
+  for (const x of t.extras || []){ add(x, 'title'); add(x, 'description'); }
   for (const s of t.seasons || []){
     add(s, 'title');
     for (const e of s.episodes || []){ add(e, 'title'); add(e, 'description'); }
@@ -1769,7 +1773,7 @@ function edEpForm(si, ei, e){
 }
 function edExForm(si, xi, x){
   return `<div class="ep-ed ep-ed-x">
-    <div class="field">${slot('thumb',`seasons.${si}.extras.${xi}.thumb`,x.thumb,'r169','Miniatura')}<span class="hint">1280 × 720 px</span></div>
+    <div class="field">${slot('thumb', si < 0 ? `extras.${xi}.thumb` : `seasons.${si}.extras.${xi}.thumb`,x.thumb,'r169','Miniatura')}<span class="hint">1280 × 720 px</span></div>
     <div class="fgrid ed2-epg">
       <label class="field span2"><span>Título del extra</span><input class="input" id="x-t-${si}-${xi}" data-ex="${si}.${xi}" data-f="title" value="${esc(x.title)}" placeholder="Detrás de cámaras"></label>
       <label class="field"><span>Duración</span><input class="input" id="x-d-${si}-${xi}" data-ex="${si}.${xi}" data-f="duration" value="${esc(x.duration)}" placeholder="12 min"></label>
@@ -1787,13 +1791,27 @@ function edExForm(si, xi, x){
 }
 /** Panel al costado para editar un capítulo o un extra. */
 function edDrawer(E){
-  const k = S.edEp; if (!k || E.type !== 'serie') return '';
-  const [kind, a, b] = k.split(':'); const si = +a, i = +b; const sea = (E.seasons || [])[si];
+  const k = S.edEp; if (!k) return '';
+  const [kind, a, b] = k.split(':'); const si = +a, i = +b;
+  if (E.type !== 'serie' && !(kind === 'x' && si < 0)) return '';
+  const sea = si < 0 ? { number: 0, extras: E.extras || [] } : (E.seasons || [])[si];
   const it = sea && (kind === 'e' ? (sea.episodes || [])[i] : (sea.extras || [])[i]);
   if (!it){ S.edEp = null; return ''; }
   return `<button class="ed2-scrim" data-ep-close aria-label="Cerrar"></button><aside class="ed2-drawer" role="dialog" aria-label="Editar">
-    <div class="ed2-dh"><b>${kind === 'e' ? `T${esc(sea.number)} · Capítulo ${esc(it.number || i + 1)}` : `T${esc(sea.number)} · Extra`}</b><button class="iconbtn" data-ep-close aria-label="Cerrar">✕</button></div>
+    <div class="ed2-dh"><b>${kind === 'e' ? `T${esc(sea.number)} · Capítulo ${esc(it.number || i + 1)}` : si < 0 ? 'Extra de la película' : `T${esc(sea.number)} · Extra`}</b><button class="iconbtn" data-ep-close aria-label="Cerrar">✕</button></div>
     ${kind === 'e' ? edEpForm(si, i, it) : edExForm(si, i, it)}</aside>`;
+}
+function renderMovieExtrasEd(E){
+  const xs = E.extras || [];
+  const badge = (ok, yes, no) => `<i class="${ok ? 'ok' : 'warn'}">${ok ? yes : no}</i>`;
+  return `<div class="fs"><h3>Extras <small>${xs.length ? `${xs.length} ${xs.length === 1 ? 'extra' : 'extras'}` : 'Detrás de cámaras, escenas eliminadas, entrevistas… Aparecen en la ficha, aparte de la película.'}</small></h3>
+    ${xs.length ? `<div class="ed2-eps">${xs.map((x, i) => `<button class="ed2-ep ${S.edEp === `x:-1:${i}` ? 'sel' : ''}" data-ep-open="x:-1:${i}">
+      <span class="n">★</span><span class="th" ${x.thumb ? `style="background-image:url('${esc(x.thumb)}')"` : ''}>${x.thumb ? '' : 'Sin miniatura'}</span>
+      <span class="x"><b>${esc(x.title || 'Extra sin título')}</b><small>${esc(x.duration || '')}</small></span>
+      <span class="bd">${badge(!!(x.url || '').trim(), 'Video', 'Sin video')}${badge(!!(x.subs || '').trim(), 'Subtítulos', 'Sin subtítulos')}</span>
+      <span class="more">›</span></button>`).join('')}</div>` : ''}
+    <div class="toolbar"><button class="btn btn-line btn-sm" data-ex-add="-1">+ Extra</button></div>
+  </div>`;
 }
 function renderSeasonsEd(E){
   const n = E.seasons.length;
@@ -3980,7 +3998,7 @@ async function fupApply(tid, path, vals){
   const set = T => {
     let o = T;
     if (path.ep) o = T.seasons?.[path.ep[0]]?.episodes?.[path.ep[1]];
-    else if (path.ex) o = T.seasons?.[path.ex[0]]?.extras?.[path.ex[1]];
+    else if (path.ex) o = (path.ex[0] < 0 ? T.extras : T.seasons?.[path.ex[0]]?.extras)?.[path.ex[1]];
     if (!o) return false;
     for (const [k, v] of Object.entries(vals)) if (v !== undefined && (k !== 'duration' || !o.duration)) o[k] = v;
     return true;
@@ -4181,7 +4199,7 @@ app.addEventListener('input', e => {
   else if (el.dataset.cast){ E.cast[+el.dataset.cast][el.dataset.f] = el.value; markDirty(); }
   else if (el.dataset.season){ E.seasons[+el.dataset.season][el.dataset.f] = el.value; markDirty(); if (el.dataset.f==='number'){ const n = el.closest('.season-h').querySelector('.num'); n.textContent = 'T'+el.value; } }
   else if (el.dataset.ep){ const [si,ei] = el.dataset.ep.split('.').map(Number); E.seasons[si].episodes[ei][el.dataset.f] = el.value; markDirty(); }
-  else if (el.dataset.ex){ const [si,xi] = el.dataset.ex.split('.').map(Number); E.seasons[si].extras[xi][el.dataset.f] = el.value; markDirty(); }
+  else if (el.dataset.ex){ const [si,xi] = el.dataset.ex.split('.').map(Number); exArr(E, si)[xi][el.dataset.f] = el.value; markDirty(); }
   else if (el.dataset.skip){
     const [path, i] = el.dataset.skip.split('|'); const k = skipTarget(path).skips[+i]; k[el.dataset.f] = el.value.trim(); markDirty();
     const er = app.querySelector(`[data-skip-err="${CSS.escape(el.dataset.skip)}"]`); if (er) er.textContent = skipState(k);
@@ -4295,9 +4313,9 @@ app.addEventListener('click', async e => {
   if (d.epSoon){ const [si,ei]=d.epSoon.split('.').map(Number); const e2 = E.seasons[si].episodes[ei]; e2.availability = e2.availability === 'proximamente' ? '' : 'proximamente'; markDirty(); rerenderPanel(); return; }
   if (d.epAdd !== undefined){ const s = E.seasons[+d.epAdd]; const n = Math.max(0,...s.episodes.map(x=>+x.number||0))+1; s.episodes.push({id:uid('e'),number:n,title:'',description:'',duration:'',thumb:'',url:''}); S.edEp = `e:${+d.epAdd}:${s.episodes.length-1}`; markDirty(); rerenderPanel(); document.getElementById(`e-t-${d.epAdd}-${s.episodes.length-1}`)?.focus(); return; }
   if (d.epX){ const [si,ei]=d.epX.split('.').map(Number); E.seasons[si].episodes.splice(ei,1); S.edEp = null; markDirty(); rerenderPanel(); return; }
-  if (d.exAdd !== undefined){ const s = E.seasons[+d.exAdd]; (s.extras ||= []).push({ id:uid('x'), title:'', description:'', duration:'', thumb:'', url:'' }); S.edEp = `x:${+d.exAdd}:${s.extras.length-1}`; markDirty(); rerenderPanel(); document.getElementById(`x-t-${d.exAdd}-${s.extras.length-1}`)?.focus(); return; }
-  if (d.exX){ const [si,xi]=d.exX.split('.').map(Number); E.seasons[si].extras.splice(xi,1); S.edEp = null; markDirty(); rerenderPanel(); return; }
-  if (d.exUp){ const [si,xi]=d.exUp.split('.').map(Number); const a = E.seasons[si].extras; [a[xi-1], a[xi]] = [a[xi], a[xi-1]]; S.edEp = `x:${si}:${xi-1}`; markDirty(); rerenderPanel(); return; }
+  if (d.exAdd !== undefined){ const xs = exArr(E, d.exAdd); xs.push({ id:uid('x'), title:'', description:'', duration:'', thumb:'', url:'' }); S.edEp = `x:${+d.exAdd}:${xs.length-1}`; markDirty(); rerenderPanel(); document.getElementById(`x-t-${d.exAdd}-${xs.length-1}`)?.focus(); return; }
+  if (d.exX){ const [si,xi]=d.exX.split('.').map(Number); exArr(E, si).splice(xi,1); S.edEp = null; markDirty(); rerenderPanel(); return; }
+  if (d.exUp){ const [si,xi]=d.exUp.split('.').map(Number); const a = exArr(E, si); [a[xi-1], a[xi]] = [a[xi], a[xi-1]]; S.edEp = `x:${si}:${xi-1}`; markDirty(); rerenderPanel(); return; }
   if (d.clear){ e.stopPropagation();
     if (d.clear.startsWith('chlogo:') || d.clear.startsWith('chguide:')){ const [k, id] = d.clear.split(':'); const c = lvCh(id); if (c){ c[k === 'chlogo' ? 'logo' : 'guideImage'] = ''; lvDirty(); rerenderPanel(); } return; }
     if (d.clear.startsWith('colllogo:')){ const c = S.colls.find(x => x.id === d.clear.slice(9)); if (c){ c.logo = ''; await saveColls(true); rerenderPanel(); } return; }
@@ -4430,6 +4448,7 @@ function renderTitlePage(id){
   </section>
   <div class="fx-wrap">
     ${isSerie && seasons.length ? fxEpisodes(t, seasons) : ''}
+    ${!isSerie && (t.extras || []).length ? extrasPanel(t, { number: 0, extras: t.extras }) : ''}
     ${fxCast(t)}
     ${fxMore(t)}
   </div></div>`;
@@ -4484,10 +4503,11 @@ function extrasPanel(t, s){
   const f = xs[0], mins = xs.reduce((a, x) => a + (parseInt(x.duration) || 0), 0);
   const attrs = x => `data-watch data-x="${esc(t.id)}:${esc(s.number)}:${x.xi}" href="${esc(watchHref(t, null, null, { s: s.number, i: x.xi }))}"`;
   const cut = (txt, n) => txt && txt.length > n ? txt.slice(0, n - 1) + '…' : (txt || '');
-  return `<section class="xv" aria-label="Extras de la temporada ${esc(s.number)}">
+  const movie = t.type !== 'serie';
+  return `<section class="xv" aria-label="${movie ? 'Extras de la película' : `Extras de la temporada ${esc(s.number)}`}">
     ${f.thumb ? `<span class="xv-bg" data-src="${esc(f.thumb)}"></span>` : ''}
     <div class="xv-in">
-      <div class="xv-main"><div class="xv-k">${XSTAR} CONTENIDO EXTRA</div><h3 class="xv-h">Más de la temporada ${esc(s.number)}</h3>
+      <div class="xv-main"><div class="xv-k">${XSTAR} CONTENIDO EXTRA</div><h3 class="xv-h">${movie ? 'Más de la película' : `Más de la temporada ${esc(s.number)}`}</h3>
         <a class="xv-f" ${attrs(f)}><span class="xv-fi" ${f.thumb ? `data-src="${esc(f.thumb)}"` : ''}></span>
           <span class="xv-ft"><span class="xpill">${XSTAR} EXTRA</span><b>${esc(f.title || 'Extra')}</b>${f.description ? `<span class="xv-fd">${esc(cut(f.description, 200))}</span>` : ''}
           <span class="xv-act"><span class="xv-btn">${ICONS.play} Ver extra</span>${f.duration ? `<span class="xv-dur">${esc(f.duration)}</span>` : ''}</span></span></a></div>
@@ -4723,7 +4743,7 @@ function watchHref(t, season, episode, x){
 }
 // el enlace real del video sale del catálogo recién al reproducir
 function playUrl({ tid, s, e, x }){
-  if (x){ const [xt, xs, xi] = String(x).split(':'); const t = byId(xt); return safeUrl((t?.seasons || []).find(z => +z.number === +xs)?.extras?.[+xi]?.url); }
+  if (x){ const [xt, xs, xi] = String(x).split(':'); return safeUrl(xList(byId(xt), xs)[+xi]?.url); }
   const t = byId(tid); if (!t || isSoon(t)) return '';
   if (t.type === 'serie'){
     if (s === '' || s == null){ const tg = playTarget(t); return tg ? safeUrl(tg.url) : ''; }
@@ -5979,7 +5999,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
   let skips = [];
   if (t && t.type === 'serie' && season !== '' && season != null) skips = skipsOf(flatEpisodes(t).find(x => +x.s.number === +season && +x.e.number === +episode)?.e);
   else if (t && t.type !== 'serie') skips = skipsOf(t);
-  if (x && t){ const xe = (t.seasons || []).find(z => +z.number === +xsn)?.extras?.[+xi]; sub = 'Extra' + (xe?.title ? ' · ' + xe.title : ''); subsUrl = safeUrl(xe?.subs); skips = skipsOf(xe); }
+  if (x && t){ const xe = xList(t, xsn)[+xi]; sub = 'Extra' + (xe?.title ? ' · ' + xe.title : ''); subsUrl = safeUrl(xe?.subs); skips = skipsOf(xe); }
   // tráiler: mismo reproductor, sin guardar progreso ni capítulos
   if (trailer){ sub = 'Tráiler'; subsUrl = safeUrl(t?.trailerSubs); skips = []; }
   const nx = x || trailer ? null : nextAfter(t, season, episode);
@@ -6033,7 +6053,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
     // datos para la pantalla de carga, la pausa ("Estás viendo") y la lista de capítulos
     const isEp = t && t.type === 'serie' && season !== '' && season != null && !x;
     const curEp = isEp ? flatEpisodes(t).find(z => +z.s.number === +season && +z.e.number === +episode) : null;
-    const xe = x && t ? (t.seasons || []).find(z => +z.number === +xsn)?.extras?.[+xi] : null;
+    const xe = x && t ? xList(t, xsn)[+xi] : null;
     const curSeason = curEp ? curEp.s : null;
     const rv = rvPlayer(v, {
       cast: {

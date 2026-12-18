@@ -95,7 +95,7 @@ fun PlayerScreen(s: Screen.Player, nav: Nav) {
     val subsUrl = remember(s, t, episode) {
         when {
             episode != null -> safeSub(episode.subs)
-            t != null && s.extra -> safeSub(t.seasons.flatMap { it.extras }.firstOrNull { it.url == s.url }?.subs ?: "")
+            t != null && s.extra -> safeSub((t.seasons.flatMap { it.extras } + t.extras).firstOrNull { it.url == s.url }?.subs ?: "")
             t != null && s.trailer -> safeSub(t.trailerSubs)
             t != null -> safeSub(t.subs)
             else -> ""
@@ -264,7 +264,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
         when {
             s.trailer || t == null -> emptyList()
             episode != null -> episode.skips
-            s.extra -> t.seasons.flatMap { it.extras }.firstOrNull { it.url == s.url }?.skips ?: emptyList()
+            s.extra -> (t.seasons.flatMap { it.extras } + t.extras).firstOrNull { it.url == s.url }?.skips ?: emptyList()
             !t.isSerie -> t.skips
             else -> emptyList()
         }

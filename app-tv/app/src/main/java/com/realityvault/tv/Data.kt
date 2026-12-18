@@ -75,7 +75,9 @@ data class Title(
     val previewVideo: String = "",
     // Imágenes pensadas para el celular (las mismas que usa la web en pantallas chicas).
     val bannerMobile: String = "", val backdropMobile: String = "",
-    val skips: List<Skip> = emptyList()
+    val skips: List<Skip> = emptyList(),
+    /** extras de una película (detrás de cámaras, entrevistas…); en las series van por temporada */
+    val extras: List<Episode> = emptyList()
 ) {
     val isSerie get() = type == "serie"
     val isSoon get() = availability == "proximamente"
@@ -169,6 +171,14 @@ fun parseTitle(o: JSONObject): Title {
             seasons += Season(so.i("number", i + 1), so.s("name").ifBlank { so.s("title") }, eps, xs, so.s("availability") == "proximamente")
         }
     }
+    val movieXs = mutableListOf<Episode>()
+    o.optJSONArray("extras")?.let { xa ->
+        for (j in 0 until xa.length()) {
+            val xo = xa.optJSONObject(j) ?: continue
+            val u = tvUrl(xo)
+            if (u.startsWith("http")) movieXs += Episode(j + 1, xo.s("title"), xo.s("description"), xo.s("duration"), u, xo.s("thumb"), xo.s("subs").trim(), skipsOf(xo))
+        }
+    }
     return Title(
         id = o.s("id"), type = o.s("type"), title = o.s("title"), tagline = o.s("tagline"),
         description = o.s("description"), year = o.s("year"), yearEnd = o.s("yearEnd"), rating = o.s("rating"),
@@ -182,7 +192,8 @@ fun parseTitle(o: JSONObject): Title {
         formats = o.optJSONObject("formats")?.let { f -> Formats(f.optBoolean("uhd4k"), f.optBoolean("hdr"), f.optBoolean("atmos"), f.optBoolean("surround51"), f.optBoolean("hd")) } ?: Formats(),
         previewVideo = o.s("previewVideo").trim(),
         bannerMobile = o.s("bannerImageMobile"), backdropMobile = o.s("backdropMobile"),
-        skips = skipsOf(o)
+        skips = skipsOf(o),
+        extras = if (o.s("type") == "serie") emptyList() else movieXs
     )
 }
 

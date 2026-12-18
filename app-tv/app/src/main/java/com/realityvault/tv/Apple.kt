@@ -1157,6 +1157,8 @@ fun DetailScreen(id: String, nav: Nav) {
                         }
                     }
                 }
+                // extras de una película: la misma vitrina que en las temporadas
+                if (!t.isSerie && t.extras.isNotEmpty()) item(key = "xmovie") { ExtrasShowcase(t, Season(0, "", emptyList(), t.extras), nav) }
                 // también te podría gustar
                 if (related.isNotEmpty()) item(key = "rel") {
                     CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
@@ -1213,7 +1215,7 @@ private fun ExtrasShowcase(t: Title, s: Season, nav: Nav) {
     Column(Modifier.padding(start = 48.dp, end = 48.dp, top = 34.dp).fillMaxWidth().onSizeChanged { secSize = it }.bringIntoViewResponder(whole)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             XPill()
-            Text(L("Extras de la temporada ${s.number}", "Season ${s.number} extras"), style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 12.dp).weight(1f))
+            Text(if (s.number == 0) L("Extras de la película", "Movie extras") else L("Extras de la temporada ${s.number}", "Season ${s.number} extras"), style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 12.dp).weight(1f))
             Text("${xs.size} video${if (xs.size == 1) "" else "s"}" + (if (mins > 0) "  ·  $mins min" else ""), style = ts(11, color = Color.White.copy(alpha = .6f)))
         }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.padding(top = 14.dp).fillMaxWidth()) {
