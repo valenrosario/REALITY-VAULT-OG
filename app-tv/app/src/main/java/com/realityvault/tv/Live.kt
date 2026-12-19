@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,14 +118,17 @@ fun LiveGuide(nav: Nav, firstReq: FocusRequester) {
     val i = idx.coerceIn(0, rows.lastIndex)
     val sel = rows[i]
     LaunchedEffect(sel.ch.id) { LiveUi.lastId = sel.ch.id }
+    // el menú de arriba baja al botón "Ver en vivo" (firstReq); de ahí, a la guía
+    val guideReq = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
+    var btnFocused by remember { mutableStateOf(false) }
     // al volver de mirar un canal, el foco vuelve a la guía (no al menú)
     LaunchedEffect(Unit) {
-        if (LiveUi.back) { LiveUi.back = false; repeat(6) { if (runCatching { firstReq.requestFocus() }.isSuccess) return@LaunchedEffect; delay(60) } }
+        if (LiveUi.back) { LiveUi.back = false; repeat(6) { if (runCatching { guideReq.requestFocus() }.isSuccess) return@LaunchedEffect; delay(60) } }
     }
     // vista previa en vivo: arranca cuando el foco se queda quieto en un canal
     var previewId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(sel.ch.id, focused) { previewId = null; if (focused) { delay(700); previewId = sel.ch.id } }
+    LaunchedEffect(sel.ch.id, focused || btnFocused) { previewId = null; if (focused || btnFocused) { delay(700); previewId = sel.ch.id } }
     val zoom = remember { androidx.compose.animation.core.Animatable(0f) }
     val scope = rememberCoroutineScope()
     fun tune() {
@@ -133,23 +137,30 @@ fun LiveGuide(nav: Nav, firstReq: FocusRequester) {
         if (Store.session == null) { nav.go(Screen.Login(target)); return }
         scope.launch { zoom.animateTo(1f, tween(520, easing = FastOutSlowInEasing)); LiveUi.back = true; nav.go(target) }
     }
+    // 90 minutos a lo ancho, desde la media hora en curso
+    val axisStart = now - (now % 1_800_000L)
+    val axisEnd = axisStart + 90 * 60_000L
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val sw = maxWidth; val sh = maxHeight
-        val top = 70.dp; val side = 20.dp; val heroH = 150.dp; val gapH = 7.dp
-        val tileW = heroH * (16f / 9f)
-        val rowH = 46.dp; val pitch = 52.dp; val leftW = 187.dp; val gap = 6.dp
-        val gridTop = top + heroH - 12.dp          // la primera fila queda medio tapada por el panel de arriba
+        val side = 48.dp; val top = 78.dp
+        val pvW = 333.dp; val pvH = 187.dp
+        val leftW = 147.dp; val gap = 6.dp; val rowH = 50.dp; val pitch = rowH + gap
+        val gridTop = top + pvH + 46.dp
+        val areaW = sw - side * 2 - leftW - gap
         val p = zoom.value
-        // arriba de la lista no queda espacio vacío: la fila enfocada baja hasta su lugar y recién ahí la lista se mueve
-        val first by animateFloatAsState(maxOf(i - 3, -1).toFloat(), tween(240, easing = FastOutSlowInEasing), label = "gf")
+        val visible = ((sh - gridTop) / pitch).toInt().coerceAtLeast(1)
+        val first by animateFloatAsState(maxOf(i - (visible - 1), 0).toFloat(), tween(240, easing = FastOutSlowInEasing), label = "gf")
+        val nowX = areaW * ((now - axisStart).toFloat() / (axisEnd - axisStart))
+        // resplandor rosa arriba, como en la web
+        Box(Modifier.fillMaxSize().alpha(1f - p).background(Brush.radialGradient(listOf(Color(0x59FF3D8B), Color.Transparent), center = androidx.compose.ui.geometry.Offset(with(LocalDensity.current) { (sw * .75f).toPx() }, 0f), radius = with(LocalDensity.current) { (sw * .6f).toPx() })))
         Box(
-            Modifier.fillMaxSize().padding(top = top).alpha(1f - p)
-                .focusRequester(firstReq).onFocusChanged { focused = it.isFocused }.focusable()
+            Modifier.fillMaxSize().padding(top = gridTop).alpha(1f - p)
+                .focusRequester(guideReq).onFocusChanged { focused = it.isFocused }.focusable()
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (e.key) {
                         Key.DirectionDown, Key.ChannelDown -> { if (i < rows.lastIndex) idx = i + 1; true }
-                        Key.DirectionUp, Key.ChannelUp -> if (i > 0) { idx = i - 1; true } else false   // del primero, al menú
+                        Key.DirectionUp, Key.ChannelUp -> { if (i > 0) idx = i - 1 else runCatching { firstReq.requestFocus() }; true }   // del primero, al botón
                         Key.DirectionLeft, Key.DirectionRight -> true
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { tune(); true }
                         else -> false
@@ -157,42 +168,79 @@ fun LiveGuide(nav: Nav, firstReq: FocusRequester) {
                 }
         )
         Box(Modifier.fillMaxSize().alpha(1f - p)) {
-            // filas: la enfocada queda siempre en el mismo lugar y la lista se mueve
-            rows.forEachIndexed { k, r ->
-                val y = gridTop + pitch * (k - first)
-                if (y > gridTop - pitch && y < sh) key(r.ch.id) {
-                    GuideLine(r, k == i, now, sw - side - leftW - gap, rowH, leftW, gap, Modifier.offset(x = side, y = y))
-                }
+            // horas arriba de la guía
+            Box(Modifier.offset(x = side + leftW + gap, y = gridTop - 26.dp).width(areaW).height(20.dp)) {
+                for (k in 0..2) Text(hhmm(axisStart + k * 1_800_000L), style = ts(10, color = Color.White.copy(alpha = .6f)), modifier = Modifier.offset(x = areaW * (k / 3f)))
             }
-            // las filas de arriba se apagan debajo del panel
-            Box(Modifier.offset(y = gridTop).fillMaxWidth().height(pitch * 2f).alpha((first + 1f).coerceIn(0f, 1f)).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .94f), Color.Black.copy(alpha = .35f), Color.Transparent))))
-            Box(Modifier.fillMaxWidth().height(top + heroH).background(Color.Black))
-            // panel de arriba: color del canal, vista previa y qué se está emitiendo
-            Row(Modifier.padding(start = side, top = top, end = side).height(heroH)) {
-                val col by animateColorAsState(sel.color, tween(240), label = "hc")
-                Box(Modifier.width(tileW).fillMaxHeight().background(col)) {
-                    Text(chName(sel.ch.name), style = ts(25, color = Color.Black).copy(lineHeight = 26.sp), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 9.dp, top = 6.dp, end = 9.dp))
-                }
-                Spacer(Modifier.width(gapH + tileW + 16.dp))
-                Crossfade(sel.ch.id, Modifier.weight(1f), animationSpec = tween(260), label = "ht") { id ->
-                    val r = rows.firstOrNull { it.ch.id == id } ?: sel
-                    val c = r.cur
-                    val title = if (r.cont.isNotBlank()) r.cont else c?.let { itemTitle(it.first.item) } ?: r.ch.name
-                    val desc = if (c == null) L("Sin programación", "No schedule") else if (r.cont.isNotBlank()) itemTitle(c.first.item) + " · " + itemSub(c.first.item)
-                        else itemSub(c.first.item) + "\n" + (if (now in c.second until c.third) L("Ahora hasta las ${hhmm(c.third)}", "Now until ${hhmm(c.third)}") else L("A las ${hhmm(c.second)}", "At ${hhmm(c.second)}"))
-                    Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                        Text(title, style = ts(25, color = Color.White).copy(lineHeight = 26.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(desc, style = ts(25, color = DescGray).copy(lineHeight = 26.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.offset(x = side + leftW + gap + nowX - 1.dp, y = gridTop - 4.dp).width(2.dp).height(sh - gridTop).background(Color(0xFFFF3D8B)))
+            // filas: la enfocada queda siempre a la vista y la lista se mueve
+            Box(Modifier.offset(y = gridTop).fillMaxWidth().height(sh - gridTop).clipToBounds()) {
+                rows.forEachIndexed { k, r ->
+                    val y = pitch * (k - first)
+                    if (y > -pitch && y < sh - gridTop) key(r.ch.id) {
+                        GuideLine(r, k == i && focused, now, axisStart, axisEnd, areaW, rowH, leftW, gap, Modifier.offset(x = side, y = y))
                     }
                 }
             }
+            Box(Modifier.offset(x = side + leftW + gap + nowX, y = gridTop - 28.dp).height(16.dp)) {
+                Box(Modifier.offset(x = (-19).dp).background(Color(0xFFFF3D8B), RoundedCornerShape(99.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                    Text(hhmm(now), style = ts(9.5f, FontWeight.Bold, Color.White))
+                }
+            }
+            // qué se está emitiendo en el canal elegido
+            Column(Modifier.offset(x = side + pvW + 21.dp, y = top).width(sw - side * 2 - pvW - 21.dp).height(pvH), verticalArrangement = Arrangement.Center) {
+            Crossfade(sel.ch.id, animationSpec = tween(220), label = "ht") { id ->
+                val r = rows.firstOrNull { it.ch.id == id } ?: sel
+                val c = r.cur
+                val onAir = c != null && now in c.second until c.third
+                val next = r.cells.firstOrNull { c != null && it.second >= c.third }
+                Column(Modifier.fillMaxWidth()) {
+                    Text(r.ch.name.uppercase() + if (onAir) L(" · AHORA", " · NOW") else "", style = ts(10, FontWeight.Bold, Color.White.copy(alpha = .6f)).copy(letterSpacing = 1.sp), maxLines = 1)
+                    Spacer(Modifier.height(6.dp))
+                    Text(if (r.cont.isNotBlank()) r.cont else c?.let { itemTitle(it.first.item) } ?: r.ch.name, style = ts(34, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(6.dp))
+                    Text(if (c == null) L("Sin programación", "No schedule") else if (r.cont.isNotBlank()) itemTitle(c.first.item) + " · " + itemSub(c.first.item) else itemSub(c.first.item),
+                        style = ts(12.5f, color = Color.White.copy(alpha = .82f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (c != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (r.cont.isBlank()) {
+                                Box(Modifier.background(Color.White.copy(alpha = .12f), RoundedCornerShape(99.dp)).padding(horizontal = 9.dp, vertical = 4.dp)) {
+                                    Text("${hhmm(c.second)} – ${hhmm(c.third)}", style = ts(11, FontWeight.Bold, Color.White))
+                                }
+                                Spacer(Modifier.width(9.dp))
+                            }
+                            val rest = if (!onAir) L("Empieza a las ${hhmm(c.second)}", "Starts at ${hhmm(c.second)}")
+                                else if (r.cont.isNotBlank()) L("Todo el día", "All day")
+                                else L("Quedan ", "") + leftTxt(c.third - now) + L("", " left")
+                            Text(rest + if (next != null && r.cont.isBlank()) L(" · Después: ", " · Next: ") + (if (r.cells.map { itemTitle(it.first.item) }.distinct().size == 1) epLabel(next.first.item) else itemTitle(next.first.item)) else "",
+                                style = ts(11, color = Color.White.copy(alpha = .6f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Focusable({ tune() }, Modifier.height(38.dp).onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.key == Key.DirectionDown) { runCatching { guideReq.requestFocus() }; true } else false }, shape = RoundedCornerShape(99.dp), scale = 1.06f, ring = false, lift = true, requester = firstReq,
+                            onFocus = { btnFocused = true }) { f ->
+                            LaunchedEffect(f) { btnFocused = f }
+                            Row(Modifier.background(if (f) Color.White else Color.White.copy(alpha = .14f)).padding(horizontal = 21.dp).height(38.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Ic.play, null, tint = if (f) Color.Black else Color.White, modifier = Modifier.size(12.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(L("Ver en vivo", "Watch live"), style = ts(12.5f, FontWeight.Bold, if (f) Color.Black else Color.White))
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(L("Como la tele: no se pausa", "Just like TV: no pausing"), style = ts(11, color = Color.White.copy(alpha = .55f)))
+                    }
+                }
         }
         // vista previa (aparte, para poder agrandarla a pantalla completa al elegir el canal)
-        val px = side + tileW + gapH
+        val corner = lerp(12.dp, 0.dp, p)
         Box(
-            Modifier.offset(x = lerp(px, 0.dp, p), y = lerp(top, 0.dp, p)).size(lerp(tileW, sw, p), lerp(heroH, sh, p))
-                .background(Color(0xFF0E0E0E)).clipToBounds()
+            Modifier.offset(x = lerp(side, 0.dp, p), y = lerp(top, 0.dp, p)).size(lerp(pvW, sw, p), lerp(pvH, sh, p))
+                .clip(RoundedCornerShape(corner)).background(Color(0xFF0E0E0E))
         ) {
             val th = sel.cur?.let { itemThumb(it.first.item) }.orEmpty().ifBlank { sel.ch.guideImage }
             // la foto queda arriba hasta que la señal muestra su primer cuadro
@@ -200,8 +248,26 @@ fun LiveGuide(nav: Nav, firstReq: FocusRequester) {
             if (previewId == sel.ch.id) key(sel.ch.id) { LiveSignal(sel.ch, sel.sc, CcFont, CcSans, Modifier.fillMaxSize(), onFirstFrame = { shown = true }, texture = true) }
             val ta by animateFloatAsState(if (shown) 0f else 1f, tween(300), label = "ta")
             if (ta > 0.01f) Box(Modifier.fillMaxSize().alpha(ta).background(Color(0xFF0E0E0E))) { if (th.isNotBlank()) Img(th, Modifier.fillMaxSize()) }
+            Box(Modifier.fillMaxSize().alpha(1f - p)) {
+                Row(Modifier.padding(10.dp).background(Color(0xFFFF3D8B), RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(5.dp).background(Color.White, RoundedCornerShape(99.dp)))
+                    Spacer(Modifier.width(5.dp))
+                    Text(L("EN VIVO", "LIVE"), style = ts(9, FontWeight.Bold, Color.White).copy(letterSpacing = .7.sp))
+                }
+                Text(L("CANAL ", "CHANNEL ") + sel.ch.number, style = ts(10, FontWeight.Bold, Color.White), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 11.dp, bottom = 12.dp))
+                val c = sel.cur
+                val pr = if (c != null && sel.cont.isBlank() && now in c.second until c.third) ((now - c.second).toFloat() / (c.third - c.second)).coerceIn(0f, 1f) else if (sel.cont.isNotBlank()) 1f else 0f
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .25f))) {
+                    Box(Modifier.fillMaxWidth(pr).fillMaxHeight().background(Color(0xFFFF3D8B)))
+                }
+            }
         }
     }
+}
+
+private fun leftTxt(ms: Long): String {
+    val m = ((ms + 59_999) / 60_000).coerceAtLeast(1)
+    return if (m >= 60) "${m / 60} h %02d min".format(m % 60) else "$m min"
 }
 
 private fun epLabel(it: LiveItem): String {
@@ -210,42 +276,42 @@ private fun epLabel(it: LiveItem): String {
     return ep?.title?.takeIf { x -> x.isNotBlank() } ?: "${L("T", "S")}${it.season} · E${it.episode}"
 }
 
-/** Una fila de la guía: el canal y sus programas, cada uno tan ancho como lo que dura. */
+/** Una fila de la guía: el canal (con su color) y sus programas, cada uno tan ancho como lo que dura. */
 @Composable
-private fun GuideLine(r: RowData, on: Boolean, now: Long, areaW: Dp, rowH: Dp, leftW: Dp, gap: Dp, modifier: Modifier) {
-    val chBg by animateColorAsState(if (on) r.color else CellBg, tween(220), label = "cb")
-    val bg by animateColorAsState(if (on) Color.White else CellBg, tween(220), label = "pb")
-    val fg by animateColorAsState(if (on) Color.Black else CellText, tween(220), label = "pf")
-    val txt = ts(13.5f, color = fg)
+private fun GuideLine(r: RowData, on: Boolean, now: Long, axisStart: Long, axisEnd: Long, areaW: Dp, rowH: Dp, leftW: Dp, gap: Dp, modifier: Modifier) {
+    val shape = RoundedCornerShape(10.dp)
     Row(modifier.height(rowH)) {
-        Box(Modifier.width(leftW).fillMaxHeight().background(chBg), contentAlignment = Alignment.CenterStart) {
-            Text(chName(r.ch.name), style = txt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
+        Row(Modifier.width(leftW).fillMaxHeight().background(r.color, shape).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${r.ch.number}", style = ts(20, FontWeight.Bold, Color.White))
+            Spacer(Modifier.width(9.dp))
+            Text(r.ch.name, style = ts(10, FontWeight.Bold, Color.White).copy(lineHeight = 11.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(gap))
-        Box(Modifier.width(areaW + 40.dp).fillMaxHeight()) {
+        Box(Modifier.width(areaW).fillMaxHeight()) {
+            @Composable fun cell(x: Dp, w: Dp, title: String, sub: String, air: Boolean) {
+                val focus = on && air
+                val bg by animateColorAsState(if (focus) Color.White else if (air) Color(0xFF262628) else Color(0xFF161617), tween(200), label = "cb")
+                val fg by animateColorAsState(if (focus) Color(0xFF111111) else if (air) Color(0xFFEDEDED) else Color(0xFFBDBDBD), tween(200), label = "cf")
+                Column(Modifier.offset(x = x).width(w).fillMaxHeight().clip(shape).background(bg).padding(horizontal = 12.dp), verticalArrangement = Arrangement.Center) {
+                    Text(title, style = ts(12, FontWeight.Bold, fg), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (w > 70.dp) Text(sub, style = ts(9.5f, color = fg.copy(alpha = .7f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             if (r.cont.isNotBlank() || r.cells.isEmpty()) {
-                Box(Modifier.fillMaxSize().background(bg), contentAlignment = Alignment.CenterStart) {
-                    Text(r.cont.ifBlank { L("Sin programación", "No schedule") }, style = txt, maxLines = 1, modifier = Modifier.padding(horizontal = 10.dp))
-                }
+                cell(0.dp, areaW, r.cont.ifBlank { L("Sin programación", "No schedule") }, if (r.cells.isEmpty()) "" else L("AHORA · todo el día", "NOW · all day"), r.cells.isNotEmpty())
             } else {
-                // 2 horas a lo ancho; ningún programa queda más angosto que su nombre corto
-                val perMs = areaW.value / (120 * 60_000f)
-                val minW = 64f
-                val xs = ArrayList<Float>()
-                for ((k, c) in r.cells.withIndex()) {
-                    val raw = (c.second - now).coerceAtLeast(0) * perMs
-                    val x = if (k == 0) 0f else maxOf(raw, xs[k - 1] + if (k == 1) 120f else minW)   // lo que está al aire, siempre legible
-                    if (x > areaW.value + 40f) break
-                    xs += x
-                }
+                val span = (axisEnd - axisStart).toFloat()
                 // canal de una sola serie: en cada programa va el episodio, no el nombre repetido
                 val same = r.cells.map { itemTitle(it.first.item) }.distinct().size == 1
-                xs.forEachIndexed { k, x ->
-                    val c = r.cells[k]
-                    val end = xs.getOrNull(k + 1) ?: maxOf(x + minW, (c.third - now) * perMs)
-                    Box(Modifier.offset(x = x.dp).width((end - x).dp - gap).fillMaxHeight().background(bg), contentAlignment = Alignment.CenterStart) {
-                        Text(if (same) epLabel(c.first.item) else itemTitle(c.first.item), style = txt, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 10.dp))
-                    }
+                for (c in r.cells) {
+                    if (c.second >= axisEnd) break
+                    val a = maxOf(c.second, axisStart); val b = minOf(c.third, axisEnd)
+                    val x = areaW * ((a - axisStart) / span)
+                    val w = areaW * ((b - a) / span) - gap
+                    if (w < 22.dp) continue
+                    val air = now in c.second until c.third
+                    cell(x, w, if (same) epLabel(c.first.item) else itemTitle(c.first.item),
+                        if (air) L("AHORA · quedan ", "NOW · ") + leftTxt(c.third - now) + L("", " left") else hhmm(c.second), air)
                 }
             }
         }

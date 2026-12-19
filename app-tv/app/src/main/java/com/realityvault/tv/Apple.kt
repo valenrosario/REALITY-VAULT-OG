@@ -176,7 +176,7 @@ fun App(nav: Nav, onExit: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TopNavBar(nav: Nav, modifier: Modifier = Modifier, downTarget: FocusRequester? = null) {
-    val items = listOf(Screen.Home to L("Inicio", "Home"), Screen.Series to "Series", Screen.Movies to L("Películas", "Movies"), Screen.MyList to L("Mi lista", "My List"), Screen.Live to L("En vivo", "Live"))
+    val items = listOf(Screen.Home to L("Inicio", "Home"), Screen.Movies to L("Películas", "Movies"), Screen.Series to "Series", Screen.MyList to L("Mi lista", "My List"), Screen.Live to L("En vivo", "Live"))
     // Píldora que se desliza y cambia de ancho para "seguir" al ítem activo del menú,
     // igual a como se mueve el foco en Netflix/Apple TV: blanca y brillante cuando el
     // control está puesto ahí, tenue cuando solo indica la sección en la que estás.
@@ -211,23 +211,23 @@ fun TopNavBar(nav: Nav, modifier: Modifier = Modifier, downTarget: FocusRequeste
     val bright = rowHasFocus && focusedIdx >= 0
     val animAlpha by animateFloatAsState(if (target == null) 0f else if (bright) .95f else .16f, tween(160), label = "pillA")
 
+    // píldora de vidrio centrada arriba, igual que el menú del sitio web
+    Box(modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.TopCenter) {
     Row(
-        modifier
-            .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .85f), Color.Black.copy(alpha = .35f), Color.Transparent)))
-            .padding(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 46.dp)
+        Modifier
+            .height(44.dp)
+            .background(Color(0x8C141418), RoundedCornerShape(99.dp))
+            .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(99.dp))
+            .padding(start = 18.dp, end = 4.dp)
             // Para abajo, directo a lo que esté más abajo en la pantalla (el banner de inicio) —
             // sin esto, la búsqueda por posición de Compose a veces no encontraba nada y "abajo"
             // no hacía nada parado en Series/Películas/Mi lista.
             .then(if (downTarget != null) Modifier.focusProperties { down = downTarget } else Modifier),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (Store.siteLogo.isNotBlank()) Img(Store.siteLogo, Modifier.height(24.dp).width(140.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
-        else LocalLogo(Modifier.height(24.dp).width(140.dp))
-        Box(Modifier.padding(start = 8.dp).background(Color.White.copy(alpha = .16f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-            Text("BETA", style = ts(10, FontWeight.Bold, Color.White.copy(alpha = .85f)).copy(letterSpacing = 1.sp))
-        }
-        Spacer(Modifier.width(32.dp))
+        if (Store.siteLogo.isNotBlank()) Img(Store.siteLogo, Modifier.height(18.dp).width(118.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
+        else LocalLogo(Modifier.height(18.dp).width(118.dp))
+        Spacer(Modifier.width(14.dp))
         Box(
             Modifier
                 .focusGroup()
@@ -237,19 +237,10 @@ fun TopNavBar(nav: Nav, modifier: Modifier = Modifier, downTarget: FocusRequeste
                 Modifier
                     .offset(x = animX)
                     .width(animW)
-                    .height(38.dp)
-                    .background(Color(0xFFEDEE3B).copy(alpha = animAlpha), RoundedCornerShape(99.dp))
+                    .height(34.dp)
+                    .background(Color.White.copy(alpha = animAlpha), RoundedCornerShape(99.dp))
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                NavIcon(
-                    Ic.search, L("Buscar", "Search"),
-                    isActive = 0 == activeIdx,
-                    bright = bright,
-                    onBounds = { bounds[0] = it },
-                    onFocusIn = { focusedIdx = 0 },
-                    onClick = { nav.go(Screen.Search) }
-                )
-                Spacer(Modifier.width(8.dp))
                 items.forEachIndexed { i0, (scr, label) ->
                     val i = i0 + 1
                     NavLink(
@@ -260,14 +251,24 @@ fun TopNavBar(nav: Nav, modifier: Modifier = Modifier, downTarget: FocusRequeste
                         onFocusIn = { focusedIdx = i },
                         onClick = { if (nav.top != scr) nav.section(scr) }
                     )
-                    if (i0 != items.lastIndex) Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(2.dp))
                 }
+                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(22.dp).background(Color.White.copy(alpha = .18f)))
+                NavIcon(
+                    Ic.search, L("Buscar", "Search"),
+                    isActive = 0 == activeIdx,
+                    bright = bright,
+                    onBounds = { bounds[0] = it },
+                    onFocusIn = { focusedIdx = 0 },
+                    onClick = { nav.go(Screen.Search) }
+                )
             }
         }
-        Spacer(Modifier.weight(1f))
-        Focusable({ PfUi.open = "pick" }, Modifier.size(36.dp), shape = RoundedCornerShape(9.dp), scale = 1.1f, ring = false) { f ->
-            ProfileAvatar(Store.profile, 36.dp, Modifier.border(if (f) 2.5.dp else 0.dp, Color.White, RoundedCornerShape(9.dp)))
+        Spacer(Modifier.width(4.dp))
+        Focusable({ PfUi.open = "pick" }, Modifier.size(32.dp), shape = CircleShape, scale = 1.1f, ring = false) { f ->
+            ProfileAvatar(Store.profile, 32.dp, Modifier.clip(CircleShape).border(if (f) 2.5.dp else 0.dp, Color.White, CircleShape))
         }
+    }
     }
 }
 
@@ -283,8 +284,8 @@ private fun NavLink(label: String, isActive: Boolean, bright: Boolean, onBounds:
     ) {
         Text(
             label,
-            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            style = ts(15, FontWeight.Bold, if (isActive && bright) Color.Black else Color.White)
+            Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+            style = ts(13, FontWeight.Bold, if (isActive && bright) Color.Black else if (isActive) Color.White else Color.White.copy(alpha = .78f))
         )
     }
 }
@@ -293,7 +294,7 @@ private fun NavLink(label: String, isActive: Boolean, bright: Boolean, onBounds:
 private fun NavIcon(icon: ImageVector, desc: String, isActive: Boolean, bright: Boolean, onBounds: (Rect) -> Unit, onFocusIn: () -> Unit, onClick: () -> Unit) {
     Focusable(
         onClick,
-        Modifier.size(38.dp).onGloballyPositioned { onBounds(Rect(it.positionInParent(), it.size.toSize())) },
+        Modifier.size(34.dp).onGloballyPositioned { onBounds(Rect(it.positionInParent(), it.size.toSize())) },
         shape = CircleShape,
         scale = 1f,
         ring = false,
@@ -445,7 +446,7 @@ fun HomeScreen(nav: Nav, heroReq: FocusRequester) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 220.dp)) {
                 item(key = "hero") {
                     if (all.isNotEmpty()) HeroA(
-                        all, heroIdx % all.size, screenH - 74.dp, nav, heroReq,
+                        all, heroIdx % all.size, screenH * .68f, nav, heroReq,
                         prev = { heroIdx = (heroIdx - 1 + all.size) % all.size },
                         next = { heroIdx = (heroIdx + 1) % all.size }
                     ) { heroFocused = it }
@@ -477,7 +478,7 @@ fun HeroA(all: List<Slide>, idx: Int, height: Dp, nav: Nav, req: FocusRequester,
     // 2 info, 3 siguiente (si hay más de un banner). Para el costado, en el primero o el
     // último botón, en vez de no hacer nada, cambia directamente de banner.
     var edge by remember { mutableIntStateOf(0) }
-    val lastEdge = if (all.size > 1) 3 else 2
+    val lastEdge = 2
     Box(
         Modifier.fillMaxWidth().height(height).onFocusChanged { onFocus(it.hasFocus) }
             .onPreviewKeyEvent { e ->
@@ -494,9 +495,12 @@ fun HeroA(all: List<Slide>, idx: Int, height: Dp, nav: Nav, req: FocusRequester,
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = .86f), .42f to Color.Black.copy(alpha = .4f), .66f to Color.Transparent)))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .46f to Color.Transparent, .78f to Color.Black.copy(alpha = .5f), 1f to Color.Black)))
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 58.dp).width(560.dp)) {
-            if (slide.headline.isNotBlank()) Text(slide.headline, style = ts(48, FontWeight.Bold, Color.White), maxLines = 2, lineHeight = 50.sp)
-            else TitleLogo(t, 320.dp, 100.dp, 40)
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 22.dp).width(520.dp)) {
+            // etiqueta rosa arriba del título, como en el sitio web
+            Text(if (t.isSerie) L("SERIE DESTACADA", "FEATURED SERIES") else L("PELÍCULA DESTACADA", "FEATURED MOVIE"), style = ts(11, FontWeight.Bold, C.accent).copy(letterSpacing = 1.3.sp))
+            Spacer(Modifier.height(8.dp))
+            if (slide.headline.isNotBlank()) Text(slide.headline, style = ts(46, FontWeight.Bold, Color.White), maxLines = 2, lineHeight = 46.sp)
+            else TitleLogo(t, 300.dp, 90.dp, 46)
             Spacer(Modifier.height(12.dp))
             KindLine(t)
             if (slide.text.isNotBlank()) {
@@ -514,22 +518,17 @@ fun HeroA(all: List<Slide>, idx: Int, height: Dp, nav: Nav, req: FocusRequester,
                     if (Store.session == null) nav.go(Screen.Login()) else scope.launch { Store.toggleList(t.id) }
                 }
                 GlassButton(Ic.info, onFocus = { edge = 2 }) { nav.go(Screen.Detail(t.id)) }
-                if (all.size > 1) Focusable(next, Modifier.size(26.dp, 31.dp), shape = RoundedCornerShape(8.dp), scale = 1.15f, ring = false, onFocus = { edge = 3 }) { f ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Ic.chevron, L("Siguiente", "Next"), tint = if (f) Color.White else Color.White.copy(alpha = .8f), modifier = Modifier.size(17.dp)) }
-                }
             }
-        }
-        // indicador de cuántos banners hay: puntitos redondos en el otro costado (abajo a la
-        // derecha), no al lado de los botones.
-        if (all.size > 1) {
-            Row(
-                Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 62.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically
-            ) {
-                all.indices.forEach { i ->
-                    val on = i == idx
-                    val sz by animateFloatAsState(if (on) 8f else 6f, tween(220), label = "dot")
-                    Box(Modifier.size(sz.dp).background(if (on) C.accent else Color.White.copy(alpha = .4f), CircleShape))
+            // cuántos banners hay: rayitas debajo de los botones (la del actual, más larga y blanca);
+            // con el control, a los costados de los botones se pasa al anterior o al siguiente
+            if (all.size > 1) {
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    all.indices.forEach { i ->
+                        val on = i == idx
+                        val w by animateFloatAsState(if (on) 18f else 5f, tween(260), label = "dot")
+                        Box(Modifier.size(w.dp, 3.dp).background(if (on) Color.White else Color.White.copy(alpha = .35f), RoundedCornerShape(2.dp)))
+                    }
                 }
             }
         }
