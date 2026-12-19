@@ -249,6 +249,13 @@ fun curOrNext(blocks: List<Triple<Block, Long, Long>>, now: Long): Pair<Triple<B
     return blocks.filter { it.second > now }.minByOrNull { it.second } to true
 }
 
+/** Reproductores de canales en vivo cortados porque la app se fue al fondo. */
+object LiveAway {
+    private val set = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Any, Boolean>())
+    fun of(p: Any) = synchronized(set) { p in set }
+    fun set(p: Any, away: Boolean) = synchronized(set) { if (away) set.add(p) else set.remove(p) }
+}
+
 /** Achica la imagen dentro de la TextureView para que entre entera, sin deformarse (barras negras). */
 private fun android.view.TextureView.fitIn(vw: Int, vh: Int) {
     if (vw <= 0 || vh <= 0 || width == 0 || height == 0) return
@@ -503,6 +510,8 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
     }
     /** Sintoniza: arranca en el tramo y el segundo que se están emitiendo ahora mismo. */
     fun tune() {
+        // con la app en segundo plano no se sintoniza nada (el vigilante de abajo la volvía a prender y se escuchaba de fondo)
+        if (LiveAway.of(player)) return
         if (sc.segs.isEmpty()) return
         var (i, off, _) = liveAt(sc, ch)
         // si lo que va al aire no se puede reproducir, se pasa al video siguiente que sí
@@ -563,6 +572,7 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
         var stuck = 0
         while (true) {
             delay(4000)
+            if (LiveAway.of(player)) continue
             if (failed) { delay(800); tune(); continue }
             val st = player.playbackState
             stuck = if (st == M3Player.STATE_BUFFERING) stuck + 1 else 0
@@ -586,18 +596,18 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
             }
         }
     }
-    // la tele en vivo no se pausa: si la app se va al fondo se corta, y al volver sintoniza lo que va ahora
-    val owner = LocalContext.current as? androidx.lifecycle.LifecycleOwner
+    // la tele en vivo no se pausa: si la app se va al fondo se corta (y queda cortada), y al volver sintoniza lo que va ahora
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     DisposableEffect(owner, player, schedKey) {
         val ob = androidx.lifecycle.LifecycleEventObserver { _, e ->
             when (e) {
-                androidx.lifecycle.Lifecycle.Event.ON_STOP -> player.stop()
-                androidx.lifecycle.Lifecycle.Event.ON_START -> if (player.playbackState == M3Player.STATE_IDLE) tune()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { LiveAway.set(player, true); player.playWhenReady = false; player.stop() }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> { LiveAway.set(player, false); player.playWhenReady = true; if (player.playbackState == M3Player.STATE_IDLE) tune() }
                 else -> {}
             }
         }
-        owner?.lifecycle?.addObserver(ob)
-        onDispose { owner?.lifecycle?.removeObserver(ob) }
+        owner.lifecycle.addObserver(ob)
+        onDispose { owner.lifecycle.removeObserver(ob) }
     }
     // roll-up: cada frase nueva entra por abajo y empuja las anteriores (quedan las últimas 3 líneas)
     LaunchedEffect(cue) {
