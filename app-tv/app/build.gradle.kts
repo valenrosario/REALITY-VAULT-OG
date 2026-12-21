@@ -65,6 +65,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests { isIncludeAndroidResources = true; all { it.systemProperty("robolectric.graphicsMode", "NATIVE"); it.systemProperty("rv.fotos", System.getenv("RV_FOTOS") ?: ""); it.systemProperty("rv.salida", System.getenv("RV_SALIDA") ?: "build/pantallas"); it.maxHeapSize = "3g" } } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 
@@ -88,4 +89,10 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.5.0")
     implementation("androidx.media3:media3-datasource:1.5.0")
     implementation("androidx.media3:media3-database:1.5.0")
+    // solo para dibujar las pantallas en la compu (src/test): no va en el APK
+    testImplementation(bom)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

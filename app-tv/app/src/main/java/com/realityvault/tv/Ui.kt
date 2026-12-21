@@ -153,6 +153,10 @@ fun Focusable(
     val src = interactionSource ?: remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val s by animateFloatAsState(if (focused) scale else 1f, tween(160), label = "s")
+    // el menú del costado recuerda lo último que tuvo el foco, para volver justo ahí
+    val rail = LocalRail.current
+    val own = remember { FocusRequester() }
+    val me = requester ?: own
     Box(
         modifier
             .graphicsLayer {
@@ -173,8 +177,8 @@ fun Focusable(
             }
             .then(if (lift && focused) Modifier.shadow(14.dp, shape) else Modifier)
             .then(if (clipContent) Modifier.clip(shape) else Modifier)
-            .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
-            .onFocusChanged { if (it.isFocused) onFocus?.invoke() }
+            .focusRequester(me)
+            .onFocusChanged { if (it.isFocused) { rail?.last = me; onFocus?.invoke() } }
             .clickable(interactionSource = src, indication = null, onClick = onClick)
     ) { content(focused) }
 }

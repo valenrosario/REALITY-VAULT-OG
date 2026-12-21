@@ -79,6 +79,7 @@ import androidx.media3.common.Player as M3Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -92,20 +93,23 @@ fun PlayerScreen(s: Screen.Player, nav: Nav) {
             t.seasons.firstOrNull { it.number == s.season }?.episodes?.firstOrNull { it.number == s.episode }
         else null
     }
-    val subsUrl = remember(s, t, episode) {
+    // español e inglés: se bajan antes y se pasan siempre a WebVTT (hay .srt y .txt cargados); si vienen mal, el video se ve igual
+    val subUrls = remember(s, t, episode) {
+        val x = if (t != null && s.extra) (t.seasons.flatMap { it.extras } + t.extras).firstOrNull { it.url == s.url } else episode
         when {
-            episode != null -> safeSub(episode.subs)
-            t != null && s.extra -> safeSub((t.seasons.flatMap { it.extras } + t.extras).firstOrNull { it.url == s.url }?.subs ?: "")
-            t != null && s.trailer -> safeSub(t.trailerSubs)
-            t != null -> safeSub(t.subs)
-            else -> ""
+            x != null -> safeSub(x.subs) to safeSub(x.subsEn)
+            t != null && s.trailer -> safeSub(t.trailerSubs) to ""
+            t != null && !s.extra -> safeSub(t.subs) to safeSub(t.subsEn)
+            else -> "" to ""
         }
     }
-    // El subtítulo se baja antes y se pasa siempre a WebVTT (hay .srt y .txt cargados): si viene mal, el video se ve igual.
-    val subsVtt by androidx.compose.runtime.produceState<String?>(if (subsUrl.isBlank()) "" else null, subsUrl) {
-        if (subsUrl.isNotBlank()) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { subsAsVtt(subsUrl) }
+    val subsVtt by androidx.compose.runtime.produceState<Pair<String, String>?>(if (subUrls.first.isBlank() && subUrls.second.isBlank()) "" to "" else null, subUrls) {
+        if (value == null || subUrls.first.isNotBlank() || subUrls.second.isNotBlank()) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val en = async { if (subUrls.second.isBlank()) "" else subsAsVtt(subUrls.second) }
+            (if (subUrls.first.isBlank()) "" else subsAsVtt(subUrls.first)) to en.await()
+        }
     }
-    val media = remember(s.url, subsVtt) { mediaFor(s.url, subsVtt ?: "") }
+    val media = remember(s.url, subsVtt) { mediaFor(s.url, subsVtt?.first ?: "", subsVtt?.second ?: "") }
     val next = remember(s, t) { if (t != null && !s.extra) Store.nextAfter(t, s.season, s.episode) else null }
     LaunchedEffect(s) { if (!s.trailer && !s.extra) Store.recordWatch(s.titleId, s.season, s.episode) }
 
@@ -149,28 +153,23 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     var posMs by remember { mutableLongStateOf(0L) }
     var durMs by remember { mutableLongStateOf(0L) }
     var controlsVisible by remember { mutableStateOf(true) }
-    // Como el reproductor de Apple TV: 0 = barra, 1 = botones de arriba (subtítulos/audio), 2 = menú de subtítulos,
-    // 3 = info abierta, 4 = píldoras de abajo (Info / Siguiente episodio), 5 = menú de audio
+    // 0 = barra de tiempo (◀ ▶ adelantan), 4 = botones de abajo, 2 = menú de subtítulos, 5 = menú de audio, 3 = info
     var panel by remember { mutableIntStateOf(0) }
     var textTracks by remember { mutableStateOf(listOf<TrackOpt>()) }
     var audioTracks by remember { mutableStateOf(listOf<TrackOpt>()) }
     var userTrack by remember { mutableStateOf(false) }
-    var subsOn by remember(m.subsUrl) { mutableStateOf(m.subsUrl.isNotBlank()) }
+    var subsOn by remember(m.subsUrl, m.subsEnUrl) { mutableStateOf(m.hasSubs) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    val player = remember(m.url, m.subsUrl) {
+    val player = remember(m.url, m.subsUrl, m.subsEnUrl) {
         ExoPlayer.Builder(ctx, com.realityvault.tv.rvRenderers(ctx)).setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(ctx, rvExtractors())).setSeekBackIncrementMs(10_000).setSeekForwardIncrementMs(10_000).build().apply {
-            val subs = if (m.subsUrl.isNotBlank()) listOf(
-                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(m.subsUrl))
-                    .setId("rv-es").setMimeType(MimeTypes.TEXT_VTT).setLanguage("es")
-                    .setSelectionFlags(M3C.SELECTION_FLAG_DEFAULT).build()
-            ) else emptyList()
+            val subs = subConfigs(m)
             val item = MediaItem.Builder().setUri(m.url).setSubtitleConfigurations(subs)
                 .apply { if (m.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
             setMediaItem(item); prepare(); playWhenReady = true
             trackSelectionParameters = trackSelectionParameters.buildUpon()
-                .setPreferredTextLanguage("es")
-                .setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, m.subsUrl.isBlank()).build()
+                .setPreferredTextLanguage(Store.subLang)
+                .setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, !m.hasSubs).build()
         }
     }
     var cueText by remember { mutableStateOf("") }
@@ -201,8 +200,8 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                     val lang = f.language?.takeIf { it.isNotBlank() && it != "und" }?.let { l -> java.util.Locale.forLanguageTag(l).getDisplayLanguage(java.util.Locale("es")).replaceFirstChar { c -> c.uppercase() } }
                     TrackOpt(g, f.label?.takeIf { it.isNotBlank() } ?: lang ?: "Audio ${i + 1}", g.isSelected)
                 }
-                if (m.subsUrl.isBlank() || userTrack) return
-                val g = tracks.groups.firstOrNull { it.type == M3C.TRACK_TYPE_TEXT && (0 until it.length).any { i -> it.getTrackFormat(i).id?.endsWith("rv-es") == true } } ?: return
+                if (!m.hasSubs || userTrack) return
+                val g = tracks.groups.firstOrNull { it.type == M3C.TRACK_TYPE_TEXT && (0 until it.length).any { i -> it.getTrackFormat(i).id?.endsWith(m.wantSub) == true } } ?: return
                 if (g.isSelected && tracks.groups.count { it.type == M3C.TRACK_TYPE_TEXT && it.isSelected } == 1) return
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setOverrideForType(androidx.media3.common.TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
@@ -240,7 +239,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     }
     // oculta los controles solos si está reproduciendo de verdad (no mientras bufferea o adelanta)
     LaunchedEffect(lastTouch, userPaused, controlsVisible, panel) {
-        if (controlsVisible && panel == 0 && !userPaused && !failed) { delay(4000); if (System.currentTimeMillis() - lastTouch >= 3900) controlsVisible = false }
+        if (controlsVisible && (panel == 0 || panel == 4) && !userPaused && !failed) { delay(4500); if (System.currentTimeMillis() - lastTouch >= 4400) { panel = 0; controlsVisible = false } }
     }
     fun bump() { lastTouch = System.currentTimeMillis(); controlsVisible = true }
     // Siguiente episodio, como las plataformas de streaming: en los últimos 20 s aparece una tarjeta
@@ -282,23 +281,27 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     val ccReq = remember { FocusRequester() }
     val audReq = remember { FocusRequester() }
     val menuReq = remember { FocusRequester() }
-    val pillReq = remember { FocusRequester() }
+    val playReq = remember { FocusRequester() }
+    val infoBtn = remember { FocusRequester() }
+    // botón al que se vuelve al cerrar un menú
+    var backTo by remember { mutableStateOf(playReq) }
     val infoReq = remember { FocusRequester() }
-    val hasCc = textTracks.isNotEmpty() || m.subsUrl.isNotBlank()
+    val hasCc = textTracks.isNotEmpty() || m.hasSubs
     val hasAudio = audioTracks.size > 1
     LaunchedEffect(panel, showNext, failed) {
         if (failed || showNext) return@LaunchedEffect
         when (panel) {
             0 -> AutoFocusOnce(holdReq)
-            1 -> AutoFocusOnce(if (hasCc) ccReq else audReq)
             2, 5 -> AutoFocusOnce(menuReq)
             3 -> AutoFocusOnce(infoReq)
-            else -> AutoFocusOnce(pillReq)
+            else -> { AutoFocusOnce(backTo); backTo = playReq }
         }
     }
     fun pickSub(o: TrackOpt?) {
         if (o == null) { subsOn = false; player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, true).build() }
         else { subsOn = true; userTrack = true
+            // el idioma elegido queda para los próximos videos
+            o.group.getTrackFormat(0).id?.let { x -> if (x.endsWith("rv-en")) Store.subLang = "en" else if (x.endsWith("rv-es")) Store.subLang = "es" }
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, false)
                 .setOverrideForType(androidx.media3.common.TrackSelectionOverride(o.group.mediaTrackGroup, 0)).build() }
     }
@@ -321,7 +324,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
 
     // "Atrás" del control: si los botones están en pantalla, lo primero es ocultarlos — recién
     // si ya estaban ocultos, "atrás" sale de verdad del reproductor (vuelve al detalle).
-    BackHandler(enabled = panel != 0) { panel = when (panel) { 2, 5 -> 1; 3 -> 4; else -> 0 }; lastTouch = System.currentTimeMillis() }
+    BackHandler(enabled = panel != 0) { if (panel == 4) { panel = 0; controlsVisible = false } else panel = 4; lastTouch = System.currentTimeMillis() }
     BackHandler(enabled = controlsVisible && panel == 0) { controlsVisible = false }
     BackHandler(enabled = showNext) { nextOff = true; controlsVisible = false }
 
@@ -339,12 +342,12 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                     else -> false
                 }
                 // con un panel abierto, las flechas mueven el foco entre sus botones
-                if (panel != 0) return@onPreviewKeyEvent when (e.key) {
+                if (panel != 0) { lastTouch = System.currentTimeMillis(); return@onPreviewKeyEvent when (e.key) {
                     Key.MediaPlayPause -> { doToggle(); true }
-                    Key.DirectionDown -> when (panel) { 1 -> { panel = 0; bump(); true }; 4 -> true; else -> false }
-                    Key.DirectionUp -> when (panel) { 4 -> { panel = 0; bump(); true }; 1 -> true; 3 -> { panel = 4; true }; else -> false }
+                    Key.DirectionDown -> panel == 4
+                    Key.DirectionUp -> when (panel) { 4 -> { panel = 0; bump(); true }; 3 -> { panel = 4; true }; else -> false }
                     else -> false
-                }
+                } }
                 when (e.key) {
                     Key.MediaPlayPause -> { doToggle(); true }
                     Key.MediaPlay -> { player.play(); bump(); true }
@@ -353,8 +356,8 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                     Key.DirectionRight, Key.MediaFastForward -> { doSeekForward(); true }
                     // OK: saltea la intro si hay una; si no, pausa / reanuda (como Apple TV)
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (skip != null) doSkip(skip) else doToggle(); true }
-                    // arriba: botones de subtítulos y audio; abajo: Info / Siguiente episodio
-                    Key.DirectionUp -> { if (controlsVisible && (hasCc || hasAudio)) panel = 1; bump(); true }
+                    // abajo: los botones; arriba: solo muestra los controles
+                    Key.DirectionUp -> { bump(); true }
                     Key.DirectionDown -> { if (controlsVisible) panel = 4; bump(); true }
                     else -> false
                 }
@@ -379,7 +382,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
 
         // botón "Saltear intro / resumen"
         AnimatedVisibility(
-            skip != null && panel != 3, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controlsVisible || panel != 0) 200.dp else 58.dp),
+            skip != null && panel != 3, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controlsVisible || panel != 0) 132.dp else 58.dp),
             enter = fadeIn() + androidx.compose.animation.slideInHorizontally { it / 3 }, exit = fadeOut()
         ) {
             var last by remember { mutableStateOf(skip) }
@@ -398,11 +401,11 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
         ) { playNext() }
 
         // subtítulos propios: estilo elegido en el panel (MTV por defecto) o el cuadro negro de siempre
-        if (subsOn && cueText.isNotBlank() && (panel == 0 || panel == 1 || panel == 4) && Store.subStyle != "classic") {
+        if (subsOn && cueText.isNotBlank() && (panel == 0 || panel == 4) && Store.subStyle != "classic") {
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-                VodCaptions(cueText, Store.subStyle, Store.subScaleTv, Store.subLift, if (controlsVisible || panel != 0) 195.dp.value / maxHeight.value else 0f)
+                VodCaptions(cueText, Store.subStyle, Store.subScaleTv, Store.subLift, if (controlsVisible || panel != 0) 128.dp.value / maxHeight.value else 0f)
             }
-        } else if (subsOn && cueText.isNotBlank() && (panel == 0 || panel == 1 || panel == 4) && Store.subStyle == "classic") {
+        } else if (subsOn && cueText.isNotBlank() && (panel == 0 || panel == 4) && Store.subStyle == "classic") {
             Box(
                 Modifier.align(Alignment.BottomCenter)
                     .padding(bottom = if (controlsVisible) 150.dp else 64.dp)
@@ -420,56 +423,61 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
         if (controlsVisible || panel != 0) {
             val pauseDim by animateFloatAsState(if (userPaused || panel == 3) .25f else 0f, tween(420), label = "pauseDim")
             if (pauseDim > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = pauseDim)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .42f to Color.Transparent, .68f to Color.Black.copy(alpha = .55f), 1f to Color.Black.copy(alpha = .88f))))
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, end = 48.dp, bottom = 30.dp).fillMaxWidth()) {
-                if (episode != null) Text("${L("T", "S")}${s.season} · E${episode.number}" + " • " + episode.title.ifBlank { L("Episodio ${episode.number}", "Episode ${episode.number}") },
-                    style = ts(13, color = Color.White.copy(alpha = .85f)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 6.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.weight(1f)) { if (t != null) TitleLogo(t, 300.dp, 44.dp, 26) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (hasCc) RoundBtn(SubsIcon, ccReq, panel == 2) { panel = 2 }
-                        if (hasAudio) RoundBtn(AudioIcon, audReq, panel == 5) { panel = 5 }
-                    }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .65f), .26f to Color.Transparent, .52f to Color.Transparent, 1f to Color.Black.copy(alpha = .9f))))
+            Column(Modifier.padding(start = 48.dp, top = 34.dp).width(640.dp)) {
+                if (t != null) Text(t.title, style = ts(23, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (episode != null) Text("${L("T", "S")}${s.season}:E${episode.number}. " + episode.title.ifBlank { L("Episodio ${episode.number}", "Episode ${episode.number}") },
+                    style = ts(14.5f, color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            }
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 48.dp, end = 48.dp, bottom = 34.dp).fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().height(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(fmtTime(posMs), style = ts(13.5f, color = Color.White))
+                    TimeBar(posMs, durMs, panel == 0, Modifier.weight(1f).padding(horizontal = 14.dp))
+                    Text("-" + fmtTime((durMs - posMs).coerceAtLeast(0)), style = ts(13.5f, color = Color.White))
                 }
-                Spacer(Modifier.height(14.dp))
-                AppleBar(posMs, durMs, thick = userPaused)
-                AppleTimes(posMs, durMs, userPaused)
+                Spacer(Modifier.height(16.dp))
                 if (panel == 3) {
                     val desc = (episode?.description?.takeIf { it.isNotBlank() } ?: t?.description).orEmpty()
-                    val thumb = (episode?.thumb ?: "").ifBlank { t?.backdrop.orEmpty() }
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        Box(Modifier.width(200.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = .1f))) {
+                    val thumb = (episode?.thumb ?: "").ifBlank { t?.wide.orEmpty() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Box(Modifier.width(200.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = .1f))) {
                             if (thumb.isNotBlank()) Img(thumb, Modifier.fillMaxSize())
                         }
-                        Column(Modifier.widthIn(max = 520.dp)) {
-                            Text(episode?.title?.ifBlank { null } ?: if (episode != null) L("Episodio ${episode.number}", "Episode ${episode.number}") else t?.title.orEmpty(), style = ts(18, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val meta = listOfNotNull(if (episode != null) "${L("T", "S")}${s.season} · E${episode.number}" else null, if (durMs > 0) "${(durMs / 60000).coerceAtLeast(1)} min" else null).joinToString(" · ")
-                            if (meta.isNotBlank()) Text(meta, style = ts(13, color = Color.White.copy(alpha = .7f)), modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-                            if (desc.isNotBlank()) Text(desc, style = ts(13, color = Color.White.copy(alpha = .9f)).copy(lineHeight = 19.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.widthIn(max = 540.dp)) {
+                            if (desc.isNotBlank()) Text(desc, style = ts(14, color = Color.White).copy(lineHeight = 20.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Spacer(Modifier.height(12.dp))
-                            ApplePill(L("Empezar desde el principio", "Start from the beginning"), infoReq) { player.seekTo(0); if (!player.playWhenReady) player.play(); panel = 0; bump() }
+                            Btn(L("Empezar desde el principio", "Start from the beginning"), req = infoReq) { player.seekTo(0); if (!player.playWhenReady) player.play(); panel = 0; bump() }
                         }
                     }
-                } else Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ApplePill("Info", pillReq) { panel = 3 }
-                    if (next != null && t != null) ApplePill(L("Siguiente episodio", "Next episode"), null) { playNext() }
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Btn(null, content = { f -> Text("−10", style = ts(13, FontWeight.Bold, if (f) Night else Color.White)) }) { doSeekBack() }
+                    Btn(null, if (userPaused) Ic.play else Ic.pause, playReq) { doToggle() }
+                    Btn(null, content = { f -> Text("+10", style = ts(13, FontWeight.Bold, if (f) Night else Color.White)) }) { doSeekForward() }
+                    Spacer(Modifier.weight(1f))
+                    if (hasCc) {
+                        val cur = if (!subsOn) L("No", "Off") else (textTracks.firstOrNull { it.selected } ?: textTracks.firstOrNull())?.label ?: L("Español", "Spanish")
+                        Btn(L("Subtítulos: ", "Subtitles: ") + cur, req = ccReq) { backTo = ccReq; panel = 2 }
+                    }
+                    if (hasAudio) Btn("Audio", req = audReq) { backTo = audReq; panel = 5 }
+                    Btn("Info", req = infoBtn) { backTo = infoBtn; panel = 3 }
+                    if (next != null && t != null) Btn(L("Siguiente episodio", "Next episode")) { playNext() }
                 }
             }
             // menú de subtítulos / audio: sale justo arriba de los botones, como en Apple TV
             if (panel == 2 || panel == 5) {
-                val shape = RoundedCornerShape(18.dp)
+                val shape = RoundedCornerShape(8.dp)
                 Column(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 168.dp).width(250.dp)
-                        .shadow(24.dp, shape).background(Color(0xDB26262A), shape).padding(8.dp)
+                    Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 86.dp).width(250.dp)
+                        .background(Color(0xF216181F), shape).padding(8.dp)
                 ) {
                     Text(if (panel == 2) L("Subtítulos", "Subtitles") else "Audio", style = ts(12, color = Color.White.copy(alpha = .55f)), modifier = Modifier.padding(start = 34.dp, top = 6.dp, bottom = 6.dp))
                     if (panel == 2) {
                         val selIdx = if (!subsOn) -1 else textTracks.indexOfFirst { it.selected }.let { if (it < 0 && textTracks.isNotEmpty()) 0 else it }
-                        SubRow(L("Desactivados", "Off"), selIdx < 0, if (selIdx < 0) menuReq else null) { pickSub(null); panel = 1 }
-                        textTracks.forEachIndexed { i, o -> SubRow(o.label, i == selIdx, if (i == selIdx) menuReq else null) { pickSub(o); panel = 1 } }
+                        SubRow(L("Desactivados", "Off"), selIdx < 0, if (selIdx < 0) menuReq else null) { pickSub(null); panel = 4 }
+                        textTracks.forEachIndexed { i, o -> SubRow(o.label, i == selIdx, if (i == selIdx) menuReq else null) { pickSub(o); panel = 4 } }
                     } else {
                         val selIdx = audioTracks.indexOfFirst { it.selected }.coerceAtLeast(0)
-                        audioTracks.forEachIndexed { i, o -> SubRow(o.label, i == selIdx, if (i == selIdx) menuReq else null) { pickAudio(o); panel = 1 } }
+                        audioTracks.forEachIndexed { i, o -> SubRow(o.label, i == selIdx, if (i == selIdx) menuReq else null) { pickAudio(o); panel = 4 } }
                     }
                 }
             }
@@ -495,77 +503,6 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     }
 }
 
-/** El aviso "-10" / "+10" que aparece un instante al adelantar o atrasar. */
-@Composable
-private fun SeekFlash(back: Boolean) {
-    Box(Modifier.size(84.dp).background(Color.Black.copy(alpha = .55f), CircleShape), contentAlignment = Alignment.Center) {
-        SeekIcon(back, Color.White, 44.dp)
-    }
-}
-
-@Composable
-private fun TopInfo(t: Title?, episode: Episode?, season: Int?) {
-    // Solo el logo arriba mientras reproduce — sin la línea de temporada/episodio debajo.
-    if (t != null) TitleLogo(t, 300.dp, 56.dp, 26)
-}
-
-/** Botón de subtítulos con el ícono "CC" clásico: recuadro de esquinas redondeadas con las letras
- * adentro. Activado = recuadro lleno con las letras recortadas; apagado = solo contorno. */
-@Composable
-private fun CcButton(on: Boolean, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.size(width = 50.dp, height = 38.dp), shape = RoundedCornerShape(9.dp), scale = 1.1f, ring = true, lift = true) { f ->
-        Box(
-            Modifier.fillMaxSize()
-                .background(if (on) Color.White else Color.Black.copy(alpha = .55f), RoundedCornerShape(9.dp))
-                .border(2.5.dp, Color.White, RoundedCornerShape(9.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("CC", style = ts(16, FontWeight.Black, if (on) Color(0xFF111111) else Color.White))
-        }
-    }
-}
-
-@Composable
-private fun SmallGlass(back: Boolean, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.size(52.dp), shape = CircleShape, scale = 1.12f, ring = false, lift = true) { f ->
-        Box(
-            Modifier.fillMaxSize().background(if (f) Color.White else Color.Black.copy(alpha = .55f), CircleShape)
-                .border(1.dp, if (f) Color.White else Color.White.copy(alpha = .35f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) { SeekIcon(back, if (f) Color.Black else Color.White, 26.dp) }
-    }
-}
-
-/** Flecha circular de 10 segundos (atrasar / adelantar), dibujada a mano. */
-// Antes esto se dibujaba a mano con arcos y líneas calculadas por trigonometría: en la tele
-// real se veía como un garabato ilegible (parecía una letra random, no una flecha). Se
-// reemplaza por el mismo ícono de "retroceder/adelantar" que usan YouTube/Material Design —
-// una forma ya probada y reconocible — con el "10" aparte abajo, sin pisarse con la flecha.
-private val SeekBackIcon: ImageVector = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-    .addPath(pathData = addPathNodes("M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"), fill = SolidColor(Color.White))
-    .build()
-
-private val SeekFwdIcon: ImageVector = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-    .addPath(pathData = addPathNodes("M18 13c0 3.31-2.69 6-6 6s-6-2.69-6-6 2.69-6 6-6v4l5-5-5-5v4c-4.42 0-8 3.58-8 8s3.58 8 8 8 8-3.58 8-8h-2z"), fill = SolidColor(Color.White))
-    .build()
-
-@Composable
-private fun SeekIcon(back: Boolean, color: Color, size: androidx.compose.ui.unit.Dp) {
-    Column(Modifier.size(size), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(if (back) SeekBackIcon else SeekFwdIcon, null, tint = color, modifier = Modifier.size(size * .58f))
-        Text("10", style = ts(size.value * .3f, FontWeight.Bold, color))
-    }
-}
-
-@Composable
-private fun Scrub(posMs: Long, durMs: Long, thick: Boolean = false) {
-    val frac = if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
-    val h by animateFloatAsState(if (thick) 10f else 6f, tween(250), label = "scrub-h")
-    Box(Modifier.fillMaxWidth().height(h.dp).background(Color.White.copy(alpha = .3f), RoundedCornerShape(99.dp))) {
-        Box(Modifier.fillMaxWidth(frac).height(h.dp).background(Color.White, RoundedCornerShape(99.dp)))
-    }
-}
-
 /** Un subtítulo elegible en el menú. */
 class TrackOpt(val group: androidx.media3.common.Tracks.Group, val label: String, val selected: Boolean)
 
@@ -579,77 +516,19 @@ private fun SubRow(text: String, selected: Boolean, req: FocusRequester?, onClic
     }
 }
 
-/** Botón redondo chico de vidrio (subtítulos, audio), como los de Apple TV. */
+/** Barra de tiempo: cuando el control está puesto en ella (◀ ▶ adelantan) se engrosa y muestra el punto. */
 @Composable
-private fun RoundBtn(icon: ImageVector, req: FocusRequester, open: Boolean, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.size(36.dp), shape = CircleShape, scale = 1.15f, ring = false, requester = req) { f ->
-        val on = f || open
-        Box(Modifier.fillMaxSize().background(if (on) Color.White else Color.White.copy(alpha = .16f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = if (on) Color(0xFF111111) else Color.White, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-/** Píldora de abajo (Info, Siguiente episodio, Empezar desde el principio). */
-@Composable
-private fun ApplePill(text: String, req: FocusRequester?, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.height(28.dp), shape = RoundedCornerShape(99.dp), scale = 1.08f, ring = false, requester = req) { f ->
-        Box(Modifier.background(if (f) Color.White else Color.White.copy(alpha = .14f), RoundedCornerShape(99.dp)).padding(horizontal = 14.dp).height(28.dp), contentAlignment = Alignment.Center) {
-            Text(text, style = ts(13, if (f) FontWeight.Bold else FontWeight.Normal, if (f) Color(0xFF111111) else Color.White), maxLines = 1)
-        }
-    }
-}
-
-/** Barra de progreso de Apple TV: finita, relleno gris claro y una rayita blanca donde va el video. */
-@Composable
-private fun AppleBar(posMs: Long, durMs: Long, thick: Boolean) {
+private fun TimeBar(posMs: Long, durMs: Long, on: Boolean, modifier: Modifier) {
     val frac = if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
-    val h by animateFloatAsState(if (thick) 9f else 5f, tween(220), label = "bar-h")
-    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(h.dp)) {
-        val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2, size.height / 2)
-        drawRoundRect(Color.White.copy(alpha = .22f), cornerRadius = r)
-        if (frac > 0f) drawRoundRect(Color.White.copy(alpha = .62f), size = androidx.compose.ui.geometry.Size(size.width * frac, size.height), cornerRadius = r)
-        val x = size.width * frac
-        drawRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset((x - 1.dp.toPx()).coerceIn(0f, size.width - 2.dp.toPx()), 0f), size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height))
+    val h by animateFloatAsState(if (on) 5f else 3.5f, tween(180), label = "bar-h")
+    androidx.compose.foundation.Canvas(modifier.height(14.dp)) {
+        val hh = h.dp.toPx(); val y = (size.height - hh) / 2
+        val r = androidx.compose.ui.geometry.CornerRadius(hh / 2, hh / 2)
+        drawRoundRect(Color.White.copy(alpha = .3f), topLeft = androidx.compose.ui.geometry.Offset(0f, y), size = androidx.compose.ui.geometry.Size(size.width, hh), cornerRadius = r)
+        if (frac > 0f) drawRoundRect(Color.White, topLeft = androidx.compose.ui.geometry.Offset(0f, y), size = androidx.compose.ui.geometry.Size(size.width * frac, hh), cornerRadius = r)
+        if (on) drawCircle(Color.White, 6.5.dp.toPx(), androidx.compose.ui.geometry.Offset((size.width * frac).coerceIn(6.5.dp.toPx(), size.width - 6.5.dp.toPx()), size.height / 2))
     }
 }
-
-/** Tiempo transcurrido debajo de la rayita (con el ícono de pausa al lado si está en pausa) y lo que falta a la derecha. */
-@Composable
-private fun AppleTimes(posMs: Long, durMs: Long, paused: Boolean) {
-    val frac = if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
-    val st = ts(12, FontWeight.Bold, Color.White.copy(alpha = .92f))
-    androidx.compose.ui.layout.Layout(
-        content = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(fmtTime(posMs), style = st)
-                if (paused) Box(Modifier.padding(start = 6.dp).size(14.dp).border(1.4.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(1.6.dp)) { repeat(2) { Box(Modifier.width(1.6.dp).height(6.dp).background(Color.White)) } }
-                }
-            }
-            Text("-" + fmtTime((durMs - posMs).coerceAtLeast(0)), style = st)
-        },
-        modifier = Modifier.fillMaxWidth().padding(top = 7.dp).height(22.dp)
-    ) { ms, c ->
-        val free = c.copy(minWidth = 0, minHeight = 0)
-        val a = ms[0].measure(free); val b = ms[1].measure(free)
-        layout(c.maxWidth, c.maxHeight) {
-            val maxX = (c.maxWidth - b.width - a.width - 12.dp.roundToPx()).coerceAtLeast(0)
-            a.place((c.maxWidth * frac - a.width / 2f).toInt().coerceIn(0, maxX), 0)
-            b.place(c.maxWidth - b.width, 0)
-        }
-    }
-}
-
-private val SubsIcon: ImageVector = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-    .addPath(addPathNodes("M5 4.5h14a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5h-8l-4.2 3.3v-3.3H5A2.5 2.5 0 0 1 2.5 15V7A2.5 2.5 0 0 1 5 4.5z"),
-        fill = null, stroke = SolidColor(Color.White), strokeLineWidth = 1.9f, strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round)
-    .addPath(addPathNodes("M7 10h4M13 10h4M7 13h7M16 13h1"), fill = null, stroke = SolidColor(Color.White), strokeLineWidth = 1.9f, strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round)
-    .build()
-
-private val AudioIcon: ImageVector = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-    .addPath(addPathNodes("M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3"), fill = null, stroke = SolidColor(Color.White), strokeLineWidth = 2f, strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round)
-    .build()
 
 private fun fmtTime(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)

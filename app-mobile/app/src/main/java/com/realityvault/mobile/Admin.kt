@@ -533,6 +533,7 @@ private fun TitleVideo(doc: Doc, serie: Boolean) {
         AField("Enlace del video", doc.str("url"), { doc.set("url", cleanLink(it)) }, "https://…")
         AField("Enlace para la TV (4K, opcional)", doc.str("urlTv"), { doc.set("urlTv", cleanLink(it)) }, "Solo la app de la TV")
         AField("Subtítulos en español (.vtt)", doc.str("subs"), { doc.set("subs", it) }, "https://…/pelicula.es.vtt")
+        AField("Subtítulos en inglés (.vtt)", doc.str("subsEn"), { doc.set("subsEn", it) }, "https://…/pelicula.en.vtt")
         SkipsEditor(doc, doc.o)
     }
     ACard("Tráiler") {
@@ -681,6 +682,7 @@ private fun EpisodeEditor(doc: Doc, arr: JSONArray, j: Int, extra: Boolean) {
             AField("Enlace del video", doc.str("url", e), { doc.set("url", cleanLink(it), e) }, "https://…")
             AField("Enlace para la TV (4K, opcional)", doc.str("urlTv", e), { doc.set("urlTv", cleanLink(it), e) }, "Vacío = usa el de arriba")
             AField("Subtítulos en español (.vtt)", doc.str("subs", e), { doc.set("subs", it, e) }, "https://…/capitulo.es.vtt")
+            AField("Subtítulos en inglés (.vtt)", doc.str("subsEn", e), { doc.set("subsEn", it, e) }, "https://…/capitulo.en.vtt")
             SkipsEditor(doc, e)
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (j > 0) AButton("Subir", { val a = arr.get(j - 1); arr.put(j - 1, arr.get(j)); arr.put(j, a); doc.touch() })

@@ -1269,6 +1269,7 @@ function renderEditor(){
       <label class="field span2"><span>Enlace para ver la película</span><span class="tr-row"><input class="input" id="f-url" data-k="url" value="${esc(E.url)}" placeholder="https://…"><button type="button" class="btn btn-line btn-sm" data-fup="k:url">Subir video</button></span><span class="hint">Se reproduce dentro del sitio. Funciona con YouTube, Vimeo, Google Drive, Dailymotion, OK.ru, Internet Archive, archivos .mp4, .ts o .m3u8 y servicios como StreamHG: ahí copiá el <b>Embed code</b> completo y pegalo acá (el sitio se queda solo con el enlace). <b>Si subís el archivo acá, alcanza con una sola vez:</b> la tele usa el original (4K, varios audios) y la web una copia liviana que se hace sola en unos minutos.</span></label>
       <label class="field span2"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="f-urltv" data-k="urlTv" value="${esc(E.urlTv)}" placeholder="https://…/pelicula-4k.mkv"></span><span class="hint">Solo lo usa la app de la TV (4K, Dolby, varios audios). Si lo dejás vacío, la TV usa el enlace de arriba. La web siempre usa el de arriba.</span></label>
       <label class="field span2"><span>Subtítulos en español (.vtt)</span><span class="tr-row"><input class="input" id="f-subs" data-k="subs" value="${esc(E.subs)}" placeholder="https://…/pelicula.es.vtt"><button type="button" class="btn btn-line btn-sm" data-fup="k:subs">Subir .vtt/.srt</button></span><span class="hint">Opcional. Enlace a un archivo .vtt. Solo se muestran con enlaces de archivo .mp4, .webm o .m3u8.</span></label>
+      <label class="field span2"><span>Subtítulos en inglés (.vtt)</span><span class="tr-row"><input class="input" id="f-subsen" data-k="subsEn" value="${esc(E.subsEn || '')}" placeholder="https://…/pelicula.en.vtt"><button type="button" class="btn btn-line btn-sm" data-fup="k:subsEn">Subir .vtt/.srt</button></span><span class="hint">Opcional. Si cargás los dos, al mirar se elige español, inglés o ninguno.</span></label>
     </div>${skipsEd(E.skips, 'm')}</div>${renderMovieExtrasEd(E)}`}
     <details class="fs ed2-det"><summary><h3>Video del banner principal <small>${E.previewVideo ? 'cargado' : 'sin video'}</small></h3></summary>
       <p class="hint" style="margin:0 0 12px">Cuando esta serie aparece en el banner del inicio, se ve la imagen unos segundos y después arranca este video sin sonido (con un botón para activarlo). Al terminar, pasa al siguiente banner. Tiene que ser un archivo de video: los enlaces de YouTube no sirven acá.</p>
@@ -1322,7 +1323,7 @@ function edSide(E){
   const isSerie = E.type === 'serie';
   const eps = isSerie ? (E.seasons || []).flatMap(s => s.episodes || []) : [];
   const nV = isSerie ? eps.filter(e => isFileUrl(e.url) || safeUrl(e.url)).length : (E.url ? 1 : 0);
-  const nS = isSerie ? eps.filter(e => (e.subs || '').trim()).length : ((E.subs || '').trim() ? 1 : 0);
+  const nS = isSerie ? eps.filter(e => (e.subs || e.subsEn || '').trim()).length : ((E.subs || E.subsEn || '').trim() ? 1 : 0);
   const tot = isSerie ? eps.length : 1;
   const li = (ok, label, extra, opt) => `<li class="${ok ? 'ok' : opt ? 'opt' : 'no'}"><i>${ok ? '✓' : opt ? '–' : '!'}</i>${label}${extra ? `<small>${extra}</small>` : ''}</li>`;
   const bg = E.backdrop || E.bannerImage || E.thumbWide || '';
@@ -1765,6 +1766,7 @@ function edEpForm(si, ei, e){
     <label class="field"><span>Sinopsis en inglés</span><textarea class="textarea" style="min-height:60px" id="e-se-${si}-${ei}" data-ep="${si}.${ei}" data-f="description_en" placeholder="Vacío = se muestra en español">${esc(e.description_en||'')}</textarea></label>
     <label class="field"><span>Video</span><span class="tr-row"><input class="input" id="e-u-${si}-${ei}" data-ep="${si}.${ei}" data-f="url" value="${esc(e.url)}" placeholder="Enlace o código de inserción (embed) del video" aria-label="Enlace del capítulo"><button type="button" class="btn btn-line btn-sm" data-fup="ep:${si}.${ei}:url">Subir video</button></span></label>
     <label class="field"><span>Subtítulos en español (.vtt)</span><span class="tr-row"><input class="input" id="e-v-${si}-${ei}" data-ep="${si}.${ei}" data-f="subs" value="${esc(e.subs)}" placeholder="Enlace al archivo .vtt (opcional)"><button type="button" class="btn btn-line btn-sm" data-fup="ep:${si}.${ei}:subs">Subir .vtt/.srt</button></span></label>
+    <label class="field"><span>Subtítulos en inglés (.vtt)</span><span class="tr-row"><input class="input" id="e-ve-${si}-${ei}" data-ep="${si}.${ei}" data-f="subsEn" value="${esc(e.subsEn||'')}" placeholder="Enlace al archivo .vtt (opcional)"><button type="button" class="btn btn-line btn-sm" data-fup="ep:${si}.${ei}:subsEn">Subir .vtt/.srt</button></span></label>
     <label class="field"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="e-t4-${si}-${ei}" data-ep="${si}.${ei}" data-f="urlTv" value="${esc(e.urlTv)}" placeholder="Vacío = usa el video de arriba"></span></label>
     ${skipsEd(e.skips, `e.${si}.${ei}`)}
     <div class="ed2-dfoot"><button class="pill-toggle btn-sm ${eSoon?'on':''}" data-ep-soon="${si}.${ei}" aria-pressed="${eSoon}">Próximamente</button><span class="ed2-sp"></span>
@@ -1783,6 +1785,7 @@ function edExForm(si, xi, x){
     <label class="field"><span>Descripción en inglés</span><textarea class="textarea" style="min-height:60px" id="x-se-${si}-${xi}" data-ex="${si}.${xi}" data-f="description_en" placeholder="Vacío = se muestra en español">${esc(x.description_en||'')}</textarea></label>
     <label class="field"><span>Video</span><span class="tr-row"><input class="input" id="x-u-${si}-${xi}" data-ex="${si}.${xi}" data-f="url" value="${esc(x.url)}" placeholder="Enlace del video del extra" aria-label="Enlace del extra"><button type="button" class="btn btn-line btn-sm" data-fup="ex:${si}.${xi}:url">Subir video</button></span></label>
     <label class="field"><span>Subtítulos en español (.vtt)</span><span class="tr-row"><input class="input" id="x-v-${si}-${xi}" data-ex="${si}.${xi}" data-f="subs" value="${esc(x.subs)}" placeholder="Enlace al archivo .vtt (opcional)"><button type="button" class="btn btn-line btn-sm" data-fup="ex:${si}.${xi}:subs">Subir .vtt/.srt</button></span></label>
+    <label class="field"><span>Subtítulos en inglés (.vtt)</span><span class="tr-row"><input class="input" id="x-ve-${si}-${xi}" data-ex="${si}.${xi}" data-f="subsEn" value="${esc(x.subsEn||'')}" placeholder="Enlace al archivo .vtt (opcional)"><button type="button" class="btn btn-line btn-sm" data-fup="ex:${si}.${xi}:subsEn">Subir .vtt/.srt</button></span></label>
     <label class="field"><span>Enlace para la TV (4K, opcional)</span><span class="tr-row"><input class="input" id="x-t4-${si}-${xi}" data-ex="${si}.${xi}" data-f="urlTv" value="${esc(x.urlTv)}" placeholder="Vacío = usa el video de arriba"></span></label>
     ${skipsEd(x.skips, `x.${si}.${xi}`)}
     <div class="ed2-dfoot">${xi > 0 ? `<button class="btn btn-line btn-sm" data-ex-up="${si}.${xi}">↑ Subir</button>` : '<span class="ex-feat">Destacado</span>'}<span class="ed2-sp"></span>
@@ -1808,7 +1811,7 @@ function renderMovieExtrasEd(E){
     ${xs.length ? `<div class="ed2-eps">${xs.map((x, i) => `<button class="ed2-ep ${S.edEp === `x:-1:${i}` ? 'sel' : ''}" data-ep-open="x:-1:${i}">
       <span class="n">★</span><span class="th" ${x.thumb ? `style="background-image:url('${esc(x.thumb)}')"` : ''}>${x.thumb ? '' : 'Sin miniatura'}</span>
       <span class="x"><b>${esc(x.title || 'Extra sin título')}</b><small>${esc(x.duration || '')}</small></span>
-      <span class="bd">${badge(!!(x.url || '').trim(), 'Video', 'Sin video')}${badge(!!(x.subs || '').trim(), 'Subtítulos', 'Sin subtítulos')}</span>
+      <span class="bd">${badge(!!(x.url || '').trim(), 'Video', 'Sin video')}${badge(!!(x.subs || x.subsEn || '').trim(), 'Subtítulos', 'Sin subtítulos')}</span>
       <span class="more">›</span></button>`).join('')}</div>` : ''}
     <div class="toolbar"><button class="btn btn-line btn-sm" data-ex-add="-1">+ Extra</button></div>
   </div>`;
@@ -1821,7 +1824,7 @@ function renderSeasonsEd(E){
   const row = (it, i, kind) => `<button class="ed2-ep ${S.edEp === `${kind}:${si}:${i}` ? 'sel' : ''}" data-ep-open="${kind}:${si}:${i}">
       <span class="n">${kind === 'e' ? esc(it.number || i + 1) : '★'}</span><span class="th" ${it.thumb ? `style="background-image:url('${esc(it.thumb)}')"` : ''}>${it.thumb ? '' : 'Sin miniatura'}</span>
       <span class="x"><b>${esc(it.title || (kind === 'e' ? `Capítulo ${it.number || i + 1}` : 'Extra sin título'))}</b><small>${esc(it.duration || '')}${(it.skips || []).length ? `${it.duration ? ' · ' : ''}saltear intro` : ''}</small></span>
-      <span class="bd">${kind === 'e' && episodeSoon(it) ? '<i class="grey">Próximamente</i>' : badge(!!(it.url || '').trim(), 'Video', 'Sin video')}${badge(!!(it.subs || '').trim(), 'Subtítulos', 'Sin subtítulos')}</span>
+      <span class="bd">${kind === 'e' && episodeSoon(it) ? '<i class="grey">Próximamente</i>' : badge(!!(it.url || '').trim(), 'Video', 'Sin video')}${badge(!!(it.subs || it.subsEn || '').trim(), 'Subtítulos', 'Sin subtítulos')}</span>
       <span class="more">›</span></button>`;
   return `<div class="fs"><h3>Temporadas y capítulos <small>${n} temp. · ${epCount(E)} ep.</small><span class="ed2-sp"></span><button class="btn btn-line btn-sm" data-atv-open>${S.atv?.open ? 'Cerrar Apple TV' : 'Importar de Apple TV'}</button></h3>
     ${S.atv?.open ? renderAtvBox(E) : ''}
@@ -4020,7 +4023,7 @@ document.addEventListener('click', async e => {
   const [kind, idx, f0] = b.dataset.fup.split(':');
   const field = kind === 'k' ? idx : f0;
   const path = kind === 'ep' ? { ep: idx.split('.').map(Number) } : kind === 'ex' ? { ex: idx.split('.').map(Number) } : {};
-  const isSub = field === 'subs';
+  const isSub = field === 'subs' || field === 'subsEn';
   const [file] = await pickFiles(isSub ? '.vtt,.srt' : 'video/*,.mkv,.ts,.m2ts,.mp4,.m4v,.mov,.webm');
   if (!file) return;
   if (isSub ? !FUP_SUB.test(file.name) : !FUP_VID.test(file.name)){ toast(isSub ? 'Elegí un archivo .vtt o .srt' : 'Elegí un video (MKV, MP4, TS, MOV o WebM)', true); return; }
@@ -4057,14 +4060,17 @@ document.addEventListener('click', async e => {
   if (!files.length) return;
   const vids = files.filter(f => FUP_VID.test(f.name)), subs = files.filter(f => FUP_SUB.test(f.name));
   files.filter(f => !FUP_VID.test(f.name) && !FUP_SUB.test(f.name)).forEach(f => toast(`${f.name}: no es un video ni un subtítulo`, true));
-  const baseOf = n => n.replace(/\.[^.]+$/, '').replace(/[._-](es|spa|esp|español|es-419|es-la|lat|latino|forced)$/i, '').toLowerCase().trim();
+  const baseOf = n => n.replace(/\.[^.]+$/, '').replace(/[._ -](es|spa|esp|español|es-419|es-la|lat|latino|forced|en|eng|english|ingles|inglés|en-us)$/i, '').toLowerCase().trim();
+  const isEn = n => /[._ -](en|eng|english|ingles|inglés|en-us)\.[^.]+$/i.test(n);
+  const subFor = (list, f, n) => list.find(x => baseOf(x.name) === baseOf(f.name)) || list.find(x => epNumOf(x.name) === n);
+  const subsEs = subs.filter(x => !isEn(x.name)), subsEn = subs.filter(x => isEn(x.name));
   const jobs = [];
   for (const f of vids){
     const n = epNumOf(f.name); if (n == null){ toast(`${f.name}: no encontré el número de capítulo en el nombre`, true); continue; }
-    jobs.push({ n, f, sub: subs.find(x => baseOf(x.name) === baseOf(f.name)) || subs.find(x => epNumOf(x.name) === n) });
+    jobs.push({ n, f, sub: subFor(subsEs, f, n), subEn: subFor(subsEn, f, n) });
   }
   // subtítulos solos (sin su video): van al capítulo con ese número
-  for (const x of subs) if (!jobs.some(j => j.sub === x)){ const n = epNumOf(x.name); if (n != null) jobs.push({ n, sub: x }); else toast(`${x.name}: no encontré el número de capítulo`, true); }
+  for (const x of subs) if (!jobs.some(j => j.sub === x || j.subEn === x)){ const n = epNumOf(x.name), en = isEn(x.name); const same = n != null && jobs.find(j => j.n === n && !j.f && !(en ? j.subEn : j.sub)); if (same) same[en ? 'subEn' : 'sub'] = x; else if (n != null) jobs.push(en ? { n, subEn: x } : { n, sub: x }); else toast(`${x.name}: no encontré el número de capítulo`, true); }
   if (!jobs.length) return;
   jobs.sort((a, b) => a.n - b.n);
   // crea los capítulos que falten
@@ -4076,23 +4082,24 @@ document.addEventListener('click', async e => {
   season.episodes.sort((a, b) => (+a.number || 0) - (+b.number || 0));
   markDirty(); rerenderPanel();
   const tid = E.id;
-  jobs.forEach(j => { j.task = upTask(`T${season.number} · E${j.n} — ${(j.f || j.sub).name}`, (j.f?.size || 0) + (j.sub?.size || 0)); });
+  jobs.forEach(j => { j.task = upTask(`T${season.number} · E${j.n} — ${(j.f || j.sub || j.subEn).name}`, (j.f?.size || 0) + (j.sub?.size || 0) + (j.subEn?.size || 0)); });
   toast(`Subiendo ${jobs.length} capítulo${jobs.length > 1 ? 's' : ''}: mirá el progreso abajo a la derecha. Podés seguir editando.`);
   let ok = 0;
   for (const j of jobs){
     const { task } = j; if (task.signal.aborted){ task.fail(); continue; }
     task.start();
     try {
-      const total = (j.f?.size || 0) + (j.sub?.size || 0), vals = {};
+      const total = (j.f?.size || 0) + (j.sub?.size || 0) + (j.subEn?.size || 0), vals = {};
       if (j.f){ vals.url = await fupPut(j.f, task, 0, total); const d = await measureDur(vals.url); if (d) vals.duration = fmtDur(d); }
       if (j.sub) vals.subs = await fupPut(j.sub, task, j.f?.size || 0, total);
+      if (j.subEn) vals.subsEn = await fupPut(j.subEn, task, (j.f?.size || 0) + (j.sub?.size || 0), total);
       task.prog(100, total, total);
       const T = S.editing && S.editing.id === tid ? S.editing : byId(tid);
       const se = T?.seasons?.find(x => x.id === season.id) ? T.seasons.findIndex(x => x.id === season.id) : si;
       const ei = T?.seasons?.[se]?.episodes?.findIndex(x => x.id === j.id);
       if (ei == null || ei < 0) throw new Error('El capítulo ya no existe');
       const r = await fupApply(tid, { ep: [se, ei] }, vals);
-      ok++; task.ok(vals.url || vals.subs, `E${j.n}${j.f && j.sub ? ' con subtítulos' : ''}${r === 'editing' ? ' · tocá Guardar' : ''}`);
+      ok++; task.ok(vals.url || vals.subs || vals.subsEn, `E${j.n}${j.f && (j.sub || j.subEn) ? ' con subtítulos' : ''}${r === 'editing' ? ' · tocá Guardar' : ''}`);
     } catch (err){ task.fail(err.message); }
   }
   if (ok) toast(`${ok} capítulo${ok > 1 ? 's' : ''} subido${ok > 1 ? 's' : ''}. Revisá los títulos y tocá Guardar.`);
@@ -5645,14 +5652,17 @@ function rvCastAttach(video, rvp, o){
     if (c.image) md.images = [new chrome.cast.Image(c.image)];
     mi.metadata = md;
     const req = new chrome.cast.media.LoadRequest(mi);
-    if (c.subs){
-      const tr = new chrome.cast.media.Track(1, chrome.cast.media.TrackType.TEXT);
-      tr.trackContentId = c.subs; tr.trackContentType = 'text/vtt'; tr.subtype = chrome.cast.media.TextTrackType.SUBTITLES; tr.name = 'Español'; tr.language = 'es';
-      mi.tracks = [tr];
+    if (c.subs.length){
+      mi.tracks = c.subs.map(([lang, name, u], i) => {
+        const tr = new chrome.cast.media.Track(i + 1, chrome.cast.media.TrackType.TEXT);
+        tr.trackContentId = u; tr.trackContentType = 'text/vtt'; tr.subtype = chrome.cast.media.TextTrackType.SUBTITLES; tr.name = name; tr.language = lang;
+        return tr;
+      });
       const st = new chrome.cast.media.TextTrackStyle(); st.backgroundColor = '#00000000'; st.edgeType = chrome.cast.media.TextTrackEdgeType.DROP_SHADOW; st.edgeColor = '#000000CC'; st.fontScale = 1.1;
       mi.textTrackStyle = st;
-      const showing = [...(video.textTracks || [])].some(t => t.mode === 'showing' || t.mode === 'hidden');
-      if (showing) req.activeTrackIds = [1];
+      const on = [...(video.textTracks || [])].find(t => t.mode === 'showing' || t.mode === 'hidden');
+      const k = on ? c.subs.findIndex(x => x[0] === (on.language || '').slice(0, 2)) : -1;
+      if (on) req.activeTrackIds = [Math.max(0, k) + 1];
     }
     req.currentTime = video.currentTime || 0; req.autoplay = true;
     try { await session.loadMedia(req); video.pause(); show(true); }
@@ -5848,7 +5858,7 @@ function rvPlayer(video, o = {}){
   const loadTracks=()=>{
     tracks=[...video.textTracks].filter(t=>t.kind==='subtitles'||t.kind==='captions');
     bCC.hidden=tracks.length===0;
-    if(!cur||!tracks.includes(cur))cur=tracks[0]||null;
+    if(!cur||!tracks.includes(cur)){let l='';try{l=localStorage.getItem('rv.subLang')||''}catch(_){}l=l||(document.documentElement.lang||'es').slice(0,2);cur=tracks.find(t=>(t.language||'').slice(0,2)===l)||tracks[0]||null}
     applyCC();
   };
   const toggleCC=()=>{ccOn=!ccOn;saveCC();applyCC()};
@@ -5865,7 +5875,7 @@ function rvPlayer(video, o = {}){
     m.textContent='';
     if(m===mCC){const h=document.createElement('h4');h.textContent='Subtítulos';m.appendChild(h);
       item(m,'Desactivados',!ccOn||!cur,()=>{ccOn=false;saveCC();applyCC()});
-      tracks.forEach(t=>item(m,t.label||t.language||'Subtítulos',ccOn&&t===cur,()=>{cur=t;ccOn=true;saveCC();applyCC()}));
+      tracks.forEach(t=>item(m,t.label||t.language||'Subtítulos',ccOn&&t===cur,()=>{cur=t;ccOn=true;saveCC();try{if(t.language)localStorage.setItem('rv.subLang',t.language.slice(0,2))}catch(_){}applyCC()}));
     }else{const h=document.createElement('h4');h.textContent='Velocidad';m.appendChild(h);
       [.5,.75,1,1.25,1.5,2].forEach(r=>item(m,r===1?'Normal':r+'x',video.playbackRate===r,()=>{video.playbackRate=r;bSpeed.classList.toggle('on',r!==1)}));
     }
@@ -6001,32 +6011,32 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
   const emb = embedFor(url); if (!emb) return;
   endPlayerSession();
   const native = emb.type !== 'iframe';
-  let sub = '', subsUrl = '';
+  let sub = '', subsUrl = '', subsEnUrl = '';
   if (t && t.type === 'serie' && season !== '' && season != null){
     const ep = flatEpisodes(t).find(x => +x.s.number === +season && +x.e.number === +episode)?.e;
     sub = `T${season}:E${episode}${ep?.title ? ' · ' + ep.title : ''}`;
-    subsUrl = safeUrl(ep?.subs);
-  } else if (t && t.type !== 'serie') subsUrl = safeUrl(t.subs);
+    subsUrl = safeUrl(ep?.subs); subsEnUrl = safeUrl(ep?.subsEn);
+  } else if (t && t.type !== 'serie'){ subsUrl = safeUrl(t.subs); subsEnUrl = safeUrl(t.subsEn); }
   let skips = [];
   if (t && t.type === 'serie' && season !== '' && season != null) skips = skipsOf(flatEpisodes(t).find(x => +x.s.number === +season && +x.e.number === +episode)?.e);
   else if (t && t.type !== 'serie') skips = skipsOf(t);
-  if (x && t){ const xe = xList(t, xsn)[+xi]; sub = 'Extra' + (xe?.title ? ' · ' + xe.title : ''); subsUrl = safeUrl(xe?.subs); skips = skipsOf(xe); }
+  if (x && t){ const xe = xList(t, xsn)[+xi]; sub = 'Extra' + (xe?.title ? ' · ' + xe.title : ''); subsUrl = safeUrl(xe?.subs); subsEnUrl = safeUrl(xe?.subsEn); skips = skipsOf(xe); }
   // tráiler: mismo reproductor, sin guardar progreso ni capítulos
-  if (trailer){ sub = 'Tráiler'; subsUrl = safeUrl(t?.trailerSubs); skips = []; }
+  if (trailer){ sub = 'Tráiler'; subsUrl = safeUrl(t?.trailerSubs); subsEnUrl = ''; skips = []; }
   const nx = x || trailer ? null : nextAfter(t, season, episode);
   if (!playerRoot){ playerRoot = document.createElement('div'); playerRoot.id = 'playerRoot'; document.body.appendChild(playerRoot); }
   const media = emb.type === 'iframe'
     ? `<iframe src="${esc(emb.src)}" title="${esc(t?.title || 'Video')}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
-    : `<div class="rvp"><video id="plVideo" autoplay playsinline preload="auto" ${subsUrl ? 'crossorigin="anonymous"' : ''}>${subsUrl ? `<track kind="subtitles" src="${esc(subsUrl)}" srclang="es" label="Español" default>` : ''}</video></div>`;
+    : `<div class="rvp"><video id="plVideo" autoplay playsinline preload="auto" ${subsUrl || subsEnUrl ? 'crossorigin="anonymous"' : ''}>${subsUrl ? `<track kind="subtitles" src="${esc(subsUrl)}" srclang="es" label="Español" default>` : ''}${subsEnUrl ? `<track kind="subtitles" src="${esc(subsEnUrl)}" srclang="en" label="Inglés" ${subsUrl ? '' : 'default'}>` : ''}</video></div>`;
   // Subtítulos que no son .vtt (un .srt, o un .txt con formato SRT): se pasan a WebVTT, que es lo único que lee el navegador.
-  if (subsUrl && !/\.vtt([?#]|$)/i.test(subsUrl)) setTimeout(async () => {
+  [['es', subsUrl], ['en', subsEnUrl]].filter(([, u]) => u && !/\.vtt([?#]|$)/i.test(u)).forEach(([lang, u]) => setTimeout(async () => {
     try {
-      const tr = playerRoot.querySelector('#plVideo track'); if (!tr) return;
-      let txt = (await (await fetch(subsUrl)).text()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      const tr = playerRoot.querySelector(`#plVideo track[srclang="${lang}"]`); if (!tr) return;
+      let txt = (await (await fetch(u)).text()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
       if (!/^\s*WEBVTT/.test(txt)){ if (!txt.includes('-->')) return; txt = 'WEBVTT\n\n' + txt.replace(/(\d{1,2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2'); }
       tr.src = URL.createObjectURL(new Blob([txt], { type:'text/vtt' }));
     } catch(_){}
-  }, 0);
+  }, 0));
   playerRoot.innerHTML = `<div class="player${native ? ' rv' : ''}" role="dialog" aria-modal="true" aria-label="Reproductor">
     <div class="pl-top">
       <button class="pl-btn" data-pl-close aria-label="Volver">←</button>${native && t?.rating ? `<i class="pl-sep"></i><span class="pl-age">${esc(t.rating)}</span>` : ''}
@@ -6070,7 +6080,7 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
       cast: {
         get url(){ return v.dataset.castSrc || (v.currentSrc && !v.currentSrc.startsWith('blob:') ? v.currentSrc : ''); },
         get hls(){ return v.dataset.castHls === '1' || /\.m3u8([?#]|$)/i.test(v.dataset.castSrc || ''); },
-        subs: subsUrl && /\.vtt([?#]|$)/i.test(subsUrl) ? subsUrl : '',
+        subs: [['es', 'Español', subsUrl], ['en', 'Inglés', subsEnUrl]].filter(x => x[2] && /\.vtt([?#]|$)/i.test(x[2])),
         title: t?.title || '', sub, image: safeUrl(t?.backdrop) || safeUrl(t?.bannerImage) || safeUrl(t?.poster),
         save: (pos, d) => { if (tid && !trailer && d) savePos(tid, season, episode, pos, d); }
       },

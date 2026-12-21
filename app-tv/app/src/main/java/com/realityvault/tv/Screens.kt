@@ -105,7 +105,7 @@ class Nav {
     val top get() = stack.last()
     val memory = Memory()
     // abrir una ficha de nuevo arranca siempre desde la primera temporada
-    fun go(s: Screen) { if (s is Screen.Detail) memory.focus.remove("season-" + s.id); stack.add(s) }
+    fun go(s: Screen) { if (s is Screen.Detail) listOf("season-", "dtab-", "dzone-").forEach { memory.focus.remove(it + s.id) }; stack.add(s) }
     fun section(s: Screen) { stack.clear(); stack.add(s) }
     fun back(): Boolean { if (stack.size > 1) { stack.removeAt(stack.lastIndex); return true }; return false }
     fun replace(s: Screen) { stack[stack.lastIndex] = s }
@@ -123,121 +123,13 @@ class Nav {
     }
 }
 
-/* ---------------- grillas: series, películas, mi lista ---------------- */
-
-@Composable
-fun GridScreen(nav: Nav, kind: String) {
-    if (!Store.loaded) { Loading(); return }
-    val pub = Store.published()
-    var genre by remember(kind) { mutableStateOf("") }
-    val base = when (kind) {
-        "series" -> pub.filter { it.isSerie }
-        "peliculas" -> pub.filter { !it.isSerie }
-        else -> Store.myList.mapNotNull { id -> pub.firstOrNull { it.id == id } }
-    }
-    val genres = if (kind == "milista") emptyList() else base.flatMap { it.genres }.distinct().sorted()
-    val list = if (genre.isBlank()) base else base.filter { genre in it.genres }
-    val title = when (kind) { "series" -> "Series"; "peliculas" -> L("Películas", "Movies"); else -> L("Mi lista", "My List") }
-    val firstReq = remember { FocusRequester() }
-    val restore = nav.memory.focus[kind]
-
-    Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 74.dp)) {
-        Text(title, style = ts(24, FontWeight.Bold, Color.White))
-        Text("${list.size} ${L("título", "title")}${if (list.size == 1) "" else "s"}", style = ts(12, color = C.muted))
-        if (kind == "milista" && Store.session == null) {
-            Spacer(Modifier.height(24.dp))
-            Text(L("Entrá con tu cuenta para guardar series en tu lista.", "Sign in to save series to your list."), style = ts(15, color = C.fg2))
-            Spacer(Modifier.height(16.dp))
-            TextButtonTv(L("Entrar", "Sign in"), { nav.go(Screen.Login()) }, requester = firstReq)
-            AutoFocus(firstReq, kind)
-            return@Column
-        }
-        if (genres.isNotEmpty()) {
-            LazyRow(contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { Chip(L("Todo", "All"), genre.isBlank()) { genre = "" } }
-                items(genres) { g -> Chip(g, genre == g) { genre = g } }
-            }
-        } else Spacer(Modifier.height(16.dp))
-        if (list.isEmpty()) { Text(if (kind == "milista") L("Todavía no agregaste nada.", "You haven't added anything yet.") else L("No hay títulos.", "No titles."), style = ts(15, color = C.fg2)); return@Column }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(100.dp), state = nav.memory.grid(kind + genre),
-            contentPadding = PaddingValues(top = 10.dp, end = 48.dp, bottom = 40.dp),
-            // Bastante más separación vertical que horizontal: el póster enfocado de la fila de
-            // arriba crece hacia abajo al agrandarse (ver pivotTop en Focusable), y con poco
-            // margen terminaba chocando contra la fila de abajo.
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(34.dp)
-        ) {
-            items(list, key = { it.id }) { t ->
-                val k = "$kind/${t.id}"
-                val req = remember { FocusRequester() }
-                if (k == restore || (restore == null && t.id == list.first().id)) AutoFocus(req, k)
-                Focusable({ nav.go(Screen.Detail(t.id)) }, Modifier.aspectRatio(2f / 3f), requester = req, onFocus = { nav.memory.focus[kind] = k }, pivotTop = true) {
-                    PosterCard(t)
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
     Focusable(onClick, Modifier.height(30.dp), shape = RoundedCornerShape(99.dp), scale = 1.06f, ring = false) { f ->
         Box(
-            Modifier.background(if (f) Color.White else if (on) C.accent else Color.White.copy(alpha = .1f)).padding(horizontal = 13.dp).height(30.dp),
+            Modifier.background(if (f) Color.White else if (on) Color.White.copy(alpha = .3f) else Color.White.copy(alpha = .1f)).padding(horizontal = 13.dp).height(30.dp),
             contentAlignment = Alignment.Center
-        ) { Text(text, style = ts(12, FontWeight.Bold, if (f || on) Color.Black else C.fg)) }
-    }
-}
-
-/* ---------------- colección ---------------- */
-
-@Composable
-fun CollectionScreen(id: String, nav: Nav) {
-    if (!Store.loaded) { Loading(); return }
-    val pub = Store.published()
-    val c = Store.colls.firstOrNull { it.id == id }
-    val list = c?.items?.mapNotNull { i -> pub.firstOrNull { it.id == i } } ?: emptyList()
-    val key = "coll-$id"
-    val restore = nav.memory.focus[key]
-    val firstReq = remember { FocusRequester() }
-    if (c == null || list.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 74.dp)) {
-            Text(L("Esta colección no está disponible.", "This collection isn't available."), style = ts(18, FontWeight.Bold, Color.White))
-            Spacer(Modifier.height(16.dp))
-            TextButtonTv(L("Volver", "Back"), { nav.back() }, requester = firstReq)
-            AutoFocus(firstReq, key)
-        }
-        return
-    }
-    // Portada grande (imagen de la colección + logo) y abajo una fila con los títulos, en el orden elegido.
-    val art = c.image.ifBlank { list.firstNotNullOfOrNull { it.tvBg.ifBlank { null } } ?: list.first().poster }
-    val tint = c.colorArgb?.let { androidx.compose.ui.graphics.Color(it) } ?: Color(0xFF0A090B)
-    Column(Modifier.fillMaxSize().padding(top = 66.dp)) {
-        Box(Modifier.padding(horizontal = 48.dp).fillMaxWidth().height(262.dp).clip(RoundedCornerShape(18.dp)).background(C.surface)) {
-            if (art.isNotBlank()) Img(art, Modifier.fillMaxSize(), alignment = Alignment.TopCenter)
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = .65f), .6f to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color.Transparent, 1f to tint.copy(alpha = .92f))))
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 30.dp, bottom = 22.dp, end = 30.dp).width(520.dp)) {
-                Text(L("COLECCIÓN", "COLLECTION"), style = ts(11, FontWeight.Bold, C.accent).copy(letterSpacing = 2.sp))
-                if (c.logo.isNotBlank()) Img(c.logo, Modifier.padding(top = 6.dp).width(260.dp).height(62.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
-                else Text(c.name, style = ts(30, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                if (c.tagline.isNotBlank()) Text(c.tagline, style = ts(13, color = Color.White.copy(alpha = .85f)), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                Text("${list.size} ${L("título", "title")}${if (list.size == 1) "" else "s"}", style = ts(12, color = Color.White.copy(alpha = .6f)), modifier = Modifier.padding(top = 6.dp))
-            }
-        }
-        LazyRow(
-            state = nav.memory.list(key), contentPadding = PaddingValues(start = 48.dp, end = 48.dp, top = 22.dp, bottom = 22.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            items(list, key = { it.id }) { t ->
-                val k = "$key/${t.id}"
-                val req = remember { FocusRequester() }
-                if (k == restore || (restore == null && t.id == list.first().id)) AutoFocus(req, k)
-                Focusable({ nav.go(Screen.Detail(t.id)) }, Modifier.width(112.dp).aspectRatio(2f / 3f), requester = req, onFocus = { nav.memory.focus[key] = k }) {
-                    PosterCard(t)
-                }
-            }
-        }
+        ) { Text(text, style = ts(12.5f, FontWeight.Bold, if (f) Color.Black else Color.White)) }
     }
 }
 
@@ -301,44 +193,6 @@ fun searchTitles(q: String, pub: List<Title>): List<Title> {
         if (tt.startsWith(qn)) total += 20 else if (tt.contains(qn)) total += 10
         t to total
     }.sortedByDescending { it.second }.map { it.first }
-}
-
-@Composable
-fun SearchScreen(nav: Nav) {
-    var q by remember { mutableStateOf(nav.memory.focus["searchQ"] ?: "") }
-    val req = remember { FocusRequester() }
-    if (nav.memory.focus["search"] == null) AutoFocus(req)
-    val pub = Store.published()
-    val n = q.trim().lowercase()
-    val res = if (n.isBlank()) emptyList() else searchTitles(q, pub)
-    // sin nada escrito se muestran los más vistos (o los más nuevos), así la pantalla nunca queda vacía
-    val shown = if (n.isBlank()) Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.ifEmpty { pub.sortedByDescending { it.createdAt }.take(12) } else res
-    Row(Modifier.fillMaxSize().padding(start = 48.dp, top = 74.dp, end = 48.dp)) {
-        Column(Modifier.width(420.dp)) {
-            Text(L("Buscar", "Search"), style = ts(24, FontWeight.Bold, Color.White))
-            Spacer(Modifier.height(14.dp))
-            TvFieldDisplay(L("BUSCAR", "SEARCH"), q, L("Títulos, géneros…", "Titles, genres…"))
-            Spacer(Modifier.height(14.dp))
-            TvKeyboard(
-                onChar = { c -> q += c; nav.memory.focus["searchQ"] = q },
-                onBackspace = { q = q.dropLast(1); nav.memory.focus["searchQ"] = q },
-                onDone = {}, doneLabel = L("Listo", "Done"),
-                firstReq = req
-            )
-        }
-        Column(Modifier.fillMaxWidth().padding(start = 40.dp, top = 38.dp)) {
-            if (n.isNotBlank() && res.isEmpty()) Text(L("No encontramos nada con “$q”.", "We didn't find anything for “$q”."), style = ts(14, color = C.fg2))
-            if (shown.isNotEmpty()) Text(if (n.isBlank()) L("Popular ahora", "Popular now") else "${shown.size} ${L("resultado", "result")}${if (shown.size == 1) "" else "s"}", style = ts(13, FontWeight.Bold, Color.White.copy(alpha = .85f)))
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(100.dp), contentPadding = PaddingValues(top = 10.dp, bottom = 40.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(34.dp)
-            ) {
-                items(shown, key = { it.id }) { t ->
-                    Focusable({ nav.go(Screen.Detail(t.id)) }, Modifier.aspectRatio(2f / 3f), pivotTop = true) { PosterCard(t) }
-                }
-            }
-        }
-    }
 }
 
 /* ---------------- cuenta ---------------- */
@@ -413,7 +267,7 @@ fun AccountScreen(nav: Nav) {
     val s = Store.session
     val req = remember { FocusRequester() }
     AutoFocus(req)
-    Column(Modifier.fillMaxSize().padding(start = 48.dp, top = 74.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = SideX, top = 36.dp)) {
         Text(if (s != null) L("Mi cuenta", "My account") else L("Entrar", "Sign in"), style = ts(24, FontWeight.Bold, Color.White))
         Spacer(Modifier.height(18.dp))
         if (s != null) {

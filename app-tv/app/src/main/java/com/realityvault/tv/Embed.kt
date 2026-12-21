@@ -4,11 +4,15 @@ import android.net.Uri
 
 /** Cómo se reproduce un enlace: con el reproductor nativo (mp4 / m3u8) o con el reproductor del servicio (iframe). */
 sealed class Media {
-    data class Native(val url: String, val hls: Boolean, val subsUrl: String = "") : Media()
+    data class Native(val url: String, val hls: Boolean, val subsUrl: String = "", val subsEnUrl: String = "") : Media() {
+        val hasSubs get() = subsUrl.isNotBlank() || subsEnUrl.isNotBlank()
+        /** Marca (id) del subtítulo propio que hay que mostrar: el del idioma elegido o, si no está, el que haya. */
+        val wantSub get() = if ((Store.subLang == "en" && subsEnUrl.isNotBlank()) || subsUrl.isBlank()) "rv-en" else "rv-es"
+    }
     data class Embed(val url: String) : Media()
 }
 
-fun mediaFor(raw: String, subsUrl: String = ""): Media? {
+fun mediaFor(raw: String, subsUrl: String = "", subsEnUrl: String = ""): Media? {
     val url = raw.trim()
     if (!isHttp(url)) return null
     val u = runCatching { Uri.parse(url) }.getOrNull() ?: return null
@@ -40,8 +44,8 @@ fun mediaFor(raw: String, subsUrl: String = ""): Media? {
     }
     if (h == "ok.ru") Regex("video(?:embed)?/(\\d+)").find(path)?.let { return Media.Embed("https://ok.ru/videoembed/${it.groupValues[1]}") }
     if (h == "archive.org") Regex("/(?:details|embed)/(.+)").find(path)?.let { return Media.Embed("https://archive.org/embed/${it.groupValues[1]}") }
-    if (Regex("\\.(mp4|webm|mkv|mov|m4v|ts|m2ts|mts)$", RegexOption.IGNORE_CASE).containsMatchIn(path)) return Media.Native(url, false, subsUrl)
-    if (Regex("\\.m3u8$", RegexOption.IGNORE_CASE).containsMatchIn(path)) return Media.Native(url, true, subsUrl)
+    if (Regex("\\.(mp4|webm|mkv|mov|m4v|ts|m2ts|mts)$", RegexOption.IGNORE_CASE).containsMatchIn(path)) return Media.Native(url, false, subsUrl, subsEnUrl)
+    if (Regex("\\.m3u8$", RegexOption.IGNORE_CASE).containsMatchIn(path)) return Media.Native(url, true, subsUrl, subsEnUrl)
     return Media.Embed(url)
 }
 
@@ -63,6 +67,13 @@ fun subsAsVtt(url: String): String = runCatching {
     }
     "data:text/vtt;base64," + android.util.Base64.encodeToString(txt.toByteArray(), android.util.Base64.NO_WRAP)
 }.getOrDefault("")
+
+/** Los subtítulos cargados en el panel, listos para el reproductor (español y/o inglés). */
+fun subConfigs(m: Media.Native) = listOf(Triple("rv-es", m.subsUrl, "es"), Triple("rv-en", m.subsEnUrl, "en")).filter { it.second.isNotBlank() }.map { (id, u, lang) ->
+    androidx.media3.common.MediaItem.SubtitleConfiguration.Builder(Uri.parse(u)).setId(id).setMimeType(androidx.media3.common.MimeTypes.TEXT_VTT).setLanguage(lang)
+        .setLabel(if (lang == "en") L("Inglés", "English") else L("Español", "Spanish"))
+        .setSelectionFlags(if (id == m.wantSub) androidx.media3.common.C.SELECTION_FLAG_DEFAULT else 0).build()
+}
 
 /** Lee también los .ts de TV grabada que casi no traen cuadros IDR: sin esto, adelantar o saltear los deja trabados. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

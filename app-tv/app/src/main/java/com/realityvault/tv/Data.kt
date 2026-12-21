@@ -21,7 +21,9 @@ data class Episode(
     val duration: String, val url: String, val thumb: String, val subs: String = "",
     val skips: List<Skip> = emptyList(),
     /** Marcado "Próximamente" en el panel: se ve en la lista pero todavía no se puede reproducir. */
-    val soon: Boolean = false
+    val soon: Boolean = false,
+    /** Subtítulos en inglés (los de siempre, [subs], son en español). */
+    val subsEn: String = ""
 ) {
     val ready get() = !soon && isHttp(url)
 }
@@ -77,7 +79,8 @@ data class Title(
     val bannerMobile: String = "", val backdropMobile: String = "",
     val skips: List<Skip> = emptyList(),
     /** extras de una película (detrás de cámaras, entrevistas…); en las series van por temporada */
-    val extras: List<Episode> = emptyList()
+    val extras: List<Episode> = emptyList(),
+    val subsEn: String = ""
 ) {
     val isSerie get() = type == "serie"
     val isSoon get() = availability == "proximamente"
@@ -157,7 +160,7 @@ fun parseTitle(o: JSONObject): Title {
             so.optJSONArray("episodes")?.let { ea ->
                 for (j in 0 until ea.length()) {
                     val eo = ea.optJSONObject(j) ?: continue
-                    eps += Episode(eo.i("number", j + 1), eo.s("title"), eo.s("description"), eo.s("duration"), tvUrl(eo), eo.s("thumb"), eo.s("subs").trim(), skipsOf(eo), eo.s("availability") == "proximamente")
+                    eps += Episode(eo.i("number", j + 1), eo.s("title"), eo.s("description"), eo.s("duration"), tvUrl(eo), eo.s("thumb"), eo.s("subs").trim(), skipsOf(eo), eo.s("availability") == "proximamente", eo.s("subsEn").trim())
                 }
             }
             val xs = mutableListOf<Episode>()
@@ -165,7 +168,7 @@ fun parseTitle(o: JSONObject): Title {
                 for (j in 0 until xa.length()) {
                     val xo = xa.optJSONObject(j) ?: continue
                     val u = tvUrl(xo)
-                    if (u.startsWith("http")) xs += Episode(j + 1, xo.s("title"), xo.s("description"), xo.s("duration"), u, xo.s("thumb"), xo.s("subs").trim(), skipsOf(xo))
+                    if (u.startsWith("http")) xs += Episode(j + 1, xo.s("title"), xo.s("description"), xo.s("duration"), u, xo.s("thumb"), xo.s("subs").trim(), skipsOf(xo), subsEn = xo.s("subsEn").trim())
                 }
             }
             seasons += Season(so.i("number", i + 1), so.s("name").ifBlank { so.s("title") }, eps, xs, so.s("availability") == "proximamente")
@@ -176,7 +179,7 @@ fun parseTitle(o: JSONObject): Title {
         for (j in 0 until xa.length()) {
             val xo = xa.optJSONObject(j) ?: continue
             val u = tvUrl(xo)
-            if (u.startsWith("http")) movieXs += Episode(j + 1, xo.s("title"), xo.s("description"), xo.s("duration"), u, xo.s("thumb"), xo.s("subs").trim(), skipsOf(xo))
+            if (u.startsWith("http")) movieXs += Episode(j + 1, xo.s("title"), xo.s("description"), xo.s("duration"), u, xo.s("thumb"), xo.s("subs").trim(), skipsOf(xo), subsEn = xo.s("subsEn").trim())
         }
     }
     return Title(
@@ -193,7 +196,8 @@ fun parseTitle(o: JSONObject): Title {
         previewVideo = o.s("previewVideo").trim(),
         bannerMobile = o.s("bannerImageMobile"), backdropMobile = o.s("backdropMobile"),
         skips = skipsOf(o),
-        extras = if (o.s("type") == "serie") emptyList() else movieXs
+        extras = if (o.s("type") == "serie") emptyList() else movieXs,
+        subsEn = o.s("subsEn").trim()
     )
 }
 
@@ -420,6 +424,11 @@ object Store {
         // arranque instantáneo con lo último que se descargó
         runCatching { if (cacheFile.exists()) applyCatalog(JSONObject(cacheFile.readText())) }
     }
+
+    /** Idioma de subtítulos elegido en el reproductor ("es" / "en"); si nunca se eligió, el de la app. */
+    var subLang: String
+        get() = prefs.getString("subLang", null) ?: if (I18n.en) "en" else "es"
+        set(v) { prefs.edit().putString("subLang", v).apply() }
 
     fun published() = titles.filter { it.status != "borrador" }
     fun byId(id: String) = titles.firstOrNull { it.id == id }

@@ -97,8 +97,10 @@ import com.realityvault.tv.Title
 import com.realityvault.tv.isHttp
 import com.realityvault.tv.mediaFor
 import com.realityvault.tv.rvExtractors
+import com.realityvault.tv.subConfigs
 import com.realityvault.tv.subsAsVtt
 import com.realityvault.tv.posResumable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -155,20 +157,23 @@ fun PlayerScreen(s: Screen.Player, nav: Nav) {
             t.seasons.firstOrNull { it.number == s.season }?.episodes?.firstOrNull { it.number == s.episode }
         else null
     }
-    val subsUrl = remember(s, t, episode) {
+    // español e inglés: se bajan antes y se pasan siempre a WebVTT (hay .srt y .txt cargados); si vienen mal, el video se ve igual
+    val subUrls = remember(s, t, episode) {
+        val x = if (t != null && s.extra) (t.seasons.flatMap { it.extras } + t.extras).firstOrNull { it.url == s.url } else episode
         when {
-            episode != null -> safeSub(episode.subs)
-            t != null && s.extra -> safeSub((t.seasons.flatMap { it.extras } + t.extras).firstOrNull { it.url == s.url }?.subs ?: "")
-            t != null && s.trailer -> safeSub(t.trailerSubs)
-            t != null -> safeSub(t.subs)
-            else -> ""
+            x != null -> safeSub(x.subs) to safeSub(x.subsEn)
+            t != null && s.trailer -> safeSub(t.trailerSubs) to ""
+            t != null && !s.extra -> safeSub(t.subs) to safeSub(t.subsEn)
+            else -> "" to ""
         }
     }
-    // El subtítulo se baja antes y se pasa siempre a WebVTT (hay .srt y .txt cargados): si viene mal, el video se ve igual.
-    val subsVtt by androidx.compose.runtime.produceState<String?>(if (subsUrl.isBlank()) "" else null, subsUrl) {
-        if (subsUrl.isNotBlank()) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { subsAsVtt(subsUrl) }
+    val subsVtt by androidx.compose.runtime.produceState<Pair<String, String>?>(if (subUrls.first.isBlank() && subUrls.second.isBlank()) "" to "" else null, subUrls) {
+        if (value == null || subUrls.first.isNotBlank() || subUrls.second.isNotBlank()) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val en = async { if (subUrls.second.isBlank()) "" else subsAsVtt(subUrls.second) }
+            (if (subUrls.first.isBlank()) "" else subsAsVtt(subUrls.first)) to en.await()
+        }
     }
-    val media = remember(s.url, subsVtt) { mediaFor(s.url, subsVtt ?: "") }
+    val media = remember(s.url, subsVtt) { mediaFor(s.url, subsVtt?.first ?: "", subsVtt?.second ?: "") }
     val next = remember(s, t) { if (t != null && !s.extra) Store.nextAfter(t, s.season, s.episode) else null }
     LaunchedEffect(s) { if (!s.trailer && !s.extra) Store.recordWatch(s.titleId, s.season, s.episode) }
 
@@ -246,7 +251,8 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     var locked by remember { mutableStateOf(false) }
     var scrubbing by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(false) }
-    var subsOn by remember(m.subsUrl) { mutableStateOf(m.subsUrl.isNotBlank()) }
+    var subsOn by remember(m.subsUrl, m.subsEnUrl) { mutableStateOf(m.hasSubs) }
+    var userTrack by remember(m) { mutableStateOf(false) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var tracks by remember { mutableStateOf(Tracks.EMPTY) }
     var speed by remember { mutableFloatStateOf(1f) }
@@ -254,7 +260,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     var retries by remember { mutableIntStateOf(0) }
     var attempt by remember { mutableIntStateOf(0) }
 
-    val player = remember(url, m.subsUrl, attempt) {
+    val player = remember(url, m.subsUrl, m.subsEnUrl, attempt) {
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
         ExoPlayer.Builder(ctx, com.realityvault.tv.rvRenderers(ctx))
             .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(ctx, http), rvExtractors()))
@@ -262,17 +268,13 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             .setHandleAudioBecomingNoisy(true)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(M3C.USAGE_MEDIA).setContentType(M3C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .build().apply {
-                val subs = if (m.subsUrl.isNotBlank()) listOf(
-                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(m.subsUrl))
-                        .setId("rv-es").setMimeType(MimeTypes.TEXT_VTT).setLanguage("es")
-                        .setSelectionFlags(M3C.SELECTION_FLAG_DEFAULT).build()
-                ) else emptyList()
+                val subs = subConfigs(m)
                 val item = MediaItem.Builder().setUri(url!!).setSubtitleConfigurations(subs)
                     .apply { if (m.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
                 setMediaItem(item); prepare(); playWhenReady = true
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
-                    .setPreferredTextLanguage("es").setPreferredAudioLanguage("es")
-                    .setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, m.subsUrl.isBlank()).build()
+                    .setPreferredTextLanguage(Store.subLang).setPreferredAudioLanguage("es")
+                    .setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, !m.hasSubs).build()
             }
     }
 
@@ -293,8 +295,8 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             override fun onTracksChanged(tr: Tracks) {
                 tracks = tr
                 // Si el MKV trae subtítulos propios (en inglés, por ejemplo) y hay un .vtt cargado en el panel, el .vtt manda.
-                if (m.subsUrl.isBlank()) return
-                val g = tr.groups.firstOrNull { it.type == M3C.TRACK_TYPE_TEXT && (0 until it.length).any { i -> it.getTrackFormat(i).id?.endsWith("rv-es") == true } } ?: return
+                if (!m.hasSubs || userTrack) return
+                val g = tr.groups.firstOrNull { it.type == M3C.TRACK_TYPE_TEXT && (0 until it.length).any { i -> it.getTrackFormat(i).id?.endsWith(m.wantSub) == true } } ?: return
                 if (g.isSelected && tr.groups.count { it.type == M3C.TRACK_TYPE_TEXT && it.isSelected } == 1) return
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
             }
@@ -358,7 +360,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             if (Cast.canCast(url!!)) {
                 val saved = if (track && !s.restart) Store.getPos(t!!.id, s.season, s.episode) else null
                 val start = if (resumed) player.currentPosition else if (posResumable(saved)) saved!!.first * 1000 else 0L
-                Cast.load(url!!, m.subsUrl, t?.title ?: "", castLine, castImg, start)
+                Cast.load(url!!, m.subsUrl.ifBlank { m.subsEnUrl }, t?.title ?: "", castLine, castImg, start)
             }
         } else if (wasCasting) {
             // se dejó de transmitir: sigue en el celular desde el minuto en que iba la TV
@@ -652,7 +654,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 SettingsPanel(
                     Modifier.fillMaxSize(),
                     audio = audioOptions(tracks, player),
-                    subs = subtitleOptions(tracks, player, subsOn) { subsOn = it },
+                    subs = subtitleOptions(tracks, player, subsOn, { userTrack = true }) { subsOn = it },
                     quality = qualityOptions(tracks, player),
                     speed = listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f).map { v -> Opt(if (v == 1f) "Normal" else "${v}x".replace(".0x", "x"), speed == v) { speed = v; player.setPlaybackSpeed(v) } },
                     onClose = { panel = false; bump() }
@@ -691,14 +693,16 @@ private fun audioOptions(tr: Tracks, p: ExoPlayer): List<Opt> {
 }
 
 @OptIn(UnstableApi::class)
-private fun subtitleOptions(tr: Tracks, p: ExoPlayer, on: Boolean, setOn: (Boolean) -> Unit): List<Opt> {
+private fun subtitleOptions(tr: Tracks, p: ExoPlayer, on: Boolean, picked: () -> Unit, setOn: (Boolean) -> Unit): List<Opt> {
     val out = mutableListOf<Opt>()
     var any = false
     tr.groups.filter { it.type == M3C.TRACK_TYPE_TEXT }.forEach { g ->
         for (i in 0 until g.length) if (g.isTrackSupported(i)) {
             any = true
             out += Opt(trackLabel(g.getTrackFormat(i), out.size, false), on && g.isTrackSelected(i)) {
-                setOn(true)
+                setOn(true); picked()
+                // el idioma elegido queda para los próximos videos
+                g.getTrackFormat(i).id?.let { x -> if (x.endsWith("rv-en")) Store.subLang = "en" else if (x.endsWith("rv-es")) Store.subLang = "es" }
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, false)
                     .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
             }

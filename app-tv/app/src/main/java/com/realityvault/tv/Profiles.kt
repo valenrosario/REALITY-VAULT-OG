@@ -523,7 +523,7 @@ private fun NameStep(d: PfDraft, wide: Boolean, busy: Boolean, onPick: () -> Uni
     }
 }
 
-private fun strokeIcon(path: String, w: Float = 24f, h: Float = 24f) = androidx.compose.ui.graphics.vector.ImageVector.Builder(defaultWidth = w.dp, defaultHeight = h.dp, viewportWidth = w, viewportHeight = h)
+internal fun strokeIcon(path: String, w: Float = 24f, h: Float = 24f) = androidx.compose.ui.graphics.vector.ImageVector.Builder(defaultWidth = w.dp, defaultHeight = h.dp, viewportWidth = w, viewportHeight = h)
     .addPath(androidx.compose.ui.graphics.vector.addPathNodes(path), fill = null, stroke = SolidColor(Color.White),
         strokeLineWidth = 2f, strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round, strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round)
     .build()
