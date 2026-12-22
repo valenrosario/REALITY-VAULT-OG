@@ -5412,7 +5412,7 @@ function pfRestore(){
 }
 async function pfUse(p, anim){
   S.profile = p;
-  try { localStorage.setItem('rv.pf.' + S.session.user.id, p.id); sessionStorage.setItem('rv.pf.ok', '1'); } catch(_){}
+  try { localStorage.setItem('rv.pf.' + S.session.user.id, p.id); } catch(_){}
   const gate = document.getElementById('pfGate');
   if (anim && gate && !matchMedia('(prefers-reduced-motion: reduce)').matches){
     // la foto va al centro con su brillo, todo se va a negro y aparece la app
@@ -5425,9 +5425,8 @@ async function pfUse(p, anim){
   }
   pfGateClose(); await loadMyList(); await loadProgress(); brandRef = null; render(); renderAccount();
   toast(`Mirando como ${p.name}`);
-  if (anim) setTimeout(appPop, 650);
 }
-// pop-up de las apps de TV y celular (una vez por visita, al elegir perfil); solo se cierra con la X
+// pop-up de las apps de TV y celular (una vez por visita, al entrar al inicio); solo se cierra con la X
 function appPop(){
   if (document.querySelector('.apop')) return;
   try { if (sessionStorage.getItem('rv.apppop') === '1') return; sessionStorage.setItem('rv.apppop', '1'); } catch(_){}
@@ -5452,12 +5451,8 @@ function appPop(){
   el.querySelector('[data-apop-x]').addEventListener('click', () => { el.classList.remove('on'); setTimeout(() => el.remove(), 300); });
 }
 
-// al entrar siempre se pregunta quién mira (una vez por visita)
-function pfMaybeAsk(){
-  if (!S.session || S.route === 'admin' || !pfList().length) return;
-  let ok = false; try { ok = sessionStorage.getItem('rv.pf.ok') === '1'; } catch(_){}
-  if (!ok) pfGateOpen('pick');
-}
+// no se pregunta quién mira: se entra con el último perfil usado y se cambia desde el menú de la cuenta
+function appPopSoon(){ if (S.session && S.route === 'home') setTimeout(() => { if (S.route === 'home' && !pfG) appPop(); }, 1200); }
 const pfHue = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
 function pfAv(p, size){
   return p.avatar ? `<span class="pf-av ${size || ''}" style="background-image:url('${esc(p.avatar)}')"></span>`
@@ -5485,15 +5480,15 @@ function pfGlow(url){
   pfGlowCache.set(url, pr); return pr;
 }
 function pfSetGlow(url){ const g = document.getElementById('pfGate'); if (!g) return; pfGlow(url).then(c => { if (g.isConnected) g.style.setProperty('--glow', c); }); }
-let pfFeatTimer = 0;
-let pfG = null;   // estado de la ventana de perfiles: screen = pick · avatar · name · taste
-function pfGateOpen(mode, id){
+let pfG = null;   // estado de la ventana de perfiles: screen = avatar · name · taste
+// mode: 'new' o 'edit' (el perfil en uso)
+function pfGateOpen(mode){
   const L = pfList();
-  let draft = null, screen = 'pick';
+  let draft, screen;
   if (mode === 'new'){ if (L.length >= PF_MAX){ toast(`Podés tener hasta ${PF_MAX} perfiles`, true); return; }
     draft = { isNew: true, id: Math.random().toString(36).slice(2, 8), name: '', avatar: pfAvatars()[L.length % pfAvatars().length], likes: [] }; screen = 'avatar'; }
-  if (mode === 'edit'){ const p = L.find(x => x.id === id); if (!p) return; draft = { isNew: false, ...p, likes: [...(p.likes || [])] }; screen = 'name'; }
-  pfG = { start: mode, screen, draft, q: '', genre: '', busy: false };
+  if (mode === 'edit'){ const p = L.find(x => x.id === S.profile?.id) || L[0]; draft = { isNew: false, ...p, likes: [...(p.likes || [])] }; screen = 'name'; }
+  pfG = { screen, draft, q: '', genre: '', busy: false };
   let el = document.getElementById('pfGate');
   if (!el){ el = document.createElement('div'); el.id = 'pfGate'; el.className = 'pf-gate';
     el.innerHTML = `<div class="pf-glow"></div><div class="pf-body"></div>`;
@@ -5501,7 +5496,7 @@ function pfGateOpen(mode, id){
   document.body.style.overflow = 'hidden'; pfGateDraw();
   requestAnimationFrame(() => el.classList.add('on'));
 }
-function pfGateClose(){ const el = document.getElementById('pfGate'); if (el) el.remove(); clearInterval(pfFeatTimer); pfG = null; document.body.style.overflow = ''; }
+function pfGateClose(){ const el = document.getElementById('pfGate'); if (el) el.remove(); pfG = null; document.body.style.overflow = ''; }
 // teclado como el de Peacock: 3 filas de 10 teclas iguales (borrar, ABC, 123 y espacio)
 function nmKeys(){
   const rows = pfG?.nums ? ['1234567890', "ñ-_.'!?&@", 'áéíóúü#'] : ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
@@ -5510,26 +5505,10 @@ function nmKeys(){
 }
 function pfGateDraw(){
   const gate = document.getElementById('pfGate'); if (!gate || !pfG) return;
-  const el = gate.querySelector('.pf-body'); const L = pfList(), d = pfG.draft;
-  gate.dataset.screen = pfG.screen; gate.classList.remove('plus'); gate.classList.add('pc');
-  clearInterval(pfFeatTimer);
+  const el = gate.querySelector('.pf-body'); const d = pfG.draft;
+  gate.dataset.screen = pfG.screen; gate.classList.add('pc');
   const pill = (txt, attrs, cls = '') => `<button class="pc-pill ${cls}" ${attrs}>${esc(txt)}</button>`;
   const back = `<button class="pc-back" data-pf-back aria-label="Volver"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5 7.5 12l7 7"/></svg></button>`;
-  const pencil = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
-  // ¿Quién está mirando? (como Peacock en la web)
-  if (pfG.screen === 'pick'){
-    el.innerHTML = `<div class="pc-scr pc-blue">
-      <img class="pc-logo" src="${esc(S.site.logo || LANDING_LOGO)}" alt="">
-      ${Store_askable() ? '' : `<button class="pc-acc" data-pf-gate="close"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>MI CUENTA</button>`}
-      <h1 class="pc-title">¿Quién está mirando?</h1>
-      <div class="pc-row">${L.map(p => `<div class="pc-it">
-          <button class="pc-p" data-pf-use="${esc(p.id)}" data-glow="${esc(p.avatar || '')}"><span class="pc-ring">${pfAv(p, 'xl')}</span><span class="pc-n">${esc(p.name)}</span></button>
-          <button class="pc-ed" data-pf-edit="${esc(p.id)}" aria-label="Editar ${esc(p.name)}" title="Editar perfil">${pencil}</button></div>`).join('')}
-        ${L.length < PF_MAX ? `<div class="pc-it"><button class="pc-p" data-pf-gate="new"><span class="pc-ring"><span class="pf-av xl pc-plus"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M12 3v18M3 12h18"/></svg></span></span><span class="pc-n">Nuevo perfil</span></button></div>` : ''}</div>
-    </div>`;
-    el.querySelectorAll('.pc-p[data-glow]').forEach(b => pfGlow(b.dataset.glow).then(c => b.style.setProperty('--c', c)));
-    return;
-  }
   // elegí tu avatar: fila grande que se recorre con las flechas
   if (pfG.screen === 'avatar'){
     const all = [...new Set(pfAvatars())];
@@ -5569,16 +5548,6 @@ function pfGateDraw(){
   </div>`;
   pfSetGlow(d.avatar);
 }
-function pfAvGlowAt(b){ const g = document.getElementById('pfGate'); if (!b || !g) return; const r = b.getBoundingClientRect(); g.style.setProperty('--gx', (r.left + r.width / 2) + 'px'); g.style.setProperty('--gy', (r.top + r.height / 2) + 'px'); }
-const Store_askable = () => { let ok = false; try { ok = sessionStorage.getItem('rv.pf.ok') === '1'; } catch(_){} return !ok && !S.profileChosen; };
-// el resplandor sigue a la foto que tenés encima (mouse o teclado)
-function pfHover(b){ const g = document.getElementById('pfGate'); if (!g) return;
-  const list = b.closest('.pk-list'); if (list){ list.querySelectorAll('.pk-it').forEach(x => x.classList.toggle('cur', x.contains(b))); }
-  if (b.dataset.plus){ g.classList.add('plus'); } else { g.classList.remove('plus'); pfSetGlow(b.dataset.glow); }
-  if (b.classList.contains('av-o')){ b.parentElement.querySelectorAll('.av-o').forEach(x => x.classList.toggle('on', x === b)); requestAnimationFrame(() => pfAvGlowAt(b)); } }
-document.addEventListener('pointerover', e => { const b = e.target.closest?.('#pfGate [data-glow],#pfGate [data-plus],#pfGate .pk-ed'); if (b) pfHover(b.classList.contains('pk-ed') ? b.nextElementSibling || b : b); });
-document.addEventListener('focusin', e => { const b = e.target.closest?.('#pfGate [data-glow],#pfGate [data-plus],#pfGate .pk-ed'); if (b) pfHover(b.classList.contains('pk-ed') ? b.nextElementSibling || b : b); });
-document.addEventListener('scroll', e => { if (e.target.classList?.contains('av-car')) pfAvGlowAt(e.target.querySelector('.av-o.on')); }, true);
 document.addEventListener('input', e => {
   if (!pfG) return;
   if (e.target.dataset.pfName != null){ pfG.draft.name = e.target.value.trimStart(); document.querySelector('.pc-foot')?.classList.toggle('empty', pfG.draft.isNew && !e.target.value.trim()); }
@@ -5593,24 +5562,23 @@ async function pfSaveDraft(btn){
   try { await pfSave(L); if (dr.isNew){
       S.profile = clean;
       if (clean.likes.length) await S.sb.from('user_lists').insert(clean.likes.map(id => ({ user_id: S.session.user.id, title_id: pfKey(id) }))).then(() => {}, () => {});
-      await pfUse(clean, true); } else { if (S.profile?.id === clean.id) S.profile = clean; renderAccount(); render(); pfGateOpen('pick'); toast('Perfil guardado'); } }
+      await pfUse(clean, true); } else { if (S.profile?.id === clean.id) S.profile = clean; renderAccount(); render(); pfGateClose(); toast('Perfil guardado'); } }
   catch(err){ pfG.busy = false; if (btn) btn.disabled = false; toast('No se pudo guardar el perfil', true); }
 }
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-pf-use],[data-pf-gate],[data-pf-edit],[data-pf-av],[data-pf-pick],[data-pf-next],[data-pf-back],[data-pf-like],[data-pf-save],[data-pf-del],[data-pf-genre],[data-pf-key],[data-pf-skip],[data-pc-scroll]');
+  const b = e.target.closest('[data-pf-use],[data-pf-gate],[data-pf-av],[data-pf-pick],[data-pf-next],[data-pf-back],[data-pf-like],[data-pf-save],[data-pf-del],[data-pf-genre],[data-pf-key],[data-pf-skip],[data-pc-scroll]');
   if (!b || !S.session) return;
   const d = b.dataset;
-  if (d.pfUse){ const p = pfList().find(x => x.id === d.pfUse); if (p){ S.profileChosen = true; pfUse(p, !!b.closest('#pfGate')); } return; }
-  if (d.pfGate){ if (d.pfGate === 'close'){ pfGateClose(); try { sessionStorage.setItem('rv.pf.ok', '1'); } catch(_){} return; } pfGateOpen(d.pfGate === 'manage' ? 'pick' : d.pfGate); return; }
+  if (d.pfUse){ const p = pfList().find(x => x.id === d.pfUse); if (p)pfUse(p); return; }
+  if (d.pfGate){ pfGateOpen(d.pfGate); return; }
   if (!pfG) return;
-  if (d.pfEdit){ pfGateOpen('edit', d.pfEdit); return; }
   if (d.pcScroll){ const c = document.querySelector('.pc-car'); if (c) c.scrollBy({ left: +d.pcScroll * c.clientWidth * .8, behavior: 'smooth' }); return; }
   if ('pfSkip' in d){ pfG.draft.likes = []; pfSaveDraft(b); return; }
   if (d.pfAv){ pfG.draft.avatar = d.pfAv; pfG.screen = 'name'; pfGateDraw(); return; }
   if ('pfPick' in d){ pfG.screen = 'avatar'; pfGateDraw(); return; }
   if ('pfBack' in d){ const s = pfG.screen, dr = pfG.draft;
     if (s === 'taste') pfG.screen = 'name'; else if (s === 'name' && dr.isNew) pfG.screen = 'avatar'; else if (s === 'avatar' && !dr.isNew) pfG.screen = 'name';
-    else { if (pfG.start === 'new' && L_onlyNew()) { pfGateClose(); return; } pfGateOpen('pick'); return; }
+    else { pfGateClose(); return; }
     pfGateDraw(); return; }
   if ('pfNext' in d){ pfG.groups = null; if (!pfG.draft.name.trim()){ toast('Ponele un nombre', true); document.querySelector('[data-pf-name]')?.focus(); return; } pfG.screen = 'taste'; pfGateDraw(); document.querySelector('.pf-body')?.scrollTo(0, 0); return; }
   if (d.pfGenre != null){ pfG.gi = +d.pfGenre; document.querySelectorAll('.ts-g button').forEach((x, i) => x.classList.toggle('on', i === pfG.gi)); document.querySelector(`.ts-blk[data-blk="${pfG.gi}"]`)?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' }); return; }
@@ -5629,11 +5597,10 @@ document.addEventListener('click', async e => {
       const pre = `p${id}${PF_SEP}%`;
       S.sb.from('user_lists').delete().eq('user_id', S.session.user.id).like('title_id', pre).then(() => {});
       S.sb.from('watch_progress').delete().eq('user_id', S.session.user.id).like('title_id', pre).then(() => {});
-      if (S.profile?.id === id){ await pfUse(L[0]); } pfGateOpen('pick'); toast('Perfil eliminado'); } catch(err){ toast('No se pudo eliminar', true); } return; }
+      if (S.profile?.id === id){ await pfUse(L[0]); } pfGateClose(); toast('Perfil eliminado'); } catch(err){ toast('No se pudo eliminar', true); } return; }
   if ('pfSave' in d){ pfSaveDraft(b); }
 });
-const L_onlyNew = () => pfList().length < 2;
-document.addEventListener('keydown', e => { if (e.key !== 'Escape' || !pfG) return; if (pfG.screen !== 'pick'){ document.querySelector('#pfGate [data-pf-back]')?.click(); } else if (S.profile) pfGateClose(); });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape' || !pfG) return; document.querySelector('#pfGate [data-pf-back]')?.click(); });
 
 async function loadMyList(){
   S.myList = new Set();
@@ -5686,7 +5653,7 @@ function renderAccount(){
   const box = document.getElementById('account'); if (!box) return;
   document.querySelectorAll('[data-r="mi-lista"]').forEach(a => a.hidden = !S.session);
   const I = d => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const ic = { list: I('<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>'), tv: I('<path d="M12 4v10M7.5 9.5 12 14l4.5-4.5M5 19.5h14"/>'), pf: I('<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.8 14.3c2.3.2 4 1.8 4.7 4.7"/>'), cog: I('<circle cx="12" cy="12" r="3"/><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.4z"/>') };
+  const ic = { list: I('<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>'), tv: I('<path d="M12 4v10M7.5 9.5 12 14l4.5-4.5M5 19.5h14"/>'), pf: I('<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.8 14.3c2.3.2 4 1.8 4.7 4.7"/>') };
   const burger = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
   if (!S.session){ box.innerHTML = S.sb ? `<a class="icon-btn heart-m" href="/mi-lista" aria-label="Mi lista">${ICON_HEART}</a><button class="menu-btn" data-account-menu aria-haspopup="true" aria-expanded="false" aria-label="Menú">${burger}</button>
     <div class="acc-menu" hidden><a href="/mi-lista">${ic.list}Mi lista</a><a href="/tv">${ic.tv}App para TV</a><button data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${I('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>')}${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button>
@@ -5699,7 +5666,7 @@ function renderAccount(){
       <a href="/mi-lista">${ic.list}Mi lista</a>
       ${S.wpOn ? `<a href="/watchparty">${I('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>')}Watch Party</a>` : ''}
       <a href="/tv">${ic.tv}Descargar la app</a>
-      <button data-pf-gate="manage">${ic.cog}Administrar perfiles</button><button data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${I('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>')}${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button>${S.owner ? `<a href="/admin">${I('<rect x="3.5" y="4" width="17" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>')}Panel de control</a>` : ''}
+      <button data-pf-gate="edit">${ic.pf}Editar perfil</button>${others.length < PF_MAX - 1 ? `<button data-pf-gate="new">${I('<path d="M12 5v14M5 12h14"/>')}Nuevo perfil</button>` : ''}<button data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${I('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>')}${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button>${S.owner ? `<a href="/admin">${I('<rect x="3.5" y="4" width="17" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>')}Panel de control</a>` : ''}
       <div class="acc-me"><span class="acc-av">${glitterAvatar()}</span><b>${esc(n)}</b><button class="acc-out" data-logout>Cerrar sesión</button></div></div>`;
 }
 document.addEventListener('click', e => {
@@ -8266,13 +8233,13 @@ async function checkOwner(){
   // Watch Party: el botón aparece solo si la base ya tiene las funciones (supabase/11-watch-party.sql)
   S.sb.rpc('wp_now').then(({ error }) => { S.wpOn = !error; if (S.wpOn && S.route === 'title') render(); }, () => {});
   loadTop10(); setInterval(loadTop10, 60000);
-  const authReady = (async () => { await checkOwner(); pfRestore(); await loadMyList(); await loadProgress(); S.authReady = true; render(); pfMaybeAsk(); avLoad(); })();
+  const authReady = (async () => { await checkOwner(); pfRestore(); await loadMyList(); await loadProgress(); S.authReady = true; render(); appPopSoon(); avLoad(); })();
   // Supabase pide no llamar a otras funciones suyas dentro de este aviso: se difiere con setTimeout.
   S.sb.auth.onAuthStateChange((evt) => {
     if (evt === 'TOKEN_REFRESHED' || evt === 'INITIAL_SESSION') return;
     setTimeout(async () => {
       const had = !!S.session, was = S.owner; await checkOwner();
-      if (had !== !!S.session){ pfRestore(); await loadMyList(); await loadProgress(); render(); pfMaybeAsk(); S.pr = null; S._prAsk = false; avLoad(); }
+      if (had !== !!S.session){ pfRestore(); await loadMyList(); await loadProgress(); render(); appPopSoon(); S.pr = null; S._prAsk = false; avLoad(); }
       else if (was !== S.owner || S.route === 'admin') render();
     }, 0);
   });
