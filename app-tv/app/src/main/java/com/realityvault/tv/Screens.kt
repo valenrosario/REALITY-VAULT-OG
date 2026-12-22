@@ -1,43 +1,24 @@
 package com.realityvault.tv
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,24 +28,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /* ---------------- navegación ---------------- */
@@ -120,16 +90,6 @@ class Nav {
     fun playExtra(t: Title, url: String) {
         val p = Screen.Player(t.id, url, null, null, extra = true)
         if (Store.session == null) go(Screen.Login(p)) else go(p)
-    }
-}
-
-@Composable
-fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
-    Focusable(onClick, Modifier.height(30.dp), shape = RoundedCornerShape(99.dp), scale = 1.06f, ring = false) { f ->
-        Box(
-            Modifier.background(if (f) Color.White else if (on) Color.White.copy(alpha = .3f) else Color.White.copy(alpha = .1f)).padding(horizontal = 13.dp).height(30.dp),
-            contentAlignment = Alignment.Center
-        ) { Text(text, style = ts(12.5f, FontWeight.Bold, if (f) Color.Black else Color.White)) }
     }
 }
 
@@ -267,8 +227,11 @@ fun AccountScreen(nav: Nav) {
     val s = Store.session
     val req = remember { FocusRequester() }
     AutoFocus(req)
-    Column(Modifier.fillMaxSize().padding(start = SideX, top = 36.dp)) {
-        Text(if (s != null) L("Mi cuenta", "My account") else L("Entrar", "Sign in"), style = ts(24, FontWeight.Bold, Color.White))
+    val stage = LocalStage.current
+    DisposableEffect(Unit) { stage.dim = .72f; onDispose { stage.dim = 0f } }
+    StageBackdrop(stage)
+    Column(Modifier.fillMaxSize().padding(start = PadX, top = 44.dp)) {
+        Text(if (s != null) L("Mi cuenta", "My account") else L("Entrar", "Sign in"), style = td(38))
         Spacer(Modifier.height(18.dp))
         if (s != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -329,7 +292,7 @@ private fun AboutSection() {
 @Composable
 fun Loading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        LocalLogo(Modifier.width(300.dp).height(50.dp))
+        StarWait()
     }
 }
 

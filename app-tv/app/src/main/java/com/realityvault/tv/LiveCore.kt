@@ -233,7 +233,7 @@ fun itemSub(it: LiveItem): String {
     if (it.titleId.isBlank()) return it.sub.ifBlank { "Performance" }
     if (it.season <= 0) return it.label.takeIf { l -> l.isNotBlank() && l != itemTitle(it) } ?: L("Película", "Movie")
     val ep = Store.byId(it.titleId)?.seasons?.firstOrNull { s -> s.number == it.season }?.episodes?.firstOrNull { e -> e.number == it.episode }
-    return "${L("T", "S")}${it.season} · E${it.episode}" + (ep?.title?.takeIf { x -> x.isNotBlank() }?.let { x -> " · $x" } ?: "")
+    return "${L("T", "S")}${it.season}:E${it.episode}" + (ep?.title?.takeIf { x -> x.isNotBlank() }?.let { x -> ". $x" } ?: "")
 }
 fun itemThumb(it: LiveItem): String {
     if (it.thumb.isNotBlank()) return it.thumb
