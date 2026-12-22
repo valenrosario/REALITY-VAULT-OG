@@ -2666,6 +2666,7 @@ function lvStepCanal(ch){
   </section>
   <section class="lv-sec"><h2>Imagen en la guía</h2><p class="lv-help">La foto que aparece al lado del nombre del canal en la guía. Si no elegís una, se usa la del programa que se está emitiendo.</p>
     <div class="lv-slot-guide">${slot('thumb','chguide:'+ch.id, ch.guideImage, 'r169', 'Elegir imagen para la guía')}</div>
+    ${ch.gk && lvBugLib().some(x => x.id === ch.gk && x.mk) ? '<div><button type="button" class="btn btn-ghost btn-sm" data-bk="chart">Crear otra miniatura</button></div>' : ''}
   </section>
   <div class="lv-nextstep"><button class="btn btn-primary" data-lv-step="programa">Siguiente: programación →</button></div>`;
 }
@@ -2843,6 +2844,92 @@ function bkFrame(m, colKey){
   x.drawImage(half, X, Y, w, hh);
   return { c: out, ar: Math.round(W / H * 10000) / 10000, b: [X / W, Y / H, (X + w) / W, (Y + hh) / H].map(v => Math.round(v * 10000) / 10000) };
 }
+/** El mismo logo solo, recortado y sin transparencia: es el logo del canal en la guía. */
+function bkLogoPng(m){ const { c, w, h } = bkLockup(m, BK_COL[m.base]); const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(c, 0, 0); return o; }
+/* ---------- miniatura del canal ----------
+   Un fondo al azar con el logo encima. La mitad de las veces usa los colores del sitio (negro, amarillo, rosa fuerte, blanco) y
+   la otra mitad, una de las paletas propias. El número `art` define estilo, paleta y dibujo: el mismo número da siempre lo mismo.
+   Cada paleta: `d` = el fondo oscuro, `p` = pares [fondo, letra] que se leen bien juntos. */
+const BK_PAL = [
+  { d: '#000000', p: [['#edef0f','#000000'],['#ff2e93','#ffffff'],['#000000','#edef0f'],['#ff2e93','#edef0f'],['#ffffff','#ff2e93'],['#000000','#ff2e93'],['#ffffff','#000000']] },
+  { d: '#050505', p: [['#cef932','#050505'],['#0381ed','#050505'],['#ff9ff3','#ff0c31'],['#fc7b00','#050505'],['#009640','#cef932'],['#ff0c31','#f3f3f0'],['#ae78d2','#050505'],['#fbd12c','#ff0c31']] },
+  { d: '#3d0101', p: [['#3d0101','#ff4848'],['#ff90ca','#3d0101'],['#9b72f1','#e2f671'],['#ff4848','#3d0101'],['#e2f671','#ff4848'],['#8ce58e','#5b2fd0'],['#d9d9d9','#ff4848']] },
+  { d: '#050305', p: [['#116b09','#ff7fab'],['#1f6bed','#f4ff1e'],['#6e1221','#ff7fab'],['#ff7fab','#116b09'],['#f4ff1e','#1f6bed'],['#ff1ec7','#f4ff1e'],['#c60707','#ff9fc0'],['#0759a2','#ff9fc0']] },
+  { d: '#181717', p: [['#f5d000','#e50000'],['#a50000','#f5d000'],['#1d4fdc','#e0d8ca'],['#215f47','#efa0ff'],['#e0d8ca','#1d4fdc'],['#ff0000','#e0d8ca'],['#efa0ff','#c40000'],['#47e0ff','#14503a']] },
+  { d: '#191414', p: [['#4100f5','#cdf564'],['#cdf564','#4100f5'],['#98f0e1','#d0127f'],['#f037a5','#191414'],['#ff4632','#191414'],['#191414','#ff4632']] },
+  { d: '#020b0c', p: [['#00d4f9','#020b0c'],['#ff3c08','#f4ece2'],['#fba6f0','#6500c8'],['#e8ff00','#6500c8'],['#020b0c','#e8ff00'],['#4f35f0','#e8ff00']] },
+  { d: '#5901d0', p: [['#5901d0','#fe5504'],['#fe5504','#5901d0'],['#7e149a','#ffb08a'],['#fe5504','#ffffff']] },
+  { d: '#06351c', p: [['#06351c','#ffa0f0'],['#ffa0a5','#d4101c'],['#8200ff','#b4e600'],['#6ed2a0','#003087'],['#005a00','#00ff64'],['#ff6414','#4a2300'],['#4a2300','#d291ff'],['#960064','#f5ff00']] },
+  { d: '#000000', p: [['#ff0046','#000000'],['#ff69b4','#000000'],['#000000','#ff69b4'],['#ff0046','#ffc2de']] },
+];
+const bkRnd = a => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const bkMix = (a, b, t) => 'rgb(' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t)).join() + ')';
+const bkPosters = new Map();
+const bkPoster = u => { if (!bkPosters.has(u)) bkPosters.set(u, new Promise(ok => { const go = (v, again) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => again ? go(u + (u.includes('?') ? '&' : '?') + 'cors=1', false) : ok(null); i.src = v; }; go(u, true); })); return bkPosters.get(u); };
+const BK_KINDS = 12;
+async function bkThumb(m, art, ch){
+  const W = 1280, H = 720, R = bkRnd(art), rr = (a, b) => a + R() * (b - a), pick = L => L[Math.floor(R() * L.length)], shuf = L => { L = L.slice(); for (let i = L.length - 1; i > 0; i--){ const j = Math.floor(R() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } return L; };
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high';
+  const mask = bkLogoPng(m), ratio = mask.width / mask.height, tinted = new Map();
+  const tint = css => { if (!tinted.has(css)){ const o = document.createElement('canvas'); o.width = mask.width; o.height = mask.height; const g = o.getContext('2d'); g.drawImage(mask, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = css; g.fillRect(0, 0, o.width, o.height); tinted.set(css, o); } return tinted.get(css); };
+  const small = new Map(); const tintS = css => { if (!small.has(css)){ const s = tint(css), o = document.createElement('canvas'); o.width = Math.round(s.width / 2); o.height = Math.round(s.height / 2); const g = o.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(s, 0, 0, o.width, o.height); small.set(css, o); } return small.get(css); };
+  const fit = (bw, bh) => { const w = Math.min(bw, bh * ratio); return [w, w / ratio]; };
+  const logo = (css, cx, cy, bw, bh) => { const [w, h] = fit(bw, bh); x.drawImage((w < 480 ? tintS : tint)(css), cx - w / 2, cy - h / 2, w, h); return [w, h]; };
+  const at = (cx, cy, a, f) => { x.save(); x.translate(cx, cy); x.rotate(a); f(); x.restore(); };
+  const rect = (css, X, Y, w, h) => { x.fillStyle = css; x.fillRect(X, Y, w, h); };
+  const star = (rad, a = 0) => { x.beginPath(); for (let i = 0; i < 10; i++){ const q = i & 1 ? rad * .42 : rad, b = a + i * Math.PI / 5 - Math.PI / 2; x.lineTo(Math.cos(b) * q, Math.sin(b) * q); } x.closePath(); };
+  const P = R() < .5 ? BK_PAL[0] : pick(BK_PAL.slice(1)), prs = shuf(P.p), [bg, fg] = prs[0], [b2, f2] = prs[1], cols = [...new Set(P.p.map(q => q[0]))];
+  const word = bkText(m.text) || bkText(m.logo ? m.logo.name : 'Reality').slice(0, 14);
+  let kind = art % BK_KINDS, wall = [];
+  if (kind === 0){ const ps = L => shuf([...new Set(L.filter(t => t && safeUrl(t.poster || '')).map(t => t.poster))]);   // primero los pósters de lo que pasa el canal; si son pocos, se completa con el catálogo
+    const own = ps((ch?.items || []).map(it => byId(it.titleId))), all = ps(S.titles.filter(t => t.status !== 'borrador')).filter(u => !own.includes(u)); wall = (await Promise.all((own.length >= 6 ? own : [...own, ...all]).slice(0, own.length >= 6 ? 18 : 8 + own.length).map(bkPoster))).filter(Boolean); if (wall.length < 4) kind = 1 + art % (BK_KINDS - 1); }
+  rect(bg, 0, 0, W, H);
+  if (kind === 0){   // la pared de pósters de la portada
+    const w = 176, h = 264, g = 16; let n = 0; rect('#000', 0, 0, W, H);
+    at(W / 2, H / 2, -.2, () => { for (let cx = -5; cx <= 4; cx++) for (let cy = -3; cy <= 2; cy++){ const im = wall[n++ % wall.length], X = cx * (w + g), Y = cy * (h + g) + (cx & 1 ? h / 2 : 0), z = Math.max(w / im.naturalWidth, h / im.naturalHeight); x.save(); x.beginPath(); x.roundRect(X, Y, w, h, 10); x.clip(); x.drawImage(im, X + (w - im.naturalWidth * z) / 2, Y + (h - im.naturalHeight * z) / 2, im.naturalWidth * z, im.naturalHeight * z); x.restore(); } });
+    rect('rgba(5,4,5,.66)', 0, 0, W, H); logo(m.base === 'b' ? '#ffffff' : '#edef0f', W / 2, H / 2, 760, 320);
+  } else if (kind === 1){   // franjas en diagonal con una banda para el logo
+    const L = [...new Set(cols.length > 3 ? cols : [...cols, ...P.p.map(q => q[1])])].filter(q => q !== P.d); at(W / 2, H / 2, (R() < .5 ? -1 : 1) * rr(.2, .4), () => { let y = -780, last = ''; while (y < 780){ const h = rr(30, 120); let q = pick(L); while (q === last) q = pick(L); last = q; rect(q, -900, y, 1800, h + 1); y += h; } });
+    const dk = P.p.filter(q => q[0] === P.d), ink = dk.length ? pick(dk)[1] : '#ffffff', [, lh] = fit(720, 300), q = lh / 2 + 62, s = 36; x.fillStyle = P.d; x.beginPath(); x.moveTo(0, H / 2 - q + s); x.lineTo(W, H / 2 - q - s); x.lineTo(W, H / 2 + q - s); x.lineTo(0, H / 2 + q + s); x.fill(); logo(ink, W / 2, H / 2, 720, 300);
+  } else if (kind === 2){   // el logo repetido, a dos tonos
+    const t = tintS(bkMix(bg, fg, .2)), w = 300, h = w / ratio; at(W / 2, H / 2, -.2, () => { let row = 0; for (let y = -780; y < 780; y += h + 40, row++) for (let X = -1120 + (row & 1 ? 172 : 0); X < 1100; X += 344) x.drawImage(t, X, y, w, h); }); logo(fg, W / 2, H / 2, 760, 330);
+  } else if (kind === 3){   // la estrella del logo, en anillos
+    const a = rr(-.25, .25), out = shuf(cols.filter(q => q !== bg)); x.save(); x.translate(W / 2, H * .54); let i = 0; for (let q = 2300; q > 90; q *= .8, i++){ star(q, a); x.fillStyle = q > 1050 ? out[i % out.length] : i & 1 ? bg : bkMix(bg, fg === '#000000' || bg === P.d ? '#ffffff' : '#000000', .16); x.fill(); } x.restore(); logo(fg, W / 2, H / 2, 640, 280);
+  } else if (kind === 4){   // puntos de revista
+    let dot = pick(cols.filter(q => q !== bg && q !== fg)) || fg; x.fillStyle = dot; at(W / 2, H / 2, .4, () => { const g = 34; for (let i = -26; i <= 26; i++) for (let j = -26; j <= 26; j++){ const X = i * g + (j & 1 ? g / 2 : 0), Y = j * g * .87, px = X * Math.cos(.4) - Y * Math.sin(.4), py = X * Math.sin(.4) + Y * Math.cos(.4), q = Math.min(1, Math.max(0, (Math.hypot(px / 640, py / 360) - .7) / .65)) * g * .64; if (q > .8){ x.beginPath(); x.arc(X, Y, q, 0, 7); x.fill(); } } }); logo(fg, W / 2, H / 2, 700, 300);
+  } else if (kind === 5){   // tarjetas redondeadas, cada una con su par de colores
+    rect(P.d, 0, 0, W, H); const w = 300, h = 170, g = 14; let n = 0, L = []; const card = (pr, X, Y, w, h, k) => { x.save(); x.beginPath(); x.roundRect(X, Y, w, h, 16); x.fillStyle = pr[0]; x.fill(); x.clip(); logo(pr[1], X + w / 2, Y + h / 2, w * k, h * k); x.restore(); };
+    const vis = P.p.filter(q => q[0] !== P.d); for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++){ if (!(n % vis.length)) L = shuf(vis); card(L[n++ % vis.length], -90 + i * (w + g) - (j & 1 ? 150 : 0), -92 + j * (h + g), w, h, .78); }
+    const M = pick(vis), mw = 2 * w + 60, mh = 2 * h + g; x.fillStyle = P.d; x.fillRect(W / 2 - mw / 2 - g, H / 2 - mh / 2 - g, mw + 2 * g, mh + 2 * g); card(M, W / 2 - mw / 2, H / 2 - mh / 2, mw, mh, .8);
+  } else if (kind === 6){   // etiquetas pegadas unas sobre otras
+    const q = prs.find(z => z[0] !== P.d) || prs[0]; rect(q[0] === '#ffffff' ? prs.find(z => z[0] !== q[0] && z[0] !== P.d)[0] : P.d === q[1] ? '#f4f3f0' : P.d, 0, 0, W, H); const lab = (cx, cy, a, w, brd) => at(cx, cy, a, () => { const h = w / ratio, px = w * .1, py = Math.min(px, h * .28); if (brd) rect(q[1], -w / 2 - px - brd, -h / 2 - py - brd, w + 2 * (px + brd), h + 2 * (py + brd)); rect(q[0], -w / 2 - px, -h / 2 - py, w + 2 * px, h + 2 * py); logo(q[1], 0, 0, w, h); });
+    const s = Math.min(290, 150 * ratio); for (let i = 0; i < 64; i++) lab(rr(20, W - 20), rr(10, H - 10), pick([-1, 1]) * R() * (R() < .25 ? 3 : .6), s); lab(W / 2, H / 2, rr(-.09, .09), fit(620, 290)[0], 9);
+  } else if (kind === 7){   // columnas de color con el logo parado
+    const n = pick([6, 7, 8]), w = W / n; for (let i = 0; i < n; i++){ const q = prs[i % prs.length]; rect(q[0], i * w, 0, w + 1, H); const lh = w * .52, lw = Math.min(lh * ratio, 560), step = lw + 56; x.save(); x.beginPath(); x.rect(i * w, 0, w, H); x.clip(); at(i * w + w / 2, H / 2, -Math.PI / 2, () => { for (let k = -3 + (i & 1 ? .5 : 0); k <= 3; k++) logo(q[1], k * step, 0, lw, lh); }); x.restore(); }
+    const [lw, lh] = fit(620, 270); rect(P.d, W / 2 - lw / 2 - 60, H / 2 - lh / 2 - 52, lw + 120, lh + 104); const dk = P.p.filter(q => q[0] === P.d); logo(dk.length ? pick(dk)[1] : '#ffffff', W / 2, H / 2, lw, lh);
+  } else if (kind === 8){   // carteles con las puntas cortadas
+    rect(P.d, 0, 0, W, H); const g = 14, vis = shuf(P.p.filter(q => q[0] !== P.d)), pan = (X, Y, w, h, k) => { const s = Math.min(58, h * .32); x.beginPath(); if (k){ x.moveTo(X, Y); x.lineTo(X + w - s, Y); x.lineTo(X + w, Y + s); x.lineTo(X + w, Y + h); x.lineTo(X + s, Y + h); x.lineTo(X, Y + h - s); } else { x.moveTo(X + s, Y); x.lineTo(X + w, Y); x.lineTo(X + w, Y + h - s); x.lineTo(X + w - s, Y + h); x.lineTo(X, Y + h); x.lineTo(X, Y + s); } x.closePath(); };
+    const fx = R() < .5, fy = R() < .5; [[300, 176, 730, 368, 'm'],[24, 24, 262, 138, 's'],[300, 24, 470, 138, 'w'],[784, 24, 472, 138, 'l'],[24, 176, 262, 250, 'l'],[24, 440, 262, 256, 's'],[1044, 176, 212, 176, 's'],[1044, 366, 212, 178, 'l'],[300, 558, 420, 138, 'l'],[734, 558, 522, 138, 'w']].forEach(([X, Y, w, h, t], i) => { if (fx) X = W - X - w; if (fy) Y = H - Y - h; const q = vis[i % vis.length]; pan(X, Y, w, h, i & 1); x.fillStyle = q[0]; x.fill(); const cx = X + w / 2, cy = Y + h / 2;
+      if (t === 's'){ x.save(); x.translate(cx, cy + h * .02); star(Math.min(w, h) * .38, 0); x.fillStyle = q[1]; x.fill(); x.restore(); } else if (t === 'w'){ x.save(); x.font = '700 100px "Gravity Grotesk"'; const k = Math.min(w * .84 / x.measureText(word).width, h * .92 / 100); x.translate(cx, cy + 36 * k); x.scale(k, k); x.textAlign = 'center'; x.fillStyle = q[1]; x.fillText(word, 0, 0); x.restore(); } else logo(q[1], cx, cy, w * (t === 'm' ? .82 : .74), h * (t === 'm' ? .7 : .6)); });
+  } else if (kind === 9){   // calco con doble contorno
+    const [lw, lh] = fit(780, 340), X = (W - lw) / 2, Y = (H - lh) / 2, ring = (css, r) => { const t = tint(css); for (let i = 0; i < 120; i++) x.drawImage(t, X + Math.cos(i * Math.PI / 60) * r, Y + Math.sin(i * Math.PI / 60) * r, lw, lh); for (let q = r * .5; q > 6; q *= .5) for (let i = 0; i < 24; i++) x.drawImage(t, X + Math.cos(i * Math.PI / 12) * q, Y + Math.sin(i * Math.PI / 12) * q, lw, lh); };
+    const q = pick(cols.filter(z => z !== bg && z !== '#000000' && z !== '#ffffff')) || fg, dark = P.d; const rays = 28, a0 = R(); x.fillStyle = bkMix(bg, bg === '#ffffff' ? '#000000' : '#ffffff', .14); for (let i = 0; i < rays; i += 2){ x.beginPath(); x.moveTo(W / 2, H / 2); x.lineTo(W / 2 + Math.cos(a0 + i * 2 * Math.PI / rays) * 1000, H / 2 + Math.sin(a0 + i * 2 * Math.PI / rays) * 1000); x.lineTo(W / 2 + Math.cos(a0 + (i + 1) * 2 * Math.PI / rays) * 1000, H / 2 + Math.sin(a0 + (i + 1) * 2 * Math.PI / rays) * 1000); x.fill(); }
+    ring(q, 46); ring(dark, 22); x.drawImage(tint('#ffffff'), X, Y, lw, lh);
+  } else if (kind === 10){   // bloque en relieve sobre una grilla finita
+    const [lw, lh] = fit(560, 250), w = lw + 110, h = lh + 100, d = 96, X = (W - w - d) / 2, Y = (H - h - d) / 2; x.strokeStyle = bkMix(bg, fg, .5); x.lineWidth = 1.5; [.05, .09, .33, .36, .64, .67, .91, .95].forEach(q => { x.beginPath(); x.moveTo(W * q, 0); x.lineTo(W * q, H); x.stroke(); }); [.09, .13, .5, .54, .87, .91].forEach(q => { x.beginPath(); x.moveTo(0, H * q); x.lineTo(W, H * q); x.stroke(); });
+    x.fillStyle = bkMix(fg, '#000000', fg === '#000000' ? 0 : .3); x.beginPath(); x.moveTo(X, Y); x.lineTo(X + w, Y); x.lineTo(X + w + d, Y + d); x.lineTo(X + w + d, Y + h + d); x.lineTo(X + d, Y + h + d); x.lineTo(X, Y + h); x.fill(); rect(fg, X, Y, w, h); logo(bg, X + w / 2, Y + h / 2, lw, lh);
+  } else {   // la palabra gigante, con cintas pegadas encima
+    const q = P.p.find(z => z[0] === P.d) || prs[0], tape = prs.find(z => z[0] !== q[0] && z[0] !== q[1]) || prs[1]; rect(q[0], 0, 0, W, H); x.font = '700 200px "Gravity Grotesk"'; const mt = x.measureText(word), asc = mt.actualBoundingBoxAscent, iw = mt.actualBoundingBoxRight + mt.actualBoundingBoxLeft; x.fillStyle = q[1]; const rows = 3, rh = (H - 60) / rows - 16; for (let i = 0; i < rows; i++){ x.save(); x.translate(30, 38 + i * (rh + 16) + rh); x.scale((W - 60) / iw, rh / asc); x.fillText(word, mt.actualBoundingBoxLeft, 0); x.restore(); }
+    const lab = (cx, cy, a, w) => at(cx, cy, a, () => { const h = w / ratio, p = Math.max(14, w * .07); rect(P.d, -w / 2 - p - 7, -h / 2 - p - 7, w + 2 * p + 14, h + 2 * p + 14); rect(tape[0], -w / 2 - p, -h / 2 - p, w + 2 * p, h + 2 * p); logo(tape[1], 0, 0, w, h); });
+    const s = Math.min(210, 110 * ratio); lab(rr(150, 260), rr(90, 170), rr(-.5, .5), s); lab(W - rr(150, 260), rr(90, 170), rr(-.6, .6), s); lab(rr(150, 280), H - rr(90, 160), rr(-.6, .6), s); lab(W - rr(150, 280), H - rr(90, 160), rr(-.5, .5), s); lab(W / 2, H / 2, rr(-.1, .1), fit(600, 260)[0]);
+  }
+  return c;
+}
+/** Un dibujo nuevo para un canal: que no repita el estilo que ya tenía ni el de los otros canales (mientras queden estilos libres). */
+function bkArt(old, chId){
+  const no = new Set(old >= 0 ? [old % BK_KINDS] : []); lvBugLib().forEach(p => Object.entries(p.thumbs || {}).forEach(([id, t]) => { if (id !== chId && no.size < BK_KINDS - 1) no.add(t.art % BK_KINDS); }));
+  let a; do a = Math.floor(Math.random() * 1e6); while (no.has(a % BK_KINDS)); return a;
+}
 const bkOther = k => k === 'b' ? 'a' : 'b';
 const bkName = m => ((m.logo ? m.logo.name : 'Reality Vault').slice(0, 30) + ' ' + bkText(m.text)).trim() + (m.ar === '43' ? ' 4:3' : '');
 /** Las dos imágenes de un screen bug animado, en las vistas previas del panel (ahí la animación va más seguido, para poder verla). */
@@ -2854,7 +2941,9 @@ function bkHtml(){
   const off = m.busy ? 'disabled' : ''; const tl = S.titles.filter(t => safeUrl(t.logo || '')).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'es'));
   return `<div class="lv-bk"><h3>${m.id ? 'Editar screen bug' : 'Crear screen bug'}</h3>
     <div class="lv-bk-in"><div class="lv-bk-pv"><div class="lv-tv"><div class="lv-43">${m.pv ? bugImgs(m.pv[0], m.anim ? m.pv[1] : '', 'lv-bugf ' + (m.ar === '43' ? '' : 'w')) : ''}</div></div>
-      <small>${m.anim ? 'Acá la animación pasa seguido para que la veas. Al aire respeta el tiempo que elijas.' : 'Así se ve en pantalla.'}</small></div>
+      <small>${m.anim ? 'Acá la animación pasa seguido para que la veas. Al aire respeta el tiempo que elijas.' : 'Así se ve en pantalla.'}</small>
+      <div class="lv-bk-th" ${m.th ? `style="background-image:url('${m.th}')"` : ''}></div>
+      <div class="lv-bk-thb"><small>Miniatura del canal en la guía</small><button type="button" class="btn btn-ghost btn-sm" data-bk="art" ${off}>Otro fondo</button></div></div>
     <div class="lv-bk-f">
       <div class="field"><span>Logo</span><div class="lv-bk-l"><select class="input" data-bkf="logo"><option value="">Reality Vault</option>${m.logo && (m.logo.k === 'up' || !tl.some(t => 't:' + t.id === m.logo.k)) ? `<option value="${esc(m.logo.k)}" selected>${esc(m.logo.name)} (subido)</option>` : ''}${tl.length ? `<optgroup label="De tu catálogo">${tl.map(t => `<option value="t:${esc(t.id)}" ${m.logo?.k === 't:' + t.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</optgroup>` : ''}</select><button type="button" class="btn btn-ghost btn-sm" data-bk="uplogo" ${off}>Subir otro</button></div>
         ${m.logo ? '<small class="hint">Se pinta entero del color del screen bug. Si se pierde el dibujo, probá otro relleno.</small>' : ''}</div>
@@ -2865,6 +2954,7 @@ function bkHtml(){
       <div class="field"><span>Color normal</span>${seg('base', [['b','Blanco'],['a','Amarillo']])}</div>
       <label class="lv-switch"><input type="checkbox" data-bkf="anim" ${m.anim ? 'checked' : ''}><i></i><span><b>Animación</b><small>Pasa al ${m.base === 'b' ? 'amarillo' : 'blanco'} por unos segundos y vuelve al normal</small></span></label>
       ${m.anim ? `<div class="lv-bk-t"><label class="field"><span>Cada</span>${sel('every', BK_EVERY)}</label><label class="field"><span>Durante</span>${sel('hold', BK_HOLD)}</label></div>` : ''}
+      <small class="hint">Al usarlo, este logo queda también como logo del canal, con esta miniatura en la guía (cada canal tiene la suya), y lo usan todas las series del canal.</small>
       <div class="lv-bk-b">${m.id ? `<button type="button" class="btn btn-primary" data-bk="save" ${off}>${m.busy ? 'Guardando…' : 'Guardar cambios'}</button>` : `<button type="button" class="btn btn-primary" data-bk="use" ${off}>${m.busy ? 'Creando…' : 'Crear y usar en este canal'}</button><button type="button" class="btn btn-ghost" data-bk="save" ${off}>Solo crear</button>`}<button type="button" class="btn btn-ghost" data-bk="close" ${off}>Cancelar</button></div>
     </div></div></div>`;
 }
@@ -2876,6 +2966,27 @@ async function bkPaint(){
   if (!S.lvEd || S.lvEd.mk !== m) return;
   m.pv = [bkFrame(m, m.base).c.toDataURL(), bkFrame(m, bkOther(m.base)).c.toDataURL()];
   const box = app.querySelector('.lv-bk-pv .lv-43'); if (box) box.innerHTML = bugImgs(m.pv[0], m.anim ? m.pv[1] : '', 'lv-bugf ' + (m.ar === '43' ? '' : 'w'));
+  const n = m.n = (m.n || 0) + 1, th = (await bkThumb(m, m.art, lvCh(S.lvEd.id))).toDataURL('image/jpeg', .88); if (m.n !== n || S.lvEd?.mk !== m) return;
+  m.th = th; const el = app.querySelector('.lv-bk-th'); if (el) el.style.backgroundImage = `url('${th}')`;
+}
+const bkBlob = (c, type, q) => new Promise((ok, ko) => c.toBlob(b => b ? ok(b) : ko(new Error('No se pudo armar la imagen')), type, q));
+const bkReadyFor = async m => { await bkAssets(); if (m.logo) await bkLogo(m.logo.src); };
+/** Sube el logo que queda como logo del canal. */
+const bkUpLogo = async m => { await bkReadyFor(m); return r2Put(await bkBlob(bkLogoPng(m), 'image/png'), 'png', 'image/png'); };
+/** Sube la miniatura de UN canal: cada canal tiene la suya, aunque compartan el screen bug. */
+const bkUpThumb = async (m, art, ch) => { await bkReadyFor(m); return { u: await r2Put(await bkBlob(await bkThumb(m, art, ch), 'image/jpeg', .9), 'jpg', 'image/jpeg'), art }; };
+/** Usar un screen bug en el canal: lo toman todos los programas (sin ir uno por uno) y, si se creó acá, también el logo y la miniatura. */
+async function lvUseBug(ch, p){
+  const own = (ch.items || []).filter(it => it.bug).length; (ch.items || []).forEach(it => { delete it.bug; });
+  if (p) ch.bug = lvBugRes(p); else delete ch.bug;
+  lvDirty(); rerenderPanel();
+  if (p && p.mk){
+    const T = p.thumbs = p.thumbs || {};
+    if (!p.logo || !T[ch.id]){ toast('Armando el logo y la miniatura del canal…'); try { if (!p.logo) p.logo = await bkUpLogo(p.mk); if (!T[ch.id]) T[ch.id] = await bkUpThumb(p.mk, p.art != null && !Object.keys(T).length ? p.art : bkArt(p.art, ch.id), ch); } catch(err){ toast(err.message || 'No se pudo armar la miniatura', true); return; } }
+    if (ch.bug?.id !== p.id) return;
+    ch.logo = p.logo; ch.guideImage = T[ch.id].u; ch.lk = ch.gk = p.id; lvDirty(); rerenderPanel();
+  }
+  toast((p ? 'Listo: lo usan todos los programas del canal.' : own ? 'Listo: ningún programa usa screen bug.' : 'Canal sin screen bug.') + ' Tocá Guardar canal.');
 }
 /** Cambia el logo: '' = Reality Vault, 't:ID' = el de un título, o un archivo subido. */
 async function bkSetLogo(L){
@@ -2887,7 +2998,7 @@ async function bkSetLogo(L){
 /** Los canales guardan una copia de su screen bug: si se edita en la lista, se actualiza en todos los que lo usan. */
 function lvBugSync(channels, lib){
   const by = new Map((lib || []).filter(x => x.mk).map(x => [x.id, x])); const up = o => { const p = o.bug && by.get(o.bug.id); if (p) o.bug = lvBugRes(p); };
-  (channels || []).forEach(c => { up(c); (c.items || []).forEach(up); }); return channels;
+  (channels || []).forEach(c => { up(c); (c.items || []).forEach(up); const l = by.get(c.lk), g = by.get(c.gk); if (l && l.logo) c.logo = l.logo; if (g && g.thumbs?.[c.id]) c.guideImage = g.thumbs[c.id].u; }); return channels;
 }
 async function bkSave(use){
   const E = S.lvEd, m = E.mk; if (m.busy) return; m.busy = 1; rerenderPanel();
@@ -2898,12 +3009,16 @@ async function bkSave(use){
     const put = async (k, n) => { const f = bkFrame(m, k); const blob = await new Promise((ok, ko) => f.c.toBlob(b => b ? ok(b) : ko(new Error('No se pudo armar la imagen')), 'image/png')); return r2Put(blob, 'png', 'image/png', p => toast(`Subiendo screen bug${n}… ${p}%`)); };
     const { ar, b } = bkFrame(m, m.base);
     const u = same ? old.u : await put(m.base, ''); const alt = !m.anim ? (same ? old.alt || '' : '') : same && old.alt ? old.alt : await put(bkOther(m.base), ' (animación)');
-    const p = { id: old ? old.id : uid('bug'), name: bkName(m), u, ar, b, custom: 1, mk, alt, anim: m.anim ? 1 : 0, every: +m.every, hold: +m.hold };
+    // el logo cambia si cambió el dibujo; las miniaturas se rehacen con el mismo fondo que tenía cada canal (y "Otro fondo" cambia solo la de este)
+    const logo = same && old.logo ? old.logo : await bkUpLogo(m), thumbs = { ...(old && old.thumbs) };
+    for (const id of Object.keys(thumbs)){ const art = id === E.id ? m.art : thumbs[id].art; if (!same || art !== thumbs[id].art) thumbs[id] = await bkUpThumb(m, art, lvCh(id)); }
+    const p = { logo, thumbs, art: old && !old.thumbs?.[E.id] && Object.keys(thumbs).length ? old.art : m.art, id: old ? old.id : uid('bug'), name: bkName(m), u, ar, b, custom: 1, mk, alt, anim: m.anim ? 1 : 0, every: +m.every, hold: +m.hold };
     if (old) L[L.indexOf(old)] = p; else L.push(p);
-    if (old) lvBugSync(E.d.channels, L); const ch = lvCh(E.id); if (use && ch) ch.bug = lvBugRes(p);
+    if (old) lvBugSync(E.d.channels, L); const ch = lvCh(E.id);
     if (E.mk === m) E.mk = null;
     if (S.lvEd !== E) return;
-    lvDirty(); rerenderPanel(); toast(old ? 'Screen bug actualizado. Tocá Guardar canal.' : use ? 'Listo, ya está elegido. Tocá Guardar canal.' : 'Screen bug creado. Elegilo y tocá Guardar canal.');
+    if (use && ch){ lvUseBug(ch, p); return; }
+    lvDirty(); rerenderPanel(); toast(old ? 'Screen bug actualizado. Tocá Guardar canal.' : 'Screen bug creado. Elegilo y tocá Guardar canal.');
   } catch(err){ m.busy = 0; if (S.lvEd === E) rerenderPanel(); toast(err.message || 'No se pudo crear', true); }
 }
 document.addEventListener('click', e => {
@@ -2911,11 +3026,15 @@ document.addEventListener('click', e => {
   e.stopPropagation(); e.preventDefault(); const [k, v] = b.dataset.bk.split(':'); const m = E.mk;
   if (k === 'new' || k === 'edit'){
     const o = k === 'edit' && (E.d.bugs || []).find(x => x.id === v);
-    E.mk = o ? { id: o.id, ...o.mk, anim: !!o.anim, every: o.every || 180, hold: o.hold || 5 } : { text: '', ar: '169', pos: 'br', base: 'b', anim: true, every: 180, hold: 5 };
+    E.mk = o ? { id: o.id, ...o.mk, anim: !!o.anim, every: o.every || 180, hold: o.hold || 5, art: o.thumbs?.[E.id]?.art ?? o.art ?? bkArt(-1, E.id) } : { text: '', ar: '169', pos: 'br', base: 'b', anim: true, every: 180, hold: 5, art: bkArt(-1, E.id) };
     rerenderPanel(); bkPaint(); const n = app.querySelector('[data-bkf="text"]'); if (n){ n.value = E.mk.text; n.focus({ preventScroll: true }); n.closest('.lv-bk').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } return; }
+  if (k === 'chart'){   // otra miniatura para este canal, sin tocar el screen bug
+    const ch = lvCh(E.id), p = ch && (E.d.bugs || []).find(x => x.id === ch.gk && x.mk); if (!p) return; b.disabled = true; toast('Armando otra miniatura…');
+    bkUpThumb(p.mk, bkArt(p.thumbs?.[ch.id]?.art ?? -1, ch.id), ch).then(t => { (p.thumbs = p.thumbs || {})[ch.id] = t; ch.guideImage = t.u; if (S.lvEd === E){ lvDirty(); rerenderPanel(); toast('Miniatura nueva. Si te gusta, tocá Guardar canal.'); } }).catch(err => { b.disabled = false; toast(err.message || 'No se pudo armar la miniatura', true); }); return; }
   if (!m || m.busy) return;
   if (k === 'close'){ E.mk = null; rerenderPanel(); return; }
   if (k === 'uplogo'){ pickFile('image/png,image/webp,image/svg+xml,.png,.webp,.svg').then(f => { if (f && S.lvEd?.mk === m) bkSetLogo({ k: 'up', src: URL.createObjectURL(f), name: f.name.replace(/\.[^.]+$/, ''), file: f }); }); return; }
+  if (k === 'art'){ m.art = bkArt(m.art, E.id); bkPaint(); return; }
   if (k === 'mode'){ if (m.logo) m.logo = { ...m.logo, mode: v }; rerenderPanel(); bkPaint(); return; }
   if (k === 'save' || k === 'use'){ bkSave(k === 'use'); return; }
   m[k] = v; rerenderPanel(); bkPaint();
@@ -2932,7 +3051,7 @@ function lvBugsSection(ch){
       <button class="lv-bgtile lv-bugadd" data-bk="new"><span class="lv-bugp"><i>✎</i></span><b>Crear con el logo</b><small>Reality Vault + tu texto, con animación</small></button>
       <button class="lv-bgtile lv-bugadd" data-lv-bugup><span class="lv-bugp"><i>＋</i></span><b>Subir otro PNG</b><small>Con fondo transparente</small></button>
     </div>${bkHtml()}</section>
-  ${groups.length ? `<section class="lv-sec"><h2>Screen bug por serie o capítulo</h2><p class="lv-help">Elegí cuál usa cada serie o película. Si querés uno distinto en un capítulo, abrí la lista y elegilo ahí. “El del canal” usa el de arriba.</p>
+  ${groups.length ? `<section class="lv-sec"><h2>Screen bug por serie o capítulo</h2><p class="lv-help">Es opcional: el que elegís arriba ya lo usan todas. Acá podés poner uno distinto en una serie, una película o un capítulo. Si después elegís otro arriba, vuelven a usar todas ese.</p>
     <div class="lv-bgrp">${groups.map(g => { const vals = [...new Set(g.idx.map(i => lvBugVal(items[i].bug)))]; return `<div class="lv-bg"><div class="lv-bg-h"><b>${esc(g.name)}</b><small>${g.idx.length} ${g.idx.length > 1 ? 'capítulos' : 'programa'}</small>${lvBugSel(items[g.idx[0]].bug, 'data-lv-tbug="' + esc(g.t) + '"', '', vals.length > 1)}</div>
       ${g.idx.length > 1 ? `<details><summary>Elegir por capítulo</summary>${g.idx.map(i => `<div class="lv-bg-ep"><span>${esc(lvSub(items[i]) || lvName(items[i]))}</span>${lvBugSel(items[i].bug, 'data-lv-ibug="' + i + '"', 'data-lv-tt="' + esc(g.t) + '"')}</div>`).join('')}</details>` : `<div hidden>${lvBugSel(items[g.idx[0]].bug, 'data-lv-ibug="' + g.idx[0] + '"', 'data-lv-tt="' + esc(g.t) + '"')}</div>`}</div>`; }).join('')}</div></section>` : ''}`;
 }
@@ -3107,7 +3226,7 @@ document.addEventListener('click', async e => {
     lvDirty(); rerenderPanel(); toast(dur ? 'Video agregado: ponele nombre y tocá Guardar canal' : 'No pude medir la duración: escribila a mano', !dur); return; }
   if (d.lvBugdel != null){ e.stopPropagation(); const L = E.d.bugs || []; const x = L.find(q => q.id === d.lvBugdel); E.d.bugs = L.filter(q => q.id !== d.lvBugdel);
     if (x && ch.bug?.u === x.u) delete ch.bug; ch.items.forEach(it => { if (it.bug?.u === x?.u) delete it.bug; }); lvDirty(); rerenderPanel(); return; }
-  if (d.lvBug != null){ const p = d.lvBug && lvBugLib().find(x => x.id === d.lvBug); if (p) ch.bug = lvBugRes(p); else delete ch.bug; lvDirty(); rerenderPanel(); return; }
+  if (d.lvBug != null){ lvUseBug(ch, d.lvBug ? lvBugLib().find(x => x.id === d.lvBug) : null); return; }
   if ('lvBugup' in d){ const f = await pickFile('image/png,image/webp,.png,.webp'); if (!f) return;
     try { toast('Subiendo screen bug…');
       const url0 = URL.createObjectURL(f); const im = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error('No se pudo leer la imagen')); i.src = url0; });
@@ -4143,7 +4262,7 @@ async function fetchImageBlob(url){
 }
 const CORS_MSG = 'Ese sitio no deja descargar la imagen para recortarla. Bajala a tu computadora y subila desde ahí.';
 async function applyImage(path, ref){
-  if (path.startsWith('chlogo:') || path.startsWith('chguide:')){ const [k, id] = path.split(':'); const c = lvCh(id); if (c){ c[k === 'chlogo' ? 'logo' : 'guideImage'] = ref; lvDirty(); rerenderPanel(); toast('Listo. Tocá Guardar canal.'); } return; }
+  if (path.startsWith('chlogo:') || path.startsWith('chguide:')){ const [k, id] = path.split(':'); const c = lvCh(id); if (c){ c[k === 'chlogo' ? 'logo' : 'guideImage'] = ref; delete c[k === 'chlogo' ? 'lk' : 'gk']; lvDirty(); rerenderPanel(); toast('Listo. Tocá Guardar canal.'); } return; }
   if (path.startsWith('colllogo:')){ const c = S.colls.find(x => x.id === path.slice(9)); if (c){ c.logo = ref; await saveColls(true); rerenderPanel(); } return; }
   if (path.startsWith('coll:')){ const c = S.colls.find(x => x.id === path.slice(5)); if (c){ c.image = ref; await saveColls(true); rerenderPanel(); } return; }
   if (path.startsWith('frow:')){ const [, rid, idx] = path.split(':'); const r = S.frows.find(x => x.id === rid); if (r && r.items[+idx]){ r.items[+idx].image = ref; await saveFrows(true); rerenderPanel(); } return; }
@@ -4500,7 +4619,7 @@ app.addEventListener('click', async e => {
   if (d.exX){ const [si,xi]=d.exX.split('.').map(Number); exArr(E, si).splice(xi,1); S.edEp = null; markDirty(); rerenderPanel(); return; }
   if (d.exUp){ const [si,xi]=d.exUp.split('.').map(Number); const a = exArr(E, si); [a[xi-1], a[xi]] = [a[xi], a[xi-1]]; S.edEp = `x:${si}:${xi-1}`; markDirty(); rerenderPanel(); return; }
   if (d.clear){ e.stopPropagation();
-    if (d.clear.startsWith('chlogo:') || d.clear.startsWith('chguide:')){ const [k, id] = d.clear.split(':'); const c = lvCh(id); if (c){ c[k === 'chlogo' ? 'logo' : 'guideImage'] = ''; lvDirty(); rerenderPanel(); } return; }
+    if (d.clear.startsWith('chlogo:') || d.clear.startsWith('chguide:')){ const [k, id] = d.clear.split(':'); const c = lvCh(id); if (c){ c[k === 'chlogo' ? 'logo' : 'guideImage'] = ''; delete c[k === 'chlogo' ? 'lk' : 'gk']; lvDirty(); rerenderPanel(); } return; }
     if (d.clear.startsWith('colllogo:')){ const c = S.colls.find(x => x.id === d.clear.slice(9)); if (c){ c.logo = ''; await saveColls(true); rerenderPanel(); } return; }
     if (d.clear.startsWith('coll:')){ const c = S.colls.find(x => x.id === d.clear.slice(5)); if (c){ c.image = ''; await saveColls(true); rerenderPanel(); } return; }
     if (d.clear.startsWith('frow:')){ const [, rid, idx] = d.clear.split(':'); const r = S.frows.find(x => x.id === rid); if (r && r.items[+idx]){ r.items[+idx].image = ''; await saveFrows(true); rerenderPanel(); } return; }
