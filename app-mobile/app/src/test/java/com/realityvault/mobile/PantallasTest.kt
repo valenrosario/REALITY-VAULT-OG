@@ -181,6 +181,6 @@ class PantallasTest {
         Store.top10 = p.filter { !it.isSoon }.shuffled(Random(4)).take(10).map { it.id }; Store.myList = p.shuffled(Random(9)).take(6).map { it.id }
         Store.progress = listOf(Progress(sl, 1, 3, listOf("1-1", "1-2"), "", mapOf("1-3" to (600L to 1330L)))) + p.filter { !it.isSerie && !it.isSoon }.shuffled(Random(2)).take(5).map { Progress(it.id, null, null, emptyList(), "", mapOf("m" to (1500L to 5000L))) }
         (1L..900L).firstOrNull { Store.bannerSeed = it; slides().mapNotNull { x -> x.t }.let { l -> l.getOrNull(1)?.id == sl && !l[0].isSoon && l.getOrNull(2)?.isSoon == false } }
-        Store.loaded = true; Store.askProfile = false; nav.section(Screen.Home)
+        Store.loaded = true; nav.section(Screen.Home)
     }
 }

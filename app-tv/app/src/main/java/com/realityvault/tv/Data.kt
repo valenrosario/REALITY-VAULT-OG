@@ -280,8 +280,6 @@ object Store {
     var profiles by mutableStateOf<List<Profile>>(emptyList())
     var profile by mutableStateOf<Profile?>(null)
     /** true = al abrir la app hay que preguntar quién mira (siempre, una vez por apertura). */
-    var askProfile by mutableStateOf(false)
-    private var askedOnce = false
     /** Fotos para elegir: las que subió el admin (panel → Sitio) y las caritas de colores. */
     var avatarLib by mutableStateOf<List<String>>(emptyList())
     val avatarDefaults = (1..12).map { "${BuildConfig.SITE_URL.trimEnd('/')}/avatars/d$it.png" }
@@ -310,7 +308,6 @@ object Store {
         profiles = list.take(5)
         val saved = prefs.getString("pf.${session?.userId}", "") ?: ""
         profile = profiles.firstOrNull { it.id == (profile?.id ?: saved) } ?: profiles.firstOrNull { it.id == saved } ?: profiles.first()
-        if (!askedOnce) { askedOnce = true; askProfile = true }   // siempre pregunta quién mira al abrir la app
     }
     /** Cambia de perfil: trae su lista y su progreso. */
     suspend fun useProfile(p: Profile) {
@@ -595,7 +592,7 @@ object Store {
 
     fun logout() {
         session = null; myList = emptyList(); progress = emptyList(); isOwner = false
-        profiles = emptyList(); profile = null; askProfile = false; askedOnce = false; lastMeta = null
+        profiles = emptyList(); profile = null; lastMeta = null
         prefs.edit().remove("session").remove("owner").apply()
     }
 

@@ -145,25 +145,6 @@ fun ProfileAvatar(p: Profile?, size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
-/** Foto con su resplandor (del color más fuerte de la imagen). El brillo se dibuja por fuera, sin ocupar lugar. */
-@Composable
-private fun GlowAvatar(p: Profile?, size: Dp, glow: Float, modifier: Modifier = Modifier) {
-    val c = rememberGlow(p)
-    val a by animateFloatAsState(glow, tween(300), label = "glow")
-    ProfileAvatar(p, size, modifier.drawBehind {
-        if (a > 0f) drawCircle(Brush.radialGradient(listOf(c.copy(alpha = .7f * a), c.copy(alpha = .22f * a), Color.Transparent), center = center, radius = this.size.minDimension * .95f),
-            radius = this.size.minDimension * .95f, center = center)
-    })
-}
-
-/** Lápiz dibujado (el carácter ✎ no existe en la letra de la tele y salía un óvalo). */
-private val PencilIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
-    androidx.compose.ui.graphics.vector.ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-        .addPath(androidx.compose.ui.graphics.vector.addPathNodes("M4 20h4L19 9l-4-4L4 16v4z M13.5 6.5l4 4"), fill = null, stroke = SolidColor(Color.White),
-            strokeLineWidth = 2f, strokeLineJoin = androidx.compose.ui.graphics.StrokeJoin.Round, strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round)
-        .build()
-}
-
 /** Botón que se ve igual con el control de la tele (foco) y con el dedo. */
 @Composable
 private fun PfTap(onClick: () -> Unit, modifier: Modifier = Modifier, req: FocusRequester? = null, onFocus: (() -> Unit)? = null, content: @Composable BoxScope.(Boolean) -> Unit) {
@@ -205,16 +186,15 @@ private fun GlowBackdrop(c: Color, wide: Boolean, center: Offset? = null) {
 }
 
 /**
- * Pantalla completa de perfiles. startMode: "pick" (al abrir la app), "manage", "new" o "edit" (el perfil en uso).
- * onClose se llama al elegir un perfil o al salir.
+ * Crear o editar un perfil, a pantalla completa. startMode: "new" o "edit" (el perfil en uso).
+ * No hay pantalla para elegir: la app entra con el último perfil y se cambia desde la cuenta (tele) o Mi Vault (celular).
  */
 @Composable
-fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null, onClose: () -> Unit) {
+fun ProfileGate(startMode: String, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    // pick · avatar · name · taste
-    var screen by remember { mutableStateOf(if (startMode == "edit") "name" else "pick") }
+    // avatar · name · taste
+    var screen by remember { mutableStateOf("name") }
     var draft by remember { mutableStateOf(if (startMode == "edit") Store.profile?.let { PfDraft(false, it.id, it.name, it.avatar, it.likes) } else null) }
-    val solo = startMode == "new" || startMode == "edit"      // se entró solo a crear o editar: al terminar se cierra
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     LaunchedEffect(msg) { if (msg.isNotBlank()) { delay(2600); msg = "" } }
@@ -231,7 +211,6 @@ fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null
         kotlinx.coroutines.MainScope().launch { Store.useProfile(p); if (addLikes && p.likes.isNotEmpty()) Store.addToList(p.likes) }
         scope.launch { gateA.animateTo(0f, tween(380)); onClose() }
     }
-    fun leaveEdit() { if (solo) onClose() else { draft = null; screen = "pick" } }
     fun save(d: PfDraft, then: () -> Unit) {
         busy = true
         scope.launch {
@@ -245,10 +224,10 @@ fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null
 
     BackHandler {
         when (screen) {
-            "avatar" -> if (draft?.isNew == true) leaveEdit() else screen = "name"
-            "name" -> if (draft?.isNew == true) screen = "avatar" else leaveEdit()
+            "avatar" -> if (draft?.isNew == true) onClose() else screen = "name"
+            "name" -> if (draft?.isNew == true) screen = "avatar" else onClose()
             "taste" -> screen = "name"
-            else -> { Store.askProfile = false; onClose() }
+            else -> onClose()
         }
     }
 
@@ -260,153 +239,18 @@ fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null
             screen == "name" && d != null -> NameStep(d, wide, busy,
                 onPick = { screen = "avatar" },
                 onNext = { if (d.name.isBlank()) msg = L("Ponele un nombre", "Give it a name") else screen = "taste" },
-                onSave = { if (d.name.isBlank()) msg = L("Ponele un nombre", "Give it a name") else save(d) { leaveEdit() } },
+                onSave = { if (d.name.isBlank()) msg = L("Ponele un nombre", "Give it a name") else save(d) { onClose() } },
                 onDelete = {
                     busy = true
                     scope.launch {
                         Store.profiles.firstOrNull { it.id == d.id }?.let { runCatching { Store.deleteProfile(it) }.onFailure { msg = L("No se pudo eliminar", "Couldn't delete") } }
-                        busy = false; leaveEdit()
+                        busy = false; onClose()
                     }
                 })
-            screen == "taste" && d != null -> TastePicker(d, wide, busy) { if (d.name.isBlank()) { msg = L("Ponele un nombre", "Give it a name"); screen = "name" } else save(d) { leaveEdit() } }
-            solo -> {}
-            else -> WhoIsWatching(wide, logo,
-                onUse = { p -> enter(p) },
-                onEdit = { p -> draft = PfDraft(false, p.id, p.name, p.avatar, p.likes); screen = "name" },
-                onAdd = { newDraft() },
-                onAccount = if (Store.askProfile) null else onAccount)
+            screen == "taste" && d != null -> TastePicker(d, wide, busy) { if (d.name.isBlank()) { msg = L("Ponele un nombre", "Give it a name"); screen = "name" } else save(d) { onClose() } }
         }
         if (msg.isNotBlank()) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp).background(Color(0xEE1A1520), RoundedCornerShape(99.dp)).padding(horizontal = 22.dp, vertical = 12.dp)) {
             Text(msg, style = pfText(15, true))
-        }
-    }
-}
-
-/* ---------------- ¿Quién está mirando? (como Peacock) ---------------- */
-
-/** Escena azul con luces desenfocadas (parado en "+"). */
-@Composable
-private fun BlueScene(modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.background(Brush.linearGradient(listOf(Color(0xFF0A0F3A), Color(0xFF1B2BB8), Color(0xFF2747E0)), start = Offset(0f, 0f), end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)))) {
-        val w = maxWidth; val h = maxHeight
-        listOf(Triple(.18f, .3f, 110), Triple(.42f, .62f, 90), Triple(.24f, .82f, 80), Triple(.62f, .28f, 70), Triple(.8f, .75f, 120)).forEach { (x, y, r) ->
-            Box(Modifier.offset(w * x - r.dp, h * y - r.dp).size((r * 2).dp).background(Brush.radialGradient(listOf(Color(0x553A5BFF), Color.Transparent)), CircleShape))
-        }
-    }
-}
-
-@Composable
-private fun WhoIsWatching(wide: Boolean, logo: String, onUse: (Profile) -> Unit, onEdit: (Profile) -> Unit, onAdd: () -> Unit, onAccount: (() -> Unit)?) {
-    val profiles = Store.profiles
-    var focusedId by remember { mutableStateOf((Store.profile ?: profiles.firstOrNull())?.id ?: "") }
-    val onPlus = focusedId == "+"
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusSoon(first) }
-    val ctx = LocalContext.current
-    // fondo: varios destacados que se van turnando (la foto se mueve despacio; el logo queda quieto)
-    val feats = remember { Store.published().filter { it.backdrop.isNotBlank() && it.logo.isNotBlank() }.shuffled().take(8) }
-    var fi by remember { mutableIntStateOf(0) }
-    LaunchedEffect(feats.size) {
-        if (feats.size > 1) while (true) {
-            // precarga la próxima para que el cambio no parpadee
-            runCatching { coil.Coil.imageLoader(ctx).enqueue(coil.request.ImageRequest.Builder(ctx).data(feats[(fi + 1) % feats.size].backdrop).build()) }
-            delay(9000); fi = (fi + 1) % feats.size
-        }
-    }
-    val plusA by animateFloatAsState(if (onPlus) 1f else 0f, tween(450), label = "plus")
-    val scope = rememberCoroutineScope()
-    var entering by remember { mutableStateOf<Profile?>(null) }
-    val ent = remember { Animatable(0f) }
-    fun use(p: Profile) {
-        if (entering != null) return
-        entering = p
-        scope.launch { ent.animateTo(1f, tween(540, easing = FastOutSlowInEasing)); onUse(p) }
-    }
-
-    Box(Modifier.fillMaxSize().background(PfBg)) {
-        if (feats.isNotEmpty()) Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - plusA }) {
-            Crossfade(fi, animationSpec = tween(1400), label = "bd") { i ->
-                val pan = remember { Animatable(0f) }
-                LaunchedEffect(Unit) { pan.animateTo(1f, tween(10500, easing = LinearEasing)) }
-                val dir = if (i % 2 == 0) 1f else -1f
-                coil.compose.AsyncImage(feats[i].backdrop, null, Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = 1.12f; scaleY = 1.12f
-                    translationX = dir * (pan.value - .5f) * size.width * .09f
-                }, contentScale = ContentScale.Crop)
-            }
-            // negro puro a la izquierda, que se funde suave con la foto
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, (if (wide) .24f else 0f) to Color.Black, (if (wide) .36f else .2f) to Color.Black.copy(alpha = .82f), (if (wide) .56f else .6f) to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .55f), .25f to Color.Transparent, .65f to Color.Transparent, 1f to Color.Black.copy(alpha = .92f))))
-            if (wide) Crossfade(fi, animationSpec = tween(900), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 56.dp, bottom = 40.dp), label = "lg") { i ->
-                val t = feats[i]
-                Column(Modifier.width(340.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    coil.compose.AsyncImage(t.logo, t.title, Modifier.height(90.dp).fillMaxWidth(), contentScale = ContentScale.Fit, alignment = Alignment.BottomCenter)
-                    val meta = listOf(t.genres.firstOrNull().orEmpty(), t.year).filter { it.isNotBlank() }.joinToString("  ·  ")
-                    if (meta.isNotBlank()) Text(meta.uppercase(), style = pfText(12, true, Color.White.copy(alpha = .9f)).copy(letterSpacing = 1.4.sp), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
-                }
-            }
-        }
-        if (plusA > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = plusA }) {
-            BlueScene(Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black, (if (wide) .24f else 0f) to Color.Black, (if (wide) .5f else .5f) to Color.Transparent)))
-            if (wide) Column(Modifier.align(Alignment.CenterEnd).padding(end = 70.dp).width(420.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(L("Creá hasta 5 perfiles", "Create up to 5 profiles"), style = pfText(36, true), textAlign = TextAlign.Center)
-                Text(L("Cada persona de tu casa va a tener sus propias recomendaciones según lo que le gusta mirar.", "Everyone at home gets their own recommendations based on what they like to watch."), style = pfText(17, false, Color.White.copy(alpha = .92f)), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))
-            }
-        }
-
-        // columna de perfiles: el tamaño se anima con escala (sin recargar la foto ni rearmar la pantalla)
-        Text(L("¿Quién está mirando?", "Who's watching?"), style = pfText(if (wide) 22 else 24, true), modifier = Modifier.padding(start = if (wide) 48.dp else 24.dp, top = if (wide) 34.dp else 56.dp))
-        val big = 104.dp; val small = if (wide) 56.dp else 72.dp
-        Column(Modifier.fillMaxHeight().width(if (wide) 280.dp else 400.dp).padding(start = if (wide) 24.dp else 0.dp, top = 76.dp, bottom = 64.dp)
-            .then(if (wide) Modifier else Modifier.fillMaxWidth()).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            profiles.forEach { p ->
-                val isF = focusedId == p.id
-                val t by animateFloatAsState(if (isF) 1f else 0f, spring(dampingRatio = .82f, stiffness = 420f), label = "t")
-                val slot = small + (big - small) * t
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp + 8.dp * t)) {
-                    Box(Modifier.width(44.dp), contentAlignment = Alignment.Center) {
-                        if (isF || !wide) PfTap({ onEdit(p) }, Modifier.size(34.dp).graphicsLayer { alpha = if (wide) t else 1f }, onFocus = { focusedId = p.id }) { f ->
-                            Box(Modifier.fillMaxSize().background(if (f) Color.White else Color(0xFF2B2B2B), CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(PencilIcon, L("Editar", "Edit"), tint = if (f) Color(0xFF111111) else Color.White, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                    PfTap({ use(p) }, req = if (p.id == (Store.profile ?: profiles.first()).id) first else null, onFocus = { focusedId = p.id }) { _ ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(150.dp)) {
-                            Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
-                                val sc = slot / big
-                                GlowAvatar(p, big, if (isF) .9f else 0f, Modifier.requiredSize(big).graphicsLayer { scaleX = sc; scaleY = sc })
-                            }
-                            val nameH = if (wide) 30.dp * t else 30.dp
-                            Box(Modifier.height(nameH).graphicsLayer { alpha = if (wide) t else 1f }, contentAlignment = Alignment.BottomCenter) {
-                                Text(p.name, style = pfText(17, true), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(44.dp))
-                }
-            }
-            if (profiles.size < 5) {
-                val t by animateFloatAsState(if (onPlus) 1f else 0f, spring(dampingRatio = .82f, stiffness = 420f), label = "pl")
-                val sz = small + (112.dp - small) * t
-                PfTap(onAdd, Modifier.padding(start = 44.dp, end = 44.dp), onFocus = { focusedId = "+" }) { _ ->
-                    Box(Modifier.padding(vertical = 10.dp).size(sz).background(if (onPlus) PfYellow else Color(0xFF333333), CircleShape), contentAlignment = Alignment.Center) {
-                        Text("+", style = pfText(36, false, if (onPlus) Color(0xFF111111) else Color.White), modifier = Modifier.graphicsLayer { val k = .6f + .4f * t; scaleX = k; scaleY = k })
-                    }
-                }
-            }
-        }
-        if (onAccount != null) Box(Modifier.align(Alignment.TopEnd).padding(top = if (wide) 26.dp else 50.dp, end = if (wide) 40.dp else 16.dp)) { PfButton(L("⚙  Mi cuenta", "⚙  My account"), onClick = onAccount) }
-        if (logo.isNotBlank()) coil.compose.AsyncImage(logo, null, Modifier.align(Alignment.BottomStart).padding(start = if (wide) 48.dp else 24.dp, bottom = 26.dp).height(18.dp).widthIn(max = 150.dp), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
-
-        // al elegir: la foto va al centro, brilla y la pantalla se va a negro
-        entering?.let { p ->
-            val v = ent.value
-            val pulse = 1f + .25f * kotlin.math.sin(v * Math.PI.toFloat())
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = (v * 1.5f).coerceAtMost(1f))), contentAlignment = Alignment.Center) {
-                GlowAvatar(p, 150.dp, 1f, Modifier.graphicsLayer { val s = (.75f + .4f * v) * pulse.coerceAtMost(1.1f); scaleX = s; scaleY = s; alpha = (v * 3f).coerceAtMost(1f) })
-            }
         }
     }
 }

@@ -54,7 +54,7 @@ private fun AppBody(nav: Nav, onExit: () -> Unit) {
     // en el celular no se pregunta quién mira: entra con el último perfil usado (se cambian en Mi Vault)
     val pfMode = com.realityvault.tv.PfUi.open
     if (pfMode.isNotBlank() && Store.session != null && nav.top != Screen.Splash && nav.top !is Screen.Login) {
-        com.realityvault.tv.ProfileGate(pfMode, Store.siteLogo) { com.realityvault.tv.PfUi.open = "" }
+        com.realityvault.tv.ProfileGate(pfMode) { com.realityvault.tv.PfUi.open = "" }
         return
     }
     val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
