@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
  * Todo eso lo dibuja la placa de video con un shader (AGSL), así que necesita Android 13 o más nuevo;
  * en equipos más viejos la barra usa el vidrio esmerilado de antes.
  */
-val GLASS_OK = Build.VERSION.SDK_INT >= 33
+val GLASS_OK by lazy { Build.VERSION.SDK_INT >= 33 && (glassTest != null || runCatching { RuntimeShader(GLASS_SRC) }.isSuccess) }
 
 /** La "foto en vivo" de lo que hay en pantalla, que el vidrio usa como fondo. */
 class GlassBackdrop(val layer: GraphicsLayer) { var origin by mutableStateOf(Offset.Zero) }
@@ -57,15 +57,14 @@ fun Modifier.glassSource(b: GlassBackdrop): Modifier = if (glassTest != null) th
 
 /** Solo para dibujar el vidrio en las pruebas de la compu, que no tienen placa de video. */
 internal var glassTest: ((android.graphics.Canvas, Map<String, FloatArray>, Offset, androidx.compose.ui.geometry.Size, Float) -> Unit)? = null
-private const val GLASS_SRC = """
+internal const val GLASS_SRC = """
 uniform shader content;
 uniform float4 bar;       // izquierda, arriba, derecha, abajo del vidrio (px)
 uniform float radius;
 uniform float4 thumb;     // la lente de la pestaña elegida
 uniform float thumbRad;
 uniform float thumbA;
-uniform float4 thumbTint; // color de la lente elegida (rgb) y cuánto tiñe (a): 0 = vidrio claro
-uniform float sc;         // escala del efecto: 1 para una barra alta, menos para una fina
+uniform float press;      // 0 = quieta, 1 = apretada: la lente se infla y sobresale de la barra como una gota
 uniform float dp;
 
 float sdRR(float2 p, float4 r, float rad) {
@@ -73,98 +72,101 @@ float sdRR(float2 p, float4 r, float rad) {
     float2 q = abs(p - c) - h + rad;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
 }
-float2 nrm(float2 p, float4 r, float rad) {
-    float2 g = float2(sdRR(p + float2(1.0, 0.0), r, rad) - sdRR(p - float2(1.0, 0.0), r, rad),
-                      sdRR(p + float2(0.0, 1.0), r, rad) - sdRR(p - float2(0.0, 1.0), r, rad));
-    return g / max(length(g), 0.0001);
+// la barra y la lente se funden con un cuello suave, como dos gotas que se tocan
+float forma(float2 p) {
+    float a = sdRR(p, bar, radius);
+    if (press <= 0.001) { return a; }
+    float b = sdRR(p, thumb, thumbRad); float k = 16.0 * dp * press;
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
 }
+float2 dir(float2 g) { return g / max(length(g), 0.0001); }
 // perfil del canto redondeado: casi nada adentro, se dispara justo en el filo
-float lens(float depth, float band) { float t = clamp(1.0 - depth / band, 0.0, 1.0); return 1.0 - sqrt(max(1.0 - t * t, 0.0)); }
+float canto(float depth, float band) { float t = clamp(1.0 - depth / band, 0.0, 1.0); return 1.0 - sqrt(max(1.0 - t * t, 0.0)); }
+float luz(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
 half4 main(float2 xy) {
-    float d = sdRR(xy, bar, radius);
+    float d = forma(xy);
     float aa = clamp(0.5 - d, 0.0, 1.0);
-    // sombra suave que el vidrio proyecta hacia abajo (afuera del vidrio)
-    float ds = sdRR(xy - float2(0.0, 7.0 * dp * sc), bar, radius);
-    float sh = 0.34 * sc * exp(-max(ds, 0.0) / (9.0 * dp * sc)) * (1.0 - aa);
+    // sombra: una pegada al vidrio y otra ancha y suave
+    float ds = forma(xy - float2(0.0, 6.0 * dp));
+    float sh = (0.20 * exp(-max(ds, 0.0) / (3.0 * dp)) + 0.20 * exp(-max(ds, 0.0) / (11.0 * dp))) * (1.0 - aa);
     if (aa <= 0.0) { return half4(0.0, 0.0, 0.0, half(sh)); }
 
-    float2 n = nrm(xy, bar, radius);
+    float2 n = dir(float2(forma(xy + float2(1.0, 0.0)) - forma(xy - float2(1.0, 0.0)), forma(xy + float2(0.0, 1.0)) - forma(xy - float2(0.0, 1.0))));
     float depth = max(-d, 0.0);
-    float k = lens(depth, 22.0 * dp * sc);
+    float k = canto(depth, 19.0 * dp);
     float2 bc = (bar.xy + bar.zw) * 0.5;
-    // el canto curva lo de atrás hacia adentro; el centro agranda apenas, como una lente gruesa
-    float2 off = -n * k * 34.0 * dp * sc + (bc - xy) * 0.035 * sc;
+    // el canto dobla lo de atrás hacia adentro (como el borde de un vaso); el centro lo deja pasar casi derecho
+    float2 off = -n * k * 44.0 * dp + (bc - xy) * float2(0.012, 0.05);
 
     float dT = sdRR(xy, thumb, thumbRad);
     float inT = clamp(0.5 - dT, 0.0, 1.0) * thumbA;
-    float2 nT = nrm(xy, thumb, thumbRad);
+    float2 nT = dir(float2(sdRR(xy + float2(1.0, 0.0), thumb, thumbRad) - sdRR(xy - float2(1.0, 0.0), thumb, thumbRad), sdRR(xy + float2(0.0, 1.0), thumb, thumbRad) - sdRR(xy - float2(0.0, 1.0), thumb, thumbRad)));
     float depthT = max(-dT, 0.0);
-    float kT = lens(depthT, 13.0 * dp * sc);
+    float kT = canto(depthT, (11.0 + 5.0 * press) * dp);
     float2 tc = (thumb.xy + thumb.zw) * 0.5;
-    off += inT * (-nT * kT * 16.0 * dp * sc + (tc - xy) * 0.09);
+    off = mix(off, off * (1.0 - 0.6 * press) - nT * kT * (12.0 + 16.0 * press) * dp + (tc - xy) * (0.06 + 0.12 * press), inT);
 
-    float3 col = float3(content.eval(xy + off * 1.14).r, content.eval(xy + off).g, content.eval(xy + off * 0.86).b);
-    float l = dot(col, float3(0.299, 0.587, 0.114));
-    col = mix(float3(l), col, 1.22);                         // un poco más de color, como el vidrio de Apple
-    // tinte oscuro para que los íconos blancos se lean: leve sobre fondos oscuros, más fuerte sobre fondos claros
-    col = mix(col, float3(0.06, 0.06, 0.075), 0.24 + 0.34 * smoothstep(0.25, 0.85, l));
-    col += 0.035 * (1.0 - l);                                // sobre fondos muy oscuros el vidrio igual se distingue
-    // la lente elegida: más clara, con una sombrita alrededor que la despega del vidrio
-    col += inT * (0.10 + 0.05 * (1.0 - l)) * (1.0 - thumbTint.a);
-    // ...o de color (vidrio teñido): deja pasar un poco de lo de atrás, así se nota que es vidrio y no una mancha plana
-    col = mix(col, thumbTint.rgb * (0.97 + 0.10 * l), thumbTint.a * inT);
-    float ring = (1.0 - clamp(0.5 - dT, 0.0, 1.0)) * exp(-max(dT, 0.0) / (5.0 * dp)) * thumbA;
-    col *= 1.0 - 0.22 * ring;
+    // el vidrio separa apenas los colores, y solo donde dobla la luz
+    float cr = 0.04 + 0.09 * max(k, kT * inT);
+    float3 col = float3(content.eval(xy + off * (1.0 + cr)).r, content.eval(xy + off).g, content.eval(xy + off * (1.0 - cr)).b);
+    // cuánta luz hay detrás, promediada en una zona ancha: el tinte se adapta parejo y no por manchas
+    float h = (bar.w - bar.y) * 0.32; float w = 26.0 * dp; float cy = bc.y;
+    float L0 = (luz(float3(content.eval(float2(xy.x - w, cy - h)).rgb)) + luz(float3(content.eval(float2(xy.x, cy - h)).rgb)) + luz(float3(content.eval(float2(xy.x + w, cy - h)).rgb)) + luz(float3(content.eval(float2(xy.x, cy)).rgb))
+              + luz(float3(content.eval(float2(xy.x - w, cy + h)).rgb)) + luz(float3(content.eval(float2(xy.x, cy + h)).rgb)) + luz(float3(content.eval(float2(xy.x + w, cy + h)).rgb))) / 7.0;
+    float claro = smoothstep(0.22, 0.80, L0);
 
-    float2 L = normalize(float2(-0.5, -0.86));
-    // brillo del filo: una línea fina, fuerte donde mira a la luz y con un reflejo más suave del lado opuesto
-    float rim = smoothstep(1.5 * dp, 0.0, depth);
-    float sp = pow(max(dot(n, L), 0.0), 1.3) * 1.0 + pow(max(dot(n, -L), 0.0), 2.2) * 0.5 + 0.12;
-    col += rim * sp * 0.8;
-    // grosor: el canto se aclara apenas hacia la luz y se oscurece apenas del otro lado
-    col += k * (0.10 + 0.10 * max(dot(n, L), 0.0));
-    col *= 1.0 - 0.16 * smoothstep(7.0 * dp, 1.5 * dp, depth) * max(dot(n, -L), 0.0) * (1.0 - rim);
+    float l = luz(col);
+    col = mix(float3(l), col, 1.32);                                    // colores más vivos a través del vidrio
+    col = mix(col, float3(0.05, 0.05, 0.065), 0.28 + 0.30 * claro);     // íconos blancos legibles sobre cualquier foto
+    col += (1.0 - claro) * 0.040;                                       // sobre negro, el vidrio igual se nota
+    col += 0.030 * smoothstep(bar.w, bar.y, xy.y);
 
-    float rimT = smoothstep(1.3 * dp, 0.0, depthT) * inT;
-    float spT = pow(max(dot(nT, L), 0.0), 1.3) * 0.95 + pow(max(dot(nT, -L), 0.0), 2.2) * 0.45 + 0.10;
-    col += rimT * spT * 0.7 + inT * kT * (0.06 + 0.08 * max(dot(nT, L), 0.0));
+    // la lente: un vidrio más claro; al apretarla se vuelve transparente y agranda
+    col += inT * mix(0.135 - 0.03 * claro, 0.05, press);
+    float ring = (1.0 - clamp(0.5 - dT, 0.0, 1.0)) * exp(-max(dT, 0.0) / (4.0 * dp)) * thumbA;
+    col *= 1.0 - (0.13 + 0.12 * press) * ring;
+
+    // filo: refleja la luz de arriba y también los colores que tiene enfrente
+    float2 S = normalize(float2(-0.45, -0.89));
+    float3 refl = float3(content.eval(xy - n * 40.0 * dp).rgb);
+    float nl = dot(n, S);
+    float rim = smoothstep(1.4 * dp, 0.0, depth);
+    float sp = pow(max(nl, 0.0), 1.6) + pow(max(-nl, 0.0), 2.4) * 0.65 + 0.16;
+    col += rim * sp * (0.42 + 0.75 * refl);
+    float borde = smoothstep(5.5 * dp, 1.2 * dp, depth) * (1.0 - rim);
+    col += borde * (0.10 * max(nl, 0.0) + 0.05 * refl);
+    col *= 1.0 - 0.20 * borde * max(-nl, 0.0);
+
+    float tl = dot(nT, S);
+    float rimT = smoothstep(1.2 * dp, 0.0, depthT) * inT;
+    float spT = pow(max(tl, 0.0), 1.6) * 0.75 + pow(max(-tl, 0.0), 2.4) * 0.55 + 0.10;
+    col += rimT * spT * (0.42 + 0.40 * press) + inT * kT * 0.05 * (1.0 + 2.0 * press * max(tl, 0.0));
     col = clamp(col, 0.0, 1.0);
-    return half4(half3(col * aa), half(aa + sh));
+    return half4(half3(col * aa), half(clamp(aa + sh, 0.0, 1.0)));
 }
 """
 
 /**
  * El vidrio en sí (sin íconos: van encima, en otro Box). Ocupa todo el lugar que le den; el vidrio se
- * dibuja con [margin] de aire alrededor (ese aire es de donde la lente toma lo que curva en el borde).
+ * dibuja con [margin] de aire alrededor (para la sombra, la gota que sobresale y lo que se curva en el borde).
  * [thumb]: rectángulo de la lente de la pestaña elegida, en dp, relativo al vidrio.
  */
 @RequiresApi(33)
 @Composable
 fun LiquidGlass(
-    backdrop: GlassBackdrop, modifier: Modifier, margin: Dp, radius: Dp, thumb: () -> Rect, thumbRadius: Dp, thumbAlpha: () -> Float,
-    // rectángulo del vidrio en dp dentro de este Box (si no se pasa: todo el Box menos el margen). En ese caso [thumb] también va en dp del Box.
-    bar: (() -> Rect)? = null, scale: Float = 1f, thumbTint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent, blur: Dp = 4.dp
+    backdrop: GlassBackdrop, modifier: Modifier, margin: Dp, radius: Dp, thumb: () -> Rect, thumbRadius: () -> Dp, thumbAlpha: () -> Float, press: () -> Float, blur: Dp = 3.5.dp
 ) {
     val shader = remember { if (glassTest == null) RuntimeShader(GLASS_SRC) else null }
     val u = remember { if (glassTest == null) null else HashMap<String, FloatArray>() }
     var pos by remember { mutableStateOf(Offset.Zero) }
     fun uniforms(density: Float, size: androidx.compose.ui.geometry.Size) {
         fun put(n: String, vararg v: Float) { if (u != null) u[n] = v else shader!!.setFloatUniform(n, v) }
-        val d = density; val m = margin.value * d; val t = thumb(); val b = bar?.invoke()
-        if (b == null) {
-            put("bar", m, m, size.width - m, size.height - m)
-            put("thumb", m + t.left * d, m + t.top * d, m + t.right * d, m + t.bottom * d)
-        } else {
-            put("bar", b.left * d, b.top * d, b.right * d, b.bottom * d)
-            put("thumb", t.left * d, t.top * d, t.right * d, t.bottom * d)
-        }
-        put("radius", radius.value * d)
-        put("thumbTint", thumbTint.red, thumbTint.green, thumbTint.blue, thumbTint.alpha)
-        put("sc", scale)
-        put("thumbRad", thumbRadius.value * d)
-        put("thumbA", thumbAlpha())
-        put("dp", d)
+        val d = density; val m = margin.value * d; val t = thumb()
+        put("bar", m, m, size.width - m, size.height - m)
+        put("thumb", m + t.left * d, m + t.top * d, m + t.right * d, m + t.bottom * d)
+        put("radius", radius.value * d); put("thumbRad", thumbRadius().value * d); put("thumbA", thumbAlpha()); put("press", press().coerceIn(0f, 1.2f)); put("dp", d)
     }
     glassTest?.let { f -> Box(modifier.onGloballyPositioned { pos = it.positionInRoot() }.drawBehind { uniforms(density, size); f(drawContext.canvas.nativeCanvas, u!!, pos, size, blur.toPx()) }); return }
     Box(

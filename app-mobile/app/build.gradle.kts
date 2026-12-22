@@ -28,10 +28,13 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.realityvault.app"
+        // RV_PRUEBA=1 arma una copia aparte ("RV Prueba"), para probar un diseño sin tocar la app instalada
+        val prueba = System.getenv("RV_PRUEBA") == "1"
+        applicationId = if (prueba) "com.realityvault.prueba" else "com.realityvault.app"
+        manifestPlaceholders["nombre"] = if (prueba) "RV Prueba" else "Reality Vault"
         minSdk = 24
         targetSdk = 34
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = if (prueba) 99999 else (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         buildConfigField("boolean", "TV_LINKS", "false")
         // avisos de versión nueva dentro de la app (lo publica GitHub en el release "mobile")

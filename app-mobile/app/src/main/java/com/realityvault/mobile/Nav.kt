@@ -35,6 +35,7 @@ sealed class Screen {
     data class LiveTv(val channelId: String) : Screen()
 
     /** Las pantallas que muestran la barra de abajo. */
+    val conBarra get() = this !is Splash && this !is Player && this !is LiveTv && this !is Login && this !is Admin
     val isTab get() = this is Home || this is Search || this is Live || this is Mine
 }
 

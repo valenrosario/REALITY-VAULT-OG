@@ -2,7 +2,6 @@ package com.realityvault.mobile
 
 import com.realityvault.tv.L
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -16,7 +15,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +67,7 @@ import androidx.compose.ui.unit.sp
 import com.realityvault.tv.Store
 import com.realityvault.tv.Title
 
-private val gridPad @Composable get() = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp)
+private val gridPad @Composable get() = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 110.dp)
 
 @Composable
 private fun PosterGrid(list: List<Title>, nav: Nav, key: String, header: (@Composable () -> Unit)? = null) {
@@ -79,7 +77,7 @@ private fun PosterGrid(list: List<Title>, nav: Nav, key: String, header: (@Compo
     ) {
         if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
         items(list.distinctBy { it.id }, key = { it.id }) { t ->
-            PosterCard(t, Modifier.aspectRatio(2f / 3f).tap({ nav.go(Screen.Detail(t.id)) }).clip(RoundedCornerShape(9.dp)))
+            PosterCard(t, Modifier.aspectRatio(2f / 3f).tap({ nav.go(Screen.Detail(t.id)) }).clip(RoundedCornerShape(12.dp)))
         }
     }
 }
@@ -92,14 +90,14 @@ fun GridScreen(nav: Nav, kind: String) {
     val pub = Store.published()
     var genre by remember(kind) { mutableStateOf(nav.memory.text["genre-$kind"] ?: "") }
     val base = when (kind) {
-        "series" -> pub.filter { it.isSerie }
-        "peliculas" -> pub.filter { !it.isSerie }
+        "series" -> pub.filter { it.isSerie }.sortedBy { it.isSoon }
+        "peliculas" -> pub.filter { !it.isSerie }.sortedBy { it.isSoon }
         else -> if (kind.startsWith("g:")) pub.filter { kind.removePrefix("g:") in it.genres } else Store.myList.mapNotNull { id -> pub.firstOrNull { it.id == id } }
     }
     val genres = if (kind == "milista" || kind.startsWith("g:")) emptyList() else base.flatMap { it.genres }.distinct().sorted()
     val list = if (genre.isBlank()) base else base.filter { genre in it.genres }
     val title = when { kind == "series" -> "Series"; kind == "peliculas" -> L("Películas", "Movies"); kind.startsWith("g:") -> kind.removePrefix("g:"); else -> L("Mi lista", "My List") }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(Noche)) {
         ScreenHeader(title, nav, "${list.size} ${L("título", "title")}${if (list.size == 1) "" else "s"}", back = true)
         if (genres.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { Chip(L("Todos", "All"), genre.isBlank()) { genre = ""; nav.memory.text["genre-$kind"] = "" } }
@@ -141,7 +139,7 @@ fun CollectionScreen(id: String, nav: Nav) {
     val tint = c.colorArgb?.let { Color(it) } ?: auto
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val series = list.count { it.isSerie }; val movies = list.size - series
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint.darken(.35f), .35f to tint.darken(.55f), 1f to C.bg))) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint.darken(.35f), .62f to tint.darken(.35f), 1f to Noche))) {
         LazyColumn(state = nav.memory.list("coll-$id"), contentPadding = PaddingValues(bottom = bottom + 30.dp)) {
             item(key = "hero") {
                 Box(Modifier.fillMaxWidth().height(heroH)) {
@@ -153,12 +151,12 @@ fun CollectionScreen(id: String, nav: Nav) {
                     Column(Modifier.align(Alignment.BottomStart).padding(start = 22.dp, end = 22.dp, bottom = 18.dp)) {
                         Text(L("COLECCIÓN", "COLLECTION"), style = ts(11, FontWeight.Bold, C.accent).copy(letterSpacing = 2.5.sp))
                         if (c.logo.isNotBlank()) Img(c.logo, Modifier.padding(top = 8.dp).fillMaxWidth(.75f).height(90.dp), scale = androidx.compose.ui.layout.ContentScale.Fit, alignment = Alignment.BottomStart)
-                        else Text(c.name, style = ts(34, FontWeight.Bold, Color.White).copy(lineHeight = 38.sp), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                        else Text(c.name, style = nd(34), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                         if (c.tagline.isNotBlank()) Text(c.tagline, style = ts(14.5f, color = Color.White.copy(alpha = .85f)).copy(lineHeight = 20.sp), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                         Text(listOfNotNull(
                             if (series > 0) "$series " + L(if (series == 1) "serie" else "series", "series") else null,
                             if (movies > 0) "$movies ${L("película", "movie")}${if (movies == 1) "" else "s"}" else null
-                        ).joinToString(" · "), style = ts(12.5f, FontWeight.Bold, Color.White.copy(alpha = .65f)), modifier = Modifier.padding(top = 10.dp))
+                        ).joinToString(", "), style = ts(13.5f, FontWeight.Bold, Color.White.copy(alpha = .65f)), modifier = Modifier.padding(top = 10.dp))
                     }
                 }
             }
@@ -197,37 +195,13 @@ fun PosterWall(list: List<Title>, modifier: Modifier) {
     }
 }
 
-/** Cada título de la colección: imagen ancha con su logo, datos y sinopsis — no una grilla vacía. */
-@Composable
-private fun CollItem(n: Int, t: Title, nav: Nav) {
-    Column(Modifier.fillMaxWidth().tap({ nav.go(Screen.Detail(t.id)) }, .98f).padding(horizontal = 18.dp, vertical = 12.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(C.surface)) {
-            if (t.wide.isNotBlank()) Img(t.wide, Modifier.fillMaxSize()) else Placeholder(t, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .5f to Color.Transparent, 1f to Color.Black.copy(alpha = .8f))))
-            Box(Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 12.dp)) { TitleLogo(t, 170.dp, 52.dp, 18, Alignment.BottomStart) }
-            Text("$n", style = ts(13, FontWeight.Bold, Color.White), modifier = Modifier.align(Alignment.TopStart).padding(10.dp)
-                .background(Color.Black.copy(alpha = .55f), RoundedCornerShape(99.dp)).padding(horizontal = 9.dp, vertical = 3.dp))
-            if (t.isSoon) Text(L("Próximamente", "Coming soon"), style = ts(11, FontWeight.Bold, C.accent), modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)
-                .background(Color.Black.copy(alpha = .6f), RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
-        }
-        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(t.title, style = ts(16, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            ListToggle(t, nav, 34.dp)
-        }
-        Text(listOfNotNull(t.kind(), t.year.ifBlank { null }, if (t.isSerie && t.seasons.isNotEmpty()) "${t.seasons.size} ${L("temporada", "season")}${if (t.seasons.size == 1) "" else "s"}" else t.duration.ifBlank { null }).joinToString(" · "),
-            style = ts(12.5f, color = Color.White.copy(alpha = .6f)), modifier = Modifier.padding(top = 2.dp))
-        val txt = t.tagline.ifBlank { t.description }
-        if (txt.isNotBlank()) Text(txt, style = ts(13.5f, color = Color.White.copy(alpha = .75f)).copy(lineHeight = 19.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-    }
-}
-
 /* ---------------- títulos de una persona del reparto ---------------- */
 
 @Composable
 fun PersonScreen(name: String, nav: Nav) {
     val list = Store.published().filter { t -> t.cast.any { it.name.equals(name, true) } }
     val photo = Store.published().flatMap { it.cast }.firstOrNull { it.name.equals(name, true) && it.photo.isNotBlank() }?.photo ?: ""
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(Noche)) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp)
         }
@@ -311,40 +285,40 @@ fun SearchScreen(nav: Nav) {
     val req = remember { FocusRequester() }
     val kb = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { if (q.isBlank()) runCatching { req.requestFocus() } }
-    val pub = Store.published()
-    val n = q.trim().lowercase()
-    val res = if (n.isBlank()) emptyList() else searchTitles(q, pub)
-    // sin nada escrito se muestran los más vistos (o los más nuevos), así la pantalla nunca queda vacía
-    val shown = if (n.isBlank()) Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.ifEmpty { pub.sortedByDescending { it.createdAt }.take(12) } else res
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 10.dp)) {
-            Text(L("Buscar", "Search"), style = ts(26, FontWeight.Bold, Color.White))
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier.fillMaxWidth().height(48.dp).background(Color.White.copy(alpha = .09f), RoundedCornerShape(99.dp)).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Ic.search, null, tint = C.muted, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.weight(1f)) {
-                    if (q.isEmpty()) Text(L("Títulos, géneros, reparto…", "Titles, genres, cast…"), style = ts(15, color = C.faint))
-                    BasicTextField(
-                        q, { q = it; nav.memory.text["searchQ"] = it }, singleLine = true,
-                        textStyle = ts(15, color = C.fg), cursorBrush = SolidColor(C.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { kb?.hide() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(req)
-                    )
-                }
-                if (q.isNotEmpty()) Icon(Ic.close, L("Borrar", "Delete"), tint = C.muted, modifier = Modifier.size(20.dp).tap({ q = ""; nav.memory.text["searchQ"] = "" }))
+    val pub = Store.published(); val n = q.trim()
+    val res = remember(q, Store.titles) { if (n.isBlank()) emptyList() else searchTitles(q, pub) }
+    val acc = remember(Store.titles, Store.colls) { accesos(nav) }
+    val pop = Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.ifEmpty { pub.sortedByDescending { it.createdAt } }.take(10)
+    fun set(v: String) { q = v; nav.memory.text["searchQ"] = v }
+    val g = nav.memory.grid(if (n.isBlank()) "buscar" else "buscar-res")
+    LaunchedEffect(q) { if (n.isNotBlank()) runCatching { g.scrollToItem(0) } }
+    LaunchedEffect(g.isScrollInProgress) { if (g.isScrollInProgress) kb?.hide() }
+    Column(Modifier.fillMaxSize().background(Noche).padding(top = topPad + 4.dp)) {
+        Row(Modifier.padding(horizontal = Lado).fillMaxWidth().height(52.dp).background(Color.White.copy(alpha = .11f), RoundedCornerShape(12.dp)).padding(start = 15.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Ic.search, null, tint = Color.White.copy(alpha = .7f), modifier = Modifier.size(20.dp))
+            Box(Modifier.weight(1f).padding(start = 12.dp)) {
+                if (q.isEmpty()) Text(L("Títulos, géneros o personas", "Titles, genres or people"), style = ts(16.5f, color = Color.White.copy(alpha = .5f)), maxLines = 1)
+                BasicTextField(
+                    q, { set(it) }, singleLine = true, textStyle = ts(16.5f, color = Color.White), cursorBrush = SolidColor(C.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { kb?.hide() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(req)
+                )
             }
+            if (q.isNotEmpty()) Box(Modifier.size(40.dp).tap({ set("") }), contentAlignment = Alignment.Center) { Icon(Ic.close, L("Borrar", "Delete"), tint = Color.White.copy(alpha = .7f), modifier = Modifier.size(18.dp)) }
         }
-        if (n.isNotBlank() && res.isEmpty()) Text(L("No encontramos nada con “$q”.", "We didn't find anything for “$q”."), style = ts(14, color = C.fg2), modifier = Modifier.padding(start = 18.dp, top = 8.dp))
-        PosterGrid(shown, nav, "search") {
-            if (shown.isNotEmpty()) Text(
-                if (n.isBlank()) L("Popular ahora", "Popular now") else "${shown.size} ${L("resultado", "result")}${if (shown.size == 1) "" else "s"}",
-                style = ts(13, FontWeight.Bold, Color.White.copy(alpha = .85f)), modifier = Modifier.padding(bottom = 4.dp)
-            )
+        LazyVerticalGrid(
+            GridCells.Fixed(6), Modifier.fillMaxSize().padding(top = 8.dp), g, contentPadding = PaddingValues(start = Lado, end = Lado, bottom = barPad),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (n.isBlank()) {
+                item(span = { GridItemSpan(6) }, key = "t1") { Text(L("Explorar", "Browse"), style = ts(18.5f, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 14.dp)) }
+                items(acc, key = { "a" + it.nombre }, span = { GridItemSpan(3) }) { Placa(it, Modifier.fillMaxWidth().height(92.dp)) }
+                item(span = { GridItemSpan(6) }, key = "t2") { Text(L("Lo más buscado", "Popular searches"), style = ts(18.5f, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 18.dp)) }
+                items(pop, key = { it.id }, span = { GridItemSpan(3) }) { Apaisada(it, Modifier.fillMaxWidth(), nav) }
+            } else {
+                item(span = { GridItemSpan(6) }, key = "t3") { Text(if (res.isEmpty()) L("No encontramos nada con “$n”.", "We didn't find anything for “$n”.") else L("Resultados", "Results"), style = ts(18.5f, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 14.dp)) }
+                items(res.distinctBy { it.id }, key = { "r" + it.id }, span = { GridItemSpan(2) }) { Afiche(it, Modifier.fillMaxWidth(), nav) }
+            }
         }
     }
 }

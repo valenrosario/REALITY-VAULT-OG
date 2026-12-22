@@ -17,6 +17,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -108,7 +109,6 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import kotlin.math.abs
 
 /** Estado compartido con la actividad para la ventanita flotante (imagen en imagen). */
 object PipState {
@@ -148,6 +148,9 @@ private suspend fun resolveUrl(u: String): String {
 
 /* ---------------- pantalla del reproductor ---------------- */
 
+/** Solo para las pruebas en la compu, que no pueden decodificar video: dibuja cuadros sueltos en su lugar. */
+internal var videoDemo: (@Composable (Long) -> Unit)? = null
+
 @Composable
 fun PlayerScreen(s: Screen.Player, nav: Nav) {
     val ctx = LocalContext.current
@@ -186,7 +189,7 @@ fun PlayerScreen(s: Screen.Player, nav: Nav) {
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     nav.back()
                 }
-                CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
+                StarWait()
             }
             null -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
                 Text(L("Este video no está disponible en este momento.", "This video isn't available right now."), style = ts(17, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center))
@@ -211,7 +214,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
 
     // 1) qué URL se reproduce de verdad (MKV → copia web si existe)
     val url by produceState<String?>(null, m.url) { value = if (m.hls) m.url else resolveUrl(m.url) }
-    if (url == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp) }; BackHandler { nav.back() }; return }
+    if (url == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { StarWait() }; BackHandler { nav.back() }; return }
 
     // 2) pantalla completa, horizontal y brillo; se restaura todo al salir
     var portrait by remember { mutableStateOf(false) }
@@ -257,6 +260,8 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     var tracks by remember { mutableStateOf(Tracks.EMPTY) }
     var speed by remember { mutableFloatStateOf(1f) }
     var cueText by remember { mutableStateOf("") }
+    var primer by remember(url) { mutableStateOf(false) }     // ya se ve el video
+    var eps by remember { mutableStateOf(false) }             // capítulos abiertos
     var retries by remember { mutableIntStateOf(0) }
     var attempt by remember { mutableIntStateOf(0) }
 
@@ -271,7 +276,9 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 val subs = subConfigs(m)
                 val item = MediaItem.Builder().setUri(url!!).setSubtitleConfigurations(subs)
                     .apply { if (m.hls) setMimeType(MimeTypes.APPLICATION_M3U8) }.build()
-                setMediaItem(item); prepare(); playWhenReady = true
+                // arranca directo donde te quedaste (sin cargar primero el principio)
+                val sv = if (t != null && !s.trailer && !s.extra && !s.restart) Store.getPos(t.id, s.season, s.episode) else null
+                setMediaItem(item, if (posResumable(sv) && sv!!.first < sv.second - 45) sv.first * 1000 else 0L); prepare(); playWhenReady = true
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
                     .setPreferredTextLanguage(Store.subLang).setPreferredAudioLanguage("es")
                     .setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, !m.hasSubs).build()
@@ -305,16 +312,13 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 if (state == M3Player.STATE_READY) {
                     stuck = false; fatal = null; retries = 0
                     durMs = player.duration.coerceAtLeast(0)
-                    if (!resumed) {
-                        resumed = true
-                        val saved = if (track && !s.restart) Store.getPos(t!!.id, s.season, s.episode) else null
-                        if (posResumable(saved) && saved!!.first * 1000 < player.duration - 45_000) player.seekTo(saved.first * 1000)
-                    }
+                    resumed = true
                 }
                 ended = state == M3Player.STATE_ENDED
                 if (ended) savePos()
             }
             // Recuperación ante errores: si se cortó la red reintenta solo (conservando el minuto); si no, avisa.
+            override fun onRenderedFirstFrame() { primer = true }
             override fun onPlayerError(e: PlaybackException) {
                 val netErr = e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                     e.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
@@ -341,10 +345,12 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     LaunchedEffect(player) {
         while (true) {
             if (!scrubbing) posMs = player.currentPosition.coerceAtLeast(0)
+            if (videoDemo != null) return@LaunchedEffect
             durMs = player.duration.coerceAtLeast(0); bufMs = player.bufferedPosition.coerceAtLeast(0)
             delay(400)
         }
     }
+    if (videoDemo != null) LaunchedEffect(Unit) { delay(700); primer = true; resumed = true; isPlaying = true; durMs = 1_330_000; var t0 = 612_000L; while (true) { delay(33); if (!userPaused) t0 += 33; posMs = t0; buffering = false; fatal = null } }
     // --- Chromecast: si hay una TV conectada, el video se manda allá y el celular queda como control ---
     val castS = Cast.session
     var wasCasting by remember { mutableStateOf(false) }
@@ -412,8 +418,8 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     }
 
     // oculta los controles solos mientras reproduce
-    LaunchedEffect(lastTouch, isPlaying, controlsVisible, scrubbing, panel, locked) {
-        if (controlsVisible && isPlaying && !scrubbing && !panel) { delay(3500); if (System.currentTimeMillis() - lastTouch >= 3400) controlsVisible = false }
+    LaunchedEffect(lastTouch, isPlaying, controlsVisible, scrubbing, panel, eps, locked) {
+        if (controlsVisible && isPlaying && !scrubbing && !panel && !eps) { delay(3500); if (System.currentTimeMillis() - lastTouch >= 3400) controlsVisible = false }
     }
     fun bump() { lastTouch = System.currentTimeMillis(); controlsVisible = true }
 
@@ -462,13 +468,14 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     fun toggle() { if (player.playWhenReady) player.pause() else { if (ended) player.seekTo(0); player.play() }; bump() }
 
     BackHandler(enabled = panel) { panel = false }
+    BackHandler(enabled = eps) { eps = false; bump() }
     BackHandler(enabled = showNext) { nextOff = true }
     BackHandler(enabled = locked) { controlsVisible = true; lastTouch = System.currentTimeMillis() }
-    BackHandler(enabled = !panel && !showNext && !locked) { nav.back() }
+    BackHandler(enabled = !panel && !eps && !showNext && !locked) { nav.back() }
 
     val inPip = PipState.inPip
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
+        if (videoDemo != null) videoDemo!!(posMs) else AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { c ->
                 PlayerView(c).apply {
@@ -513,13 +520,13 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             if (subsOn && cueText.isNotBlank() && com.realityvault.tv.Store.subStyle != "classic") {
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                     com.realityvault.tv.VodCaptions(cueText, com.realityvault.tv.Store.subStyle, com.realityvault.tv.Store.subScale, com.realityvault.tv.Store.subLift,
-                        if (controlsVisible && !locked) 100.dp.value / maxHeight.value else 0f)
+                        if (controlsVisible && !locked) 132.dp.value / maxHeight.value else 0f)
                 }
             } else if (subsOn && cueText.isNotBlank()) {
                 // tamaño según la pantalla (como en las plataformas de streaming): ~6 % del lado corto
                 val cfg = androidx.compose.ui.platform.LocalConfiguration.current
                 val subSize = (minOf(cfg.screenWidthDp, cfg.screenHeightDp) * .062f).coerceIn(19f, 34f)
-                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (controlsVisible && !locked) 100.dp else 22.dp).fillMaxWidth(.88f), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = if (controlsVisible && !locked) 132.dp else 22.dp).fillMaxWidth(.88f), contentAlignment = Alignment.Center) {
                     Text(cueText, textAlign = TextAlign.Center,
                         style = ts(subSize, FontWeight.Bold, Color.White).copy(
                             lineHeight = (subSize * 1.22f).sp,
@@ -544,10 +551,15 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 Modifier.align(if (hud == "bri") Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 28.dp)
             )
 
-            // buffering discreto
-            if ((buffering && !ended) && fatal == null && !stuck) Box(Modifier.align(Alignment.Center)) {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(34.dp))
+            // mientras carga: la foto y el logo del título; se van con el primer cuadro
+            AnimatedVisibility(!primer && fatal == null && t != null && castS == null, Modifier.fillMaxSize(), enter = fadeIn(tween(0)), exit = fadeOut(tween(450))) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    if (t!!.bg.isNotBlank()) Img(t.bg, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, crossfade = false)
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .56f)))
+                    if (!controlsVisible || !resumed) TitleLogo2(t, Modifier.align(Alignment.Center).padding(bottom = 96.dp))
+                }
             }
+            if ((buffering && !ended) && fatal == null && !stuck) Box(Modifier.align(Alignment.Center).padding(top = if (primer) 0.dp else 70.dp)) { StarWait() }
             if (offline && fatal == null) Text(
                 L("Sin conexión · esperando internet…", "Offline · waiting for internet…"), style = ts(12, FontWeight.Bold, Color.White),
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Color.Black.copy(alpha = .7f), RoundedCornerShape(99.dp)).padding(horizontal = 14.dp, vertical = 6.dp)
@@ -570,7 +582,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             val skip = if (skips.isEmpty() || scrubbing) null else skips.firstOrNull { posMs >= it.fromMs && posMs < it.toMs - 500 }
             AnimatedVisibility(
                 skip != null && !panel && !locked && fatal == null && !(showNext && next != null),
-                Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = if (controlsVisible) 104.dp else 30.dp),
+                Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = if (controlsVisible) 136.dp else 30.dp),
                 enter = fadeIn() + androidx.compose.animation.slideInHorizontally { it / 3 }, exit = fadeOut()
             ) {
                 var last by remember { mutableStateOf(skip) }
@@ -592,7 +604,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             }
 
             // siguiente capítulo
-            if (showNext && next != null && t != null) NextCard(next, remainMs, ended, Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 104.dp), { nextOff = true }, { playNext() })
+            if (showNext && next != null && t != null) NextCard(next, remainMs, ended, Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 136.dp), { nextOff = true }, { playNext() })
 
             // ---- controles ----
             if (locked) {
@@ -605,45 +617,66 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                     .pointerInput(Unit) { detectTapGestures(onTap = { controlsVisible = false }) }
                 ) {
                     // arriba: volver, título y botones
-                    Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GlassButton(Ic.back, L("Volver", "Back"), { nav.back() }, size = 40.dp)
-                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                            Text(t?.title ?: "", style = ts(15, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icono(Ic.back, L("Volver", "Back")) { nav.back() }
+                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                            Text(t?.title ?: "", style = ts(16.5f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val sub = when {
-                                episode != null -> "${L("T", "S")}${s.season}:E${episode.number} · " + episode.title.ifBlank { L("Episodio ${episode.number}", "Episode ${episode.number}") }
+                                episode != null -> "${L("T", "S")}${s.season}:E${episode.number}. " + episode.title.ifBlank { L("Episodio ${episode.number}", "Episode ${episode.number}") }
                                 s.extra -> "Extra"; s.trailer -> L("Tráiler", "Trailer"); else -> ""
                             }
-                            if (sub.isNotBlank()) Text(sub, style = ts(12, color = Color.White.copy(alpha = .75f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (sub.isNotBlank()) Text(sub, style = ts(13.5f, color = Color.White.copy(alpha = .75f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (Cast.available) Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x9C3C3C42)), contentAlignment = Alignment.Center) { CastButton(40.dp, 21.dp) }
-                            GlassButton(Ic.settings, L("Audio, subtítulos y calidad", "Audio, subtitles and quality"), { panel = true; controlsVisible = false }, size = 40.dp)
-                            GlassButton(Ic.lock, L("Bloquear controles", "Lock controls"), { locked = true; controlsVisible = true; lastTouch = System.currentTimeMillis() }, size = 40.dp)
-                            GlassButton(if (portrait) Ic.fullscreen else Ic.fullscreenExit, L("Girar pantalla", "Rotate screen"), { portrait = !portrait; bump() }, size = 40.dp)
-                        }
+                        if (Cast.available) CastButton(46.dp, 23.dp)
+                        Icono(Ic.lock, L("Bloquear controles", "Lock controls")) { locked = true; controlsVisible = true; lastTouch = System.currentTimeMillis() }
+                        Icono(if (portrait) Ic.fullscreen else Ic.fullscreenExit, L("Girar pantalla", "Rotate screen")) { portrait = !portrait; bump() }
                     }
                     // centro: -10 / play-pausa / +10
-                    Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(34.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (resumed && !buffering) Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(46.dp), verticalAlignment = Alignment.CenterVertically) {
                         SeekBtn(true) { seekBy(-1) }
-                        Box(Modifier.size(70.dp).tap({ toggle() }, .92f).clip(CircleShape).background(Color.White.copy(alpha = .96f)), contentAlignment = Alignment.Center) {
-                            Icon(if (userPaused || ended) Ic.play else Ic.pause, if (userPaused) L("Reproducir", "Play") else L("Pausar", "Pause"), tint = Color.Black, modifier = Modifier.size(30.dp))
-                        }
+                        Box(Modifier.size(76.dp).tap({ toggle() }, .88f), contentAlignment = Alignment.Center) { Icon(if (userPaused || ended) Ic.play else Ic.pause, if (userPaused) L("Reproducir", "Play") else L("Pausar", "Pause"), tint = Color.White, modifier = Modifier.size(52.dp)) }
                         SeekBtn(false) { seekBy(1) }
                     }
-                    // abajo: barra de progreso y tiempos
-                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 18.dp)) {
+                    // abajo: barra, tiempos y opciones
+                    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 22.dp, end = 22.dp, bottom = 12.dp)) {
                         SeekBar(posMs, durMs, bufMs, {
                             scrubbing = true
                         }, { f -> posMs = (f * durMs).toLong() }, { f ->
                             val target = (f * durMs).toLong(); player.seekTo(target); posMs = target; scrubbing = false; bump()
                         })
-                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(fmtTime(posMs), style = ts(12.5f, color = Color.White.copy(alpha = .85f)))
-                            if (next != null && !s.extra) Row(Modifier.tap({ playNext() }).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Ic.next, null, tint = Color.White, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp))
-                                Text(L("Siguiente episodio", "Next episode"), style = ts(12, FontWeight.Bold, Color.White))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(fmtTime(posMs), style = ts(13, FontWeight.Bold, Color.White))
+                            Spacer(Modifier.weight(1f))
+                            if (durMs > 0) Text("-" + fmtTime((durMs - posMs).coerceAtLeast(0)), style = ts(13, color = Color.White.copy(alpha = .8f)))
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(if (portrait) 14.dp else 26.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                            if (episode != null && t != null) Opcion(Ic.film, L("Episodios", "Episodes")) { eps = true; controlsVisible = false }
+                            Opcion(Ic.cc, if (portrait) "Audio" else L("Audio y subtítulos", "Audio and subtitles")) { panel = true; controlsVisible = false }
+                            if (next != null && !s.extra) Opcion(Ic.next, if (portrait) L("Siguiente", "Next") else L("Siguiente episodio", "Next episode")) { playNext() }
+                        }
+                    }
+                }
+            }
+
+            // capítulos de la temporada, sin salir del video
+            AnimatedVisibility(eps && t != null && episode != null, Modifier.fillMaxSize(), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+                val se = t!!.seasons.firstOrNull { it.number == s.season } ?: return@AnimatedVisibility
+                val ls = androidx.compose.foundation.lazy.rememberLazyListState((se.episodes.indexOfFirst { it.number == s.episode }).coerceAtLeast(0))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .35f), 1f to Color.Black.copy(alpha = .92f))).pointerInput(Unit) { detectTapGestures { eps = false; bump() } }) {
+                    Column(Modifier.align(Alignment.BottomStart).padding(bottom = 22.dp)) {
+                        Text(se.name.ifBlank { L("Temporada ${se.number}", "Season ${se.number}") }, style = ts(18.5f, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 24.dp, bottom = 12.dp))
+                        androidx.compose.foundation.lazy.LazyRow(state = ls, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(se.episodes.size) { i -> val e = se.episodes[i]; val este = e.number == s.episode; val ok = e.ready && !se.soon
+                                Column(Modifier.width(196.dp).tap({ if (este) { eps = false; bump() } else if (ok) nav.replace(Screen.Player(t.id, e.url, se.number, e.number)) }, .97f)) {
+                                    Box(Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(10.dp)).then(if (este) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier)) {
+                                        Img(e.thumb.ifBlank { t.wide }, Modifier.fillMaxSize())
+                                        if (este) Text(L("Estás viendo", "Watching"), style = ts(11, FontWeight.Bold, Color.White), modifier = Modifier.padding(8.dp).background(Color.Black.copy(alpha = .65f), RoundedCornerShape(5.dp)).padding(horizontal = 7.dp, vertical = 3.dp))
+                                        else if (!ok) Pronto()
+                                    }
+                                    Text("${e.number}. " + e.title.ifBlank { L("Episodio ${e.number}", "Episode ${e.number}") }, style = ts(14, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                                    Text(e.duration, style = ts(12.5f, color = Color.White.copy(alpha = .6f)))
+                                }
                             }
-                            Text("-" + fmtTime((durMs - posMs).coerceAtLeast(0)), style = ts(12.5f, color = Color.White.copy(alpha = .85f)))
                         }
                     }
                 }
@@ -832,11 +865,20 @@ private fun Section(title: String, opts: List<Opt>) {
 
 @Composable
 private fun SeekBtn(back: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(54.dp).tap(onClick, .9f).clip(CircleShape).background(Color.Black.copy(alpha = .35f)), contentAlignment = Alignment.Center) {
-        Icon(if (back) Ic.replay else Ic.forward, if (back) L("Retroceder 10 segundos", "Back 10 seconds") else L("Adelantar 10 segundos", "Forward 10 seconds"), tint = Color.White, modifier = Modifier.size(34.dp))
-        Text("10", style = ts(9.5f, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 2.dp))
+    Box(Modifier.size(64.dp).tap(onClick, .86f), contentAlignment = Alignment.Center) {
+        Icon(if (back) Ic.replay else Ic.forward, if (back) L("Retroceder 10 segundos", "Back 10 seconds") else L("Adelantar 10 segundos", "Forward 10 seconds"), tint = Color.White, modifier = Modifier.size(42.dp))
+        Text("10", style = ts(11, FontWeight.Bold, Color.White), modifier = Modifier.padding(top = 3.dp))
     }
 }
+
+@Composable
+private fun Icono(i: ImageVector, d: String, ok: () -> Unit) = Box(Modifier.size(46.dp).tap(ok, .86f), contentAlignment = Alignment.Center) { Icon(i, d, tint = Color.White, modifier = Modifier.size(23.dp)) }
+
+@Composable
+private fun Opcion(i: ImageVector, x: String, ok: () -> Unit) = Row(Modifier.tap(ok, .95f).height(42.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(i, null, tint = Color.White, modifier = Modifier.size(19.dp)); Text(x, style = ts(14, FontWeight.Bold, Color.White), maxLines = 1, modifier = Modifier.padding(start = 8.dp)) }
+
+@Composable
+private fun TitleLogo2(t: Title, m: Modifier) = Box(m) { TitleLogo(t, 260.dp, 96.dp, 34) }
 
 @Composable
 private fun Level(icon: ImageVector, level: Float, modifier: Modifier = Modifier) {
