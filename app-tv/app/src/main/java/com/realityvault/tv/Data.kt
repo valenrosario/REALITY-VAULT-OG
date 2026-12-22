@@ -151,6 +151,10 @@ private fun tvUrl(o: JSONObject): String {
     return if (tv.startsWith("http://") || tv.startsWith("https://")) tv else o.s("url").trim()
 }
 
+/** Ya llegó la fecha exacta de estreno (releaseAt, "2026-12-25", hora argentina): con video cargado, el título se habilita solo. */
+private fun released(iso: String): Boolean = Regex("\\d{4}-\\d\\d-\\d\\d").matches(iso) &&
+    iso <= java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("America/Argentina/Buenos_Aires") }.format(java.util.Date())
+
 fun parseTitle(o: JSONObject): Title {
     val seasons = mutableListOf<Season>()
     o.optJSONArray("seasons")?.let { sa ->
@@ -188,7 +192,7 @@ fun parseTitle(o: JSONObject): Title {
         duration = o.s("duration"), genres = o.strs("genres"), poster = o.s("poster"), backdrop = o.s("backdrop"),
         logo = o.s("logo"), thumbWide = o.s("thumbWide"), bannerImage = o.s("bannerImage"), url = tvUrl(o),
         trailer = o.s("trailer").trim(), featured = o.optBoolean("featured"), status = o.s("status"),
-        availability = o.s("availability"), releaseDate = o.s("releaseDate"), createdAt = o.optLong("createdAt"),
+        availability = if (o.s("availability") == "proximamente" && released(o.s("releaseAt")) && (o.s("url").isNotBlank() || seasons.any { se -> se.episodes.any { it.url.isNotBlank() } })) "disponible" else o.s("availability"), releaseDate = o.s("releaseDate"), createdAt = o.optLong("createdAt"),
         seasons = seasons.sortedBy { it.number },
         cast = o.optJSONArray("cast")?.let { a -> (0 until a.length()).mapNotNull { k -> a.optJSONObject(k)?.let { c -> CastMember(c.s("name"), c.s("role"), c.s("photo")).takeIf { it.name.isNotBlank() } } } } ?: emptyList(),
         bannerTv = o.s("bannerImageTv"), backdropTv = o.s("backdropTv"), subs = o.s("subs").trim(), trailerSubs = o.s("trailerSubs").trim(),

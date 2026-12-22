@@ -10,6 +10,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/proximamente",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/pedir",
+      "destination": "/index.html"
+    },
+    {
       "source": "/buscar",
       "destination": "/index.html"
     },

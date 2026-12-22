@@ -1,7 +1,7 @@
 (() => {
 const S = { site:{}, db:null, user:null, owner:false, titles:[], banners:[], loaded:{t:false,b:false}, noDb:false,
   route:'home', q:'', genre:'', heroIdx:0, heroTimer:null,
-  adminTab:'catalogo', adminFilter:'', catalogFilter:'todo', catalogPicker:false, quick:false, qt:null, editing:null, editorTab:'info', dirty:false, openSeasons:new Set() };
+  adminTab:'resumen', adminFilter:'', catalogFilter:'todo', catalogPicker:false, quick:false, qt:null, editing:null, editorTab:'info', dirty:false, openSeasons:new Set() };
 const app = document.getElementById('app');
 const overlayRoot = document.getElementById('overlayRoot');
 
@@ -314,11 +314,14 @@ function genBlock(t, label, logo){
   const lg = logo === undefined ? t.logo : logo;
   return `<div class="gen ${lg?'has-logo':''}" style="--h:${hue(t.title||t.id)}">${label?`<span class="g-code">${esc(label)}</span>`:'<span></span>'}<span class="g-title">${esc(t.title||'Sin título')}</span>${lg?`<img class="g-logo" alt="" data-img="${esc(lg)}" hidden>`:''}</div>`;
 }
-function isSoon(t){ return t.availability === 'proximamente'; }
+const hoyAr = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+// con fecha exacta (releaseAt) y video cargado, el título se habilita solo ese día
+const relReady = t => /^\d{4}-\d\d-\d\d$/.test(t.releaseAt || '') && t.releaseAt <= hoyAr() && conVideo(t);
+function isSoon(t){ return t.availability === 'proximamente' && !relReady(t); }
 function seasonSoon(se){ return se && se.availability === 'proximamente'; }
 function episodeSoon(e){ return e && e.availability === 'proximamente'; }
 function itemSoon(t, se, e){ return isSoon(t) || seasonSoon(se) || episodeSoon(e); }
-function soonLabel(t){ return 'Próximamente' + (t.releaseDate ? ' · ' + t.releaseDate : ''); }
+function soonLabel(t){ const d = fechaDe(t); return 'Próximamente' + (d ? (d === hoyAr() ? ' · Hoy' : d > hoyAr() ? ' · ' + fechaLarga(d) : '') : t.releaseDate ? ' · ' + t.releaseDate : ''); }
 function watchLink(t){
   if (isSoon(t)) return '';
   if (t.type === 'serie'){
@@ -666,7 +669,7 @@ function logoFallbacks(root){
 }
 
 function mobileChips(active){
-  const items = [['home','/','Todo'],['series','/series','Series'],['peliculas','/peliculas','Películas'],['mi-lista','/mi-lista','Mi lista']];
+  const items = [['home','/','Todo'],['series','/series','Series'],['peliculas','/peliculas','Películas'],['proximamente','/proximamente','Próximamente'],['mi-lista','/mi-lista','Mi lista']];
   // categorías con óvalo deslizante ("Tabs sliding" de transitions.dev); el movimiento lo hace slideChips() después de dibujar
   return `<nav class="m-chips" aria-label="Secciones"><div class="t-tabs">${pillMarkup('t-tabs-pill')}${items.map(([k,h,l]) => `<a href="${h}" class="t-tab m-chip ${k===active?'on':''}" ${k===active?'aria-current="page"':''}>${l}</a>`).join('')}</div></nav>`;
 }
@@ -773,6 +776,12 @@ function renderHome(){
   const prof = tasteProfile(), rg = rng('genres'), maxP = Math.max(1, ...[...prof.values()]);
   const genreRows = Object.entries(genres).filter(([, l]) => l.length >= 3)
     .map(([g, l]) => ({ g, l, s: (prof.get(g) || 0) / maxP + rg() * 1.2 })).sort((a, b) => b.s - a.s).slice(0, 3);
+  if (Array.isArray(S.site.homeOrder)){
+    const R = { cont: continueRow, top10: top10Row, rec: recommendedRow, list: listRow, feat: () => row('Destacados', byTaste(feat, 'feat', prof)), new: () => row('Novedades', newest), series: () => row('Series', byTaste(series, 'series', prof), '/series'), movies: () => row('Películas', byTaste(movies, 'movies', prof), '/peliculas'), genres: () => genreRows.map(({ g, l }) => row(g, byTaste(l, 'g-' + g, prof))).join('') };
+    const secs = homeSecs().filter(x => !x.off), one = id => id.startsWith('f:') ? featRow(S.frows.find(f => 'f:' + f.id === id)) : id.startsWith('c:') ? collBanner(S.colls.find(c => 'c:' + c.id === id)) : R[id]?.();
+    const hero = secs.some(x => x.id === 'hero');
+    return mobileChips('home') + `<div class="home-bgfx" aria-hidden="true"></div>` + (hero ? renderHero() : '') + `<main class="home-main${hero ? '' : ' no-hero'}">${secs.filter(x => x.id !== 'hero').map(x => one(x.id) || '').join('')}${tvStrip()}</main>`;
+  }
   return mobileChips('home') + `<div class="home-bgfx" aria-hidden="true"></div>` + renderHero() + `<main class="home-main">
     ${continueRow()}
     ${top10Row()}
@@ -899,17 +908,18 @@ function srResults(){
   if (!q) return `<h2 class="sr-h">Búsquedas populares</h2><div class="sr-grid">${srPopular().map(srTile).join('')}</div>`;
   const list = searchTitles(q);
   return `<h2 class="sr-h y">Resultados</h2>${list.length ? `<div class="sr-grid">${list.map(srTile).join('')}</div>`
-    : `<p class="sr-empty">No encontramos nada con “${esc(q)}”. Probá con otra palabra, el nombre de un participante o un género.</p>`}`;
+    : `<p class="sr-empty">No encontramos nada con “${esc(q)}”. Probá con otra palabra, el nombre de un participante o un género.</p>`}${pedirHint()}`;
 }
 function renderSearchPage(){
   return `<main class="sr"><div class="sr-bar"><input id="sq" type="search" value="${esc(S.q)}" placeholder="Buscá por título, participante o género" autocomplete="off" spellcheck="false" aria-label="Buscar">
     <button class="sr-x" data-sr-clear aria-label="Borrar la búsqueda" ${S.q ? '' : 'hidden'}><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
-    <div id="srRes">${srResults()}</div></main>`;
+    <div id="srRes">${srResults()}</div><div id="srFr">${frHtml()}</div></main>`;
 }
 function srRefresh(){
   const r = document.getElementById('srRes'); if (!r) return;
   r.innerHTML = srResults(); hydrate(r); logoFallbacks(r);
   const x = document.querySelector('[data-sr-clear]'); if (x) x.hidden = !S.q;
+  frRun();
 }
 document.addEventListener('input', e => { if (e.target.id === 'sq'){ S.q = e.target.value; clearTimeout(S.srT); S.srT = setTimeout(srRefresh, 90); } });
 document.addEventListener('click', e => { if (!e.target.closest('.dd')) document.querySelectorAll('.dd.open').forEach(w => w.classList.remove('open')); });
@@ -1029,13 +1039,13 @@ function renderLock(){
 function renderAdmin(){
   if (!S.owner) return renderLock();
   const tab = S.adminTab;
+  if (!S.pr && !S._prAsk){ S._prAsk = true; prLoad(); }
   const sections = [
-    ['catalogo','Catálogo', S.titles.length],
-    ['banners','Banners', S.banners.length],
-    ['etiquetas','Géneros y etiquetas', null],
-    ['filas','Filas destacadas', (S.frows||[]).length],
-    ['colecciones','Colecciones', (S.colls||[]).length],
-    ['canales','Canales en vivo', (S.live?.channels||[]).length],
+    ['resumen','Resumen', null],
+    ['catalogo','Catálogo', null],
+    ['inicio','Página de inicio', null],
+    ['canales','Canales en vivo', null],
+    ['pedidos','Pedidos', prCount() || ''],
     ['stats','Estadísticas', null],
     ['sitio','Sitio', null],
   ];
@@ -1044,24 +1054,27 @@ function renderAdmin(){
     <div class="adm-top">
       <div class="adm-brand">${S.site.logo ? `<img src="${esc(S.site.logo)}" alt="REALITY VAULT">` : 'REALITY <span>VAULT</span>'}</div>
       <div class="spacer"></div>
-      <nav class="adm-nav">${sections.map(([id,label,count])=>`<button data-tab="${id}" aria-pressed="${tab===id}">${esc(label)}${count!=null?`<span>${count}</span>`:''}</button>`).join('')}</nav>
-      <div class="adm-top-actions"><button class="adm-ghost" data-adm-style="apple">Probar el diseño nuevo</button><a class="adm-ghost" href="/">← Volver al sitio</a><button class="adm-ghost" data-logout>Cerrar sesión</button></div>
+      <nav class="adm-nav">${sections.map(([id,label,count])=>`<button data-tab="${id}" aria-pressed="${admSec(tab)===id}">${esc(label)}${count!=null?`<span data-n>${count}</span>`:''}</button>`).join('')}</nav>
+      <div class="adm-top-actions"><a class="adm-ghost" href="/">← Volver al sitio</a><button class="adm-ghost" data-logout>Cerrar sesión</button></div>
     </div>
     <section class="panel" id="panel">${admPanelHtml(tab)}</section></div>`;
 }
+const admSec = t => ['banners','filas','colecciones'].includes(t) ? 'inicio' : t === 'etiquetas' ? 'catalogo' : t;
 function admPanelHtml(tab){
-  return tab==='catalogo' ? (S.editing && !S.quick ? renderEditor() : renderCatalog()) : tab==='banners' ? renderBanners() : tab==='sitio' ? renderSite() : tab==='filas' ? renderFrowsAdmin() : tab==='canales' ? renderLiveAdmin() : tab==='stats' ? renderStats() : tab==='colecciones' ? renderCollsAdmin() : renderTaxonomy();
+  if (['banners','filas','colecciones'].includes(tab)) return iniNav() + (tab === 'banners' ? renderBanners() : tab === 'filas' ? renderFrowsAdmin() : renderCollsAdmin());
+  return tab==='resumen' ? renderResumen() : tab==='inicio' ? renderInicioAdmin() : tab==='pedidos' ? renderPedidos() : tab==='catalogo' ? (S.editing && !S.quick ? renderEditor() : renderCatalog()) : tab==='banners' ? renderBanners() : tab==='sitio' ? renderSite() : tab==='filas' ? renderFrowsAdmin() : tab==='canales' ? renderLiveAdmin() : tab==='stats' ? renderStats() : tab==='colecciones' ? renderCollsAdmin() : renderTaxonomy();
 }
 /* ---------- panel con diseño estilo Apple (el anterior queda a un clic: "Diseño anterior") ---------- */
 function admClassic(){ try { return localStorage.getItem('rv.admin.style') === 'classic'; } catch(_){ return false; } }
 const ADM_IC = {
   catalogo: 'M4 5h16v14H4zM4 9h16M9 5v14', banners: 'M3 6h18v12H3zM3 14l5-4 4 3 3-2 6 4', etiquetas: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01',
   filas: 'M4 6h16M4 12h16M4 18h10', colecciones: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z', canales: 'M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 7a7 7 0 0 0 0 10M17 7a7 7 0 0 1 0 10',
+  resumen: 'M4 6h16M4 12h16M4 18h9', inicio: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', pedidos: 'M4 5h16v11H9l-5 4z',
   stats: 'M5 20V10M12 20V4M19 20v-7', sitio: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9'
 };
 function renderAdminApple(tab, sections){
   if (!document.getElementById('adm-inter')){ const l = document.createElement('link'); l.id = 'adm-inter'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&display=swap'; document.head.appendChild(l); }
-  const item = ([id, label, count]) => `<button class="as-item" data-tab="${id}" aria-pressed="${tab===id}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ADM_IC[id] || ''}"/></svg><span class="as-l">${esc(label)}</span>${count!=null?`<span class="as-c">${count}</span>`:''}</button>`;
+  const item = ([id, label, count]) => `<button class="as-item" data-tab="${id}" aria-pressed="${admSec(tab)===id}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ADM_IC[id] || ''}"/></svg><span class="as-l">${esc(label)}</span>${count!=null?`<span class="as-c" data-n>${count}</span>`:''}</button>`;
   const site = ['stats','sitio'];
   const shut = !!S.site.closed;
   return `<div class="admin admin-light admin-apple"><div class="adm-win">
@@ -1083,9 +1096,10 @@ function renderAdminApple(tab, sections){
 }
 function catalogList(){
   const f = S.adminFilter.toLowerCase();
-  return S.titles.filter(t => (!f || (t.title||'').toLowerCase().includes(f)) && (S.catalogFilter==='todo' || t.type===S.catalogFilter)).sort((a,b)=>(b.code||0)-(a.code||0));
+  return S.titles.filter(t => (!f || (t.title||'').toLowerCase().includes(f)) && (S.catalogFilter==='todo' || t.type===S.catalogFilter) && (!S.catPend || PEND[S.catPend][1](t))).sort((a,b)=>(b.code||0)-(a.code||0));
 }
 function catalogGridHtml(){
+  if (S.catView === 'lista') return catListHtml();
   const list = catalogList();
   return list.length ? `<div class="admin-grid">${list.map((t,i)=>`<div class="admin-tile" style="--i:${Math.min(i,14)}">
         <button class="admin-poster" data-edit="${esc(t.id)}" aria-label="Editar ${esc(t.title||'Sin título')}"><div class="poster" ${t.poster?`data-src="${esc(t.poster)}"`:''}>${genBlock(t)}</div>
@@ -1155,6 +1169,7 @@ function renderCatalog(){
       <button class="btn-new" data-nuevo-open><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M12 5v14M5 12h14"/></svg>Nuevo</button>
     </div>
     <div class="cat-stats"><div><b>${ser.length}</b>series</div><div><b>${mov.length}</b>películas</div><div><b>${ser.reduce((n,t)=>n+epCount(t),0)}</b>episodios</div><div><b>${S.titles.filter(t=>t.status==='borrador').length}</b>borradores</div>${S.titles.some(t=>!(t.description||'').trim())?`<button class="adm-ghost" data-fill-desc>Completar ${S.titles.filter(t=>!(t.description||'').trim()).length} descripciones</button>`:''}</div>
+    ${catPendHtml()}
     <div id="catGrid">${catalogGridHtml()}</div>
     ${catPicker()}`;
 }
@@ -1182,6 +1197,7 @@ function renderCatalogApple(ser, mov, nEps){
     </div>
     ${noDesc ? `<div class="cat-note"><span>${noDesc} ${noDesc === 1 ? 'título no tiene' : 'títulos no tienen'} descripción.</span><button class="btn btn-line btn-sm" data-fill-desc>Completar descripciones</button></div>` : ''}
     <div class="cat-sec"><h2>Agregados recientemente</h2><span>Más nuevos primero${drafts ? ` · ${drafts} ${drafts === 1 ? 'borrador' : 'borradores'}` : ''}</span></div>
+    ${catPendHtml()}
     <div id="catGrid">${catalogGridHtml()}</div>
     ${catPicker()}`;
 }
@@ -1204,6 +1220,7 @@ function renderEditor(){
   const et = S.editorTab || 'info';
   const pub = E.status !== 'borrador';
   return `<div class="ed2-head"><button class="btn btn-line btn-sm" data-back>← Catálogo</button><h1>${E._new?'Nuevo título':esc(E.title||'Editar')}</h1>${E._new ? '' : `<span class="ed2-st ${pub ? 'pub' : ''}">● ${pub ? 'Publicado' : 'Borrador'}</span>`}<span class="ed2-sp"></span><button class="btn btn-line btn-sm" data-tmdb-open>Importar de TMDB</button></div>
+  ${colaBar()}
   ${S.tmdb?.open ? renderTmdbBox() : ''}
   <div class="ed2">
   <aside class="ed2-side">${edSide(E)}</aside>
@@ -1280,8 +1297,8 @@ function renderEditor(){
       <span class="hint">Formato MP4 (H.264) o WebM · entre 15 y 40 segundos · hasta 200 MB (ideal menos de 20 MB para que cargue rápido).</span>
     </details>
     <div class="fs"><h3>Disponibilidad</h3>
-      <div class="seg" role="group" aria-label="Disponibilidad"><button data-avail="disponible" aria-pressed="${!isSoon(E)}">Disponible para ver</button><button data-avail="proximamente" aria-pressed="${isSoon(E)}">Próximamente</button></div>
-      ${isSoon(E) ? `<label class="field" style="max-width:320px"><span>Fecha de estreno (opcional)</span><input class="input" id="f-release" data-k="releaseDate" value="${esc(E.releaseDate||'')}" placeholder="15 de noviembre"><span class="hint">Se muestra junto a “Próximamente”. Los enlaces para ver quedan ocultos hasta que lo cambies a disponible.</span></label>`
+      <div class="seg" role="group" aria-label="Disponibilidad"><button data-avail="disponible" aria-pressed="${!marcaPronto(E)}">Disponible para ver</button><button data-avail="proximamente" aria-pressed="${marcaPronto(E)}">Próximamente</button></div>
+      ${marcaPronto(E) ? `<label class="field" style="max-width:320px"><span>Fecha de estreno (opcional)</span><input class="input" id="f-release" type="date" data-rel-at value="${esc(fechaDe(E))}"><span class="hint">${E.releaseDate && !fechaDe(E) ? `Ahora dice “${esc(E.releaseDate)}”. Elegí el día para que quede exacta. ` : ''}Ese día se habilita solo, si ya tiene el video cargado.</span></label>`
         : `<span class="hint">El botón “Ver ahora” abre ${E.type==='serie'?'el enlace del primer capítulo que lo tenga':'el enlace de la película'}.</span>`}
     </div>
     <details class="fs ed2-det"><summary><h3>Formato y calidad <small>insignias de HD, 4K, HDR… en la tele y en la web</small></h3></summary>
@@ -3348,10 +3365,10 @@ document.addEventListener('click', e => {
 
 
 /* ---------- completar imágenes vacías desde TMDB (pósters, fondos, logos, reparto y miniaturas de episodios) ---------- */
-async function refillFromTmdb(btn){
+async function refillFromTmdb(btn, ids){
   if (!tmdbKey()){ toast('Falta la clave de TMDB', true); return; }
-  btn.disabled = true; let n = 0, k = 0;
-  const list = S.titles.filter(t => t.tmdbId);
+  const lab = btn.textContent; btn.disabled = true; let n = 0, k = 0;
+  const list = S.titles.filter(t => t.tmdbId && (!ids || ids.includes(t.id)));
   for (const t0 of list){
     k++; btn.textContent = `Buscando en TMDB… ${k}/${list.length}`;
     const t = JSON.parse(JSON.stringify(t0)); const serie = t.type === 'serie'; const base = (serie ? '/tv/' : '/movie/') + t.tmdbId;
@@ -3374,7 +3391,7 @@ async function refillFromTmdb(btn){
       if (ch){ await S.db.doc('titles/' + t.id).set({ ...t, updatedAt: Date.now() }); n++; }
     } catch(_){}
   }
-  btn.disabled = false; btn.textContent = 'Completar imágenes desde TMDB';
+  btn.disabled = false; btn.textContent = lab; if (S.route === 'admin' && !S.editing) rerenderPanel();
   toast(n ? `Listo: ${n} títulos completados con imágenes de TMDB.` : 'No había imágenes para completar.');
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-tmdb-refill]'); if (b && S.owner) refillFromTmdb(b); });
@@ -3504,7 +3521,7 @@ document.addEventListener('click', async e => {
 function renderSite(){
   const shut = !!S.site.closed;
   const sbLeft = sbFilesInUse().length;
-  return `<div class="panel-head"><h1>Sitio</h1></div>
+  return `<div class="panel-head"><h1>Sitio</h1>${admClassic() ? '<button class="btn btn-line btn-sm" data-adm-style="apple">Probar el otro diseño del panel</button>' : ''}</div>
     <div class="fs" style="border-color:${sbLeft ? '#e5a400' : 'var(--line-2)'}"><h3>Archivos <small>${sbLeft ? `${sbLeft} todavía en Supabase` : 'todo en Cloudflare R2'}</small></h3>
       <p class="hint" style="margin:0">Las imágenes y videos nuevos se suben siempre a Cloudflare R2. ${sbLeft ? 'Los que quedaron guardados en Supabase gastan su cupo de transferencia (si se pasa, Supabase bloquea la página): pasalos a Cloudflare con este botón.' : ''}</p>
       <div class="toolbar">${sbLeft ? '<button class="btn btn-primary" data-r2-migrate>Pasar todo a Cloudflare R2</button>' : ''}<button class="btn btn-line" data-tmdb-refill>Completar imágenes desde TMDB</button></div>
@@ -4135,7 +4152,7 @@ function morph(oldP, newP){
 function rerenderPanel(anim){
   const panel = document.getElementById('panel'); if (!panel) return render();
   const y = window.scrollY;
-  const html = S.adminTab==='catalogo' ? (S.editing && !S.quick ? renderEditor() : renderCatalog()) : S.adminTab==='banners' ? renderBanners() : S.adminTab==='sitio' ? renderSite() : S.adminTab==='filas' ? renderFrowsAdmin() : S.adminTab==='canales' ? renderLiveAdmin() : S.adminTab==='stats' ? renderStats() : S.adminTab==='colecciones' ? renderCollsAdmin() : renderTaxonomy();
+  const html = admPanelHtml(S.adminTab);
   if (anim === true || !panel.firstElementChild) panel.innerHTML = html;
   else { const tpl = document.createElement('div'); tpl.innerHTML = html; try { morph(panel, tpl); } catch { panel.innerHTML = html; } }
   hydrate(panel); bpFit(); window.scrollTo(0,y);
@@ -4177,6 +4194,7 @@ async function saveTitle(){
     await S.db.doc('titles/'+doc.id).set(doc);
     S.editing = clone(doc); S.dirty = false;
     toast(isNew ? 'Título creado' : 'Cambios guardados');
+    if (isNew && S.pedNew){ const nm = S.pedNew; S.pedNew = S.pedName = null; S.sb.from('rv_pedidos').update({ status: 'listo', title_id: doc.id }).eq('norm', nm).eq('status', 'abierto').then(prLoad, () => {}); }
     rerenderPanel();
   } catch(e){
     toast(e.code==='invalid_argument' && JSON.stringify(doc).length>250000 ? 'El título es demasiado grande. Probá con menos capítulos por temporada.' : 'No se pudo guardar: ' + (e.message||e.code), true);
@@ -4268,7 +4286,7 @@ app.addEventListener('click', async e => {
   if (d.catfilter){ S.catalogFilter = d.catfilter; document.querySelectorAll('[data-catfilter]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.catfilter===d.catfilter))); syncPillSegs(); const g=document.getElementById('catGrid'); if (g){ g.innerHTML = catalogGridHtml(); hydrate(g); g.classList.remove('grid-in'); void g.offsetWidth; g.classList.add('grid-in'); } return; }
   if (d.etab){ S.editorTab = d.etab; rerenderPanel(true); return; }
   if (d.nuevoOpen !== undefined){ S.catalogPicker = true; rerenderPanel(); return; }
-  if (d.pickerClose !== undefined){ S.qt = null; S.catalogPicker = false; if (S.quick){ S.quick = false; S.editing = null; S.dirty = false; } rerenderPanel(); return; }
+  if (d.pickerClose !== undefined){ S.qt = null; S.pedNew = S.pedName = null; S.catalogPicker = false; if (S.quick){ S.quick = false; S.editing = null; S.dirty = false; } rerenderPanel(); return; }
   if (d.quickTmdb !== undefined){ S.qt = { q: S.editing.title||'', results:[], sel:[], status: tmdbKey()?'':'Falta la clave de TMDB (Cambiar clave en el editor).' }; rerenderPanel(); setTimeout(()=>{ const i=document.getElementById('qt-q'); i?.focus(); if (i && i.value.trim()) tmdbQuickSearch(i.value.trim()); },80); return; }
   if (d.fillDesc !== undefined){ fillMissingDescriptions(true); return; }
   if (d.qtBack !== undefined){ if (S.qt?.pick){ S.qt.pick = null; } else S.qt = null; rerenderPanel(); return; }
@@ -4277,8 +4295,8 @@ app.addEventListener('click', async e => {
   if (d.qtSeasnone !== undefined){ S.qt.sel = []; rerenderPanel(); return; }
   if (d.qtPick !== undefined){ tmdbQuickPick(d.qtPick); return; }
   if (d.qtConfirm !== undefined){ const id = d.qtConfirm; const sel = S.qt.sel.slice(); S.qt = null; S.quick = false; S.catalogPicker = false; S.tmdb = { open:true, specials:false, sel }; S.editorTab = 'info'; S.openSeasons = new Set(); rerenderPanel(true); tmdbImport(+id); return; }
-  if (d.new){ S.tmdb = { open:false }; S.atv = null; S.catalogPicker = false; S.editing = blankTitle(d.new); S.quick = true; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(); rerenderPanel(); setTimeout(()=>document.getElementById('f-title')?.focus(), 120); return; }
-  if (d.edit){ S.edSeason = 0; S.edEp = null; S.tmdb = { open:false }; S.atv = null; S.enBox = null; S.editing = clone(byId(d.edit)); S.editing.cast ||= []; S.editing.seasons ||= []; S.editing.genres ||= []; S.editing.tags ||= []; S.editing.formats ||= {}; S.editing.formatsWeb ||= {}; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(S.editing.seasons.length===1 ? [0] : []); rerenderPanel(true); window.scrollTo(0,0); return; }
+  if (d.new){ S.tmdb = { open:false }; S.atv = null; S.catalogPicker = false; S.editing = blankTitle(d.new); if (S.pedName) S.editing.title = S.pedName; S.quick = true; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(); rerenderPanel(); setTimeout(()=>document.getElementById('f-title')?.focus(), 120); return; }
+  if (d.edit){ const otra = S.adminTab !== 'catalogo'; S.adminTab = 'catalogo'; if (S.cola && S.cola.ids[S.cola.i] !== d.edit) S.cola = null; S.edSeason = 0; S.edEp = null; S.tmdb = { open:false }; S.atv = null; S.enBox = null; S.editing = clone(byId(d.edit)); S.editing.cast ||= []; S.editing.seasons ||= []; S.editing.genres ||= []; S.editing.tags ||= []; S.editing.formats ||= {}; S.editing.formatsWeb ||= {}; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(S.editing.seasons.length===1 ? [0] : []); if (otra) render(); else rerenderPanel(true); window.scrollTo(0,0); return; }
   if (d.del !== undefined && d.del){ inlineConfirm(t.closest('[data-row]'), '¿Eliminar?', () => deleteTitle(d.del)); return; }
   if (d.back !== undefined){ S.editing=null; S.dirty=false; rerenderPanel(true); return; }
   if (d.save !== undefined){ saveTitle(); return; }
@@ -4625,7 +4643,7 @@ function renderFooter(){
   const sub = st.footerSub ?? '';
   const ig = safeUrl(st.instagram), tt = safeUrl(st.tiktok);
   return `<footer><div class="foot-l"><div class="foot-brand">${st.footerLogo?`<img class="foot-logo" alt="" data-img="${esc(st.footerLogo)}" hidden>`:''}${left?`<span>${esc(left)}</span>`:''}</div>${sub?`<span style="color:var(--faint)">${esc(sub)}</span>`:''}<button class="foot-link" data-dmca>DMCA</button></div>
-    <div class="foot-r"><button class="ld-lang" data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button>${ig||tt ? `<div class="social">${ig?`<a href="${esc(ig)}" target="_blank" rel="noopener" aria-label="Instagram">${ICONS.ig}</a>`:''}${tt?`<a href="${esc(tt)}" target="_blank" rel="noopener" aria-label="TikTok">${ICONS.tt}</a>`:''}</div>` : ''}</div></footer>`;
+    <div class="foot-r">${!S.av.on || !S.session ? '' : '<a class="foot-ask" href="/pedir">Pedir un título</a>'}<button class="ld-lang" data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button>${ig||tt ? `<div class="social">${ig?`<a href="${esc(ig)}" target="_blank" rel="noopener" aria-label="Instagram">${ICONS.ig}</a>`:''}${tt?`<a href="${esc(tt)}" target="_blank" rel="noopener" aria-label="TikTok">${ICONS.tt}</a>`:''}</div>` : ''}</div></footer>`;
 }
 
 app.addEventListener('submit', async e => {
@@ -5774,6 +5792,7 @@ function rvPlayer(video, o = {}){
           <div class="rvp-vol"><button class="rvp-b" data-a="mute" aria-label="Silenciar"></button><input type="range" min="0" max="1" step="0.02" value="1" aria-label="Volumen"></div>
           <button class="rvp-b" data-a="speed" aria-label="Velocidad">${I.speed}</button>
           <button class="rvp-b" data-a="cc" aria-label="Subtítulos" hidden>${I.cc}</button>
+          ${o.report ? `<button class="rvp-b" data-a="rep" aria-label="Avisar un problema" title="Avisar un problema">${REP_IC}</button>` : ''}
           <button class="rvp-b" data-a="full" aria-label="Pantalla completa"></button>
         </div>
       </div>
@@ -5904,7 +5923,7 @@ function rvPlayer(video, o = {}){
     const b=e.target.closest('[data-a]');if(!b)return;
     const a=b.dataset.a;
     if(a==='play')toggle();else if(a==='back')seek(-10);else if(a==='fwd')seek(10);else if(a==='mute')mute();
-    else if(a==='full')toggleFS();else if(a==='speed')openMenu(mSp);
+    else if(a==='full')toggleFS();else if(a==='rep')o.report();else if(a==='speed')openMenu(mSp);
     else if(a==='cc'){if(tracks.length===1)toggleCC();else openMenu(mCC)}
     else if(a==='eps')epsOpen(eps&&eps.hidden);else if(a==='epsx')epsOpen(false);
     if(e.detail)b.blur();
@@ -6001,7 +6020,7 @@ function endPlayerSession(){
   if (ready() && tid && v.duration) savePos(tid, s, e, v.currentTime, v.duration);
   rv?.destroy(); v._hls?.destroy();
 }
-function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trailer, party }){
+function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trailer, party, at }){
   const [xt, xsn, xi] = x ? String(x).split(':') : [];
   const t = tid ? byId(tid) : xt ? byId(xt) : null;
   if (!trailer && !S.session && S.sb){ openAuth({ reason:'watch', href: t ? watchHref(t, season, episode, x ? { s: xsn, i: xi } : null) : '/', tid: tid || '', s: season ?? '', e: episode ?? '', x: x || '' }); return; }
@@ -6088,7 +6107,8 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
       bg: safeUrl(t?.playerBg) || safeUrl(t?.backdrop) || safeUrl(t?.bannerImage) || safeUrl(t?.poster),
       line: sub, desc: (curEp ? curEp.e.description : xe ? xe.description : t?.description) || '',
       mid: t ? `<b>${esc(t.title || '')}</b>${trailer ? ' · Tráiler' : isEp ? ' · T' + esc(season) + ':E' + esc(episode) : x ? ' · Extra' : ''}` : '',
-      resumeAt: posResumable(saved) ? saved.t : 0, skips,
+      resumeAt: at || (posResumable(saved) ? saved.t : 0), skips,
+      report: t && !trailer && S.av.on ? () => repOpen({ tid: t.id, s: season, e: episode, x, video: v }) : null,
       next: nx ? { s: nx.s.number, e: nx.e.number } : null,
       epsTitle: curSeason ? (curSeason.title ? curSeason.title : 'Temporada ' + curSeason.number) : '',
       eps: curSeason ? (curSeason.episodes || []).map(e => ({ s: curSeason.number, n: e.number, title: e.title, dur: e.duration, desc: e.description, thumb: safeUrl(e.thumb),
@@ -6096,7 +6116,8 @@ function openPlayer({ url, tid, s: season, e: episode, x, direct, restart, trail
     });
     let isReady = false;
     v.addEventListener('loadedmetadata', () => {
-      if (posResumable(saved) && v.duration && saved.t < v.duration - 45) v.currentTime = saved.t;
+      if (at && at < v.duration) v.currentTime = at;
+      else if (posResumable(saved) && v.duration && saved.t < v.duration - 45) v.currentTime = saved.t;
       isReady = true;
     }, { once:true });
     const save = () => { if (isReady && tid && !trailer && v.duration) savePos(tid, season, episode, v.currentTime, v.duration); };
@@ -7126,7 +7147,7 @@ function routeFromPath(){
   if (parts.length === 2 && parts[0] === 'persona'){ S.personSlug = parts[1]; return 'persona'; }
   if (parts.length === 2 && parts[0] === 'coleccion'){ S.collSlug = parts[1]; return 'coleccion'; }
   if (parts.length === 2 && (parts[0] === 'serie' || parts[0] === 'pelicula')){ S.titleKind = parts[0]; S.titleSlug = parts[1]; return 'title'; }
-  if (parts.length === 1 && ['series','peliculas','admin','mi-lista','activar','en-vivo','buscar'].includes(parts[0])) return parts[0];
+  if (parts.length === 1 && ['series','peliculas','admin','mi-lista','activar','en-vivo','buscar','proximamente','pedir'].includes(parts[0])) return parts[0];
   return 'home';
 }
 function currentTitleId(){
@@ -7136,7 +7157,7 @@ function currentTitleId(){
 function onRoute(){
   const r = routeFromPath();
   if (r !== 'party' && WP.code){ wpTeardown(); WP.code = ''; WP.view = ''; WP.room = null; }
-  S.route = r; S.genre=''; S.tpTab=''; S.tpSeason=0; if (r === 'series' || r === 'peliculas') S.br = { q: '', genre: '', dec: '', sort: '' };
+  if (r !== S.route) S.cola = null; S.route = r; S.genre=''; S.tpTab=''; S.tpSeason=0; if (r === 'series' || r === 'peliculas') S.br = { q: '', genre: '', dec: '', sort: '' };
   if (r !== 'buscar'){ S.q=''; document.getElementById('q').value=''; }
   render(); window.scrollTo(0,0);
 }
@@ -7157,6 +7178,404 @@ window.addEventListener('popstate', () => {
   if (S.playerOpen){ closePlayer(true); return; }
   onRoute();
 });
+/* =====================================================================
+   Estrenos con fecha, avisos, reportes, pedidos, frases y las pantallas
+   nuevas del panel (Resumen, Catálogo en lista, Página de inicio, Pedidos)
+   ===================================================================== */
+const MES_ES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+function fechaDe(t){
+  if (/^\d{4}-\d\d-\d\d$/.test(t.releaseAt || '')) return t.releaseAt;
+  const m = String(t.releaseDate || '').trim().toLowerCase().match(/^(\d{1,2})\s+(?:de\s+)?([a-z]+)(?:\s+(?:de\s+)?(\d{4}))?$/); if (!m) return '';
+  const mi = MES_ES.indexOf(m[2] === 'setiembre' ? 'septiembre' : m[2]); if (mi < 0) return '';
+  const now = new Date(); let y = +m[3] || now.getFullYear();
+  if (!m[3] && new Date(y, mi, +m[1]) - now < -150 * 864e5) y++;
+  return `${y}-${String(mi + 1).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+}
+const fechaTexto = iso => { const [, m, d] = iso.split('-'); return `${+d} de ${MES_ES[+m - 1]}`; };
+function fechaLarga(iso, week){
+  const en = !!(window.RVI18N && RVI18N.en);
+  const s = new Date(iso + 'T12:00:00').toLocaleDateString(en ? 'en-US' : 'es-AR', { ...(week ? { weekday: 'long' } : {}), day: 'numeric', month: 'long' }).replace(/^([a-záéíóú]+),/, '$1');
+  return s[0].toUpperCase() + s.slice(1);
+}
+
+/* ---------- Próximamente (/proximamente) ---------- */
+function avBtn(id, big){
+  if (!S.av.on) return '';
+  const on = S.av.mine.has(id);
+  return `<button class="px-b${big ? ' big' : ''}${on ? ' on' : ''}" data-avisame="${esc(id)}" aria-pressed="${on}">${on ? 'Te avisamos' : big ? 'Avisame cuando salga' : 'Avisame'}</button>`;
+}
+function renderSoonPage(){
+  const list = published().filter(isSoon), hoy = hoyAr();
+  const dated = list.map(t => ({ t, d: fechaDe(t) })).filter(x => x.d && x.d >= hoy).sort((a, b) => a.d < b.d ? -1 : 1);
+  const head = dated.find(x => x.t.backdrop || x.t.bannerImage || x.t.thumbWide), ids = new Set(dated.map(x => x.t.id));
+  const free = list.filter(t => !ids.has(t.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const tile = (t, sub) => { const img = t.thumbWide || t.backdrop || t.bannerImage || t.poster || '';
+    return `<div class="px-t"><a href="${esc(titlePath(t))}" aria-label="${esc(t.title)}"><span class="px-i" ${img ? `data-src="${esc(img)}"` : ''}></span></a><div class="px-r"><span class="px-n"><b>${esc(t.title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${avBtn(t.id)}</div></div>`; };
+  const rest = dated.filter(x => x !== head);
+  return mobileChips('proximamente') + `<main class="px">
+    ${head ? `<section class="px-hero"><span class="px-bg" data-src="${esc(head.t.backdrop || head.t.bannerImage || head.t.thumbWide)}"></span><span class="px-sh"></span>
+      <div class="px-ct">${head.t.logo ? `<a href="${esc(titlePath(head.t))}"><img class="px-logo" alt="${esc(head.t.title)}" data-img="${esc(head.t.logo)}" hidden><strong class="logo-fallback" hidden>${esc(head.t.title)}</strong></a>` : `<a class="px-name" href="${esc(titlePath(head.t))}">${esc(head.t.title)}</a>`}
+        <h1>${head.d === hoy ? 'Hoy' : esc(fechaLarga(head.d, true))}</h1>${head.t.description ? `<p>${esc(head.t.description)}</p>` : ''}${avBtn(head.t.id, true)}</div></section>` : '<div class="px-solo"><h1>Próximamente</h1></div>'}
+    ${rest.length ? `<section class="px-s"><h2>Con fecha</h2><div class="px-g">${rest.map(x => tile(x.t, x.d === hoy ? 'Hoy' : fechaLarga(x.d))).join('')}</div></section>` : ''}
+    ${free.length ? `<section class="px-s"><h2>Todavía sin fecha</h2><div class="px-g">${free.map(t => tile(t)).join('')}</div></section>` : ''}
+    ${!list.length ? '<p class="empty-note" style="padding:0 var(--gutter)">Por ahora no hay estrenos anunciados.</p>' : ''}
+  </main>`;
+}
+
+/* ---------- avisos de cada cuenta (tablas rv_* · supabase/13-pedidos-y-reportes.sql) ---------- */
+S.av = { on: null, top: [], mine: new Set(), notices: [] };
+const listoParaVer = t => !!t && t.status !== 'borrador' && !isSoon(t) && !!watchLink(t);
+async function avLoad(){
+  if (!S.sb) return;
+  const redraw = () => { avDraw(); if (S.route === 'proximamente' || S.route === 'pedir'){ const y = scrollY; render(); scrollTo(0, y); } };
+  const { data, error } = await S.sb.rpc('rv_pedidos_top');
+  if (error){ if (/rv_pedidos_top|PGRST202|404/i.test((error.code || '') + ' ' + (error.message || ''))) S.av.on = false; redraw(); return; }
+  S.av.on = true; S.av.top = data || []; S.av.mine = new Set(); S.av.notices = [];
+  if (S.session){
+    const me = S.session.user.id;
+    const [a, p, r] = await Promise.all([S.sb.from('rv_avisame').select('title_id').eq('user_id', me), S.sb.from('rv_pedidos').select('id,name,norm,title_id').eq('user_id', me).eq('seen', false).neq('status', 'no'), S.sb.from('rv_reportes').select('id,title_id,season,episode,kind').eq('user_id', me).eq('status', 'listo').eq('seen', false)]);
+    S.av.mine = new Set((a.data || []).map(x => x.title_id));
+    const N = [];
+    for (const id of S.av.mine){ const t = byId(id); if (listoParaVer(t)) N.push({ k: 'avisame', id, t, txt: `Ya podés ver ${t.title}` }); }
+    for (const x of p.data || []){ const t = x.title_id ? byId(x.title_id) : published().find(z => srchNorm(z.title) === x.norm); if (listoParaVer(t)) N.push({ k: 'pedido', id: x.id, t, txt: `Lo pediste y ya está: ${t.title}` }); }
+    for (const x of r.data || []){ const t = byId(x.title_id); if (t) N.push({ k: 'reporte', id: x.id, t, s: x.season, e: x.episode, txt: `Ya lo arreglamos: ${t.title}${x.season != null ? ` T${x.season}:E${x.episode}` : ''}` }); }
+    S.av.notices = N;
+  }
+  redraw();
+}
+function avDraw(){
+  let b = document.getElementById('avBox'); const n = S.av.notices[0];
+  if (!n || S.route === 'admin' || S.playerOpen){ b?.remove(); return; }
+  if (!b){ b = document.createElement('div'); b.id = 'avBox'; b.setAttribute('role', 'status'); document.body.appendChild(b); }
+  b.innerHTML = `<span>${esc(n.txt)}</span><a href="${esc(titlePath(n.t))}" data-av-go>Ver</a><button data-av-x aria-label="Cerrar este aviso">✕</button>`;
+}
+async function avSeen(){
+  const n = S.av.notices.shift(); avDraw(); if (!n) return;
+  if (n.k === 'avisame'){ S.av.mine.delete(n.id); await S.sb.from('rv_avisame').delete().eq('user_id', S.session.user.id).eq('title_id', n.id); }
+  else await S.sb.rpc('rv_visto', { que: n.k, fila: n.id });
+}
+async function avToggle(id){
+  if (!S.session){ openAuth({ reason: 'list' }); return; }
+  const on = S.av.mine.has(id), q = S.sb.from('rv_avisame');
+  const { error } = on ? await q.delete().eq('user_id', S.session.user.id).eq('title_id', id) : await q.insert({ title_id: id });
+  if (error && error.code !== '23505'){ toast('No se pudo guardar. Probá de nuevo en un momento.', true); return; }
+  if (on) S.av.mine.delete(id); else S.av.mine.add(id);
+  document.querySelectorAll(`[data-avisame="${CSS.escape(id)}"]`).forEach(b => { b.outerHTML = avBtn(id, b.classList.contains('big')); });
+  if (!on) toast('Te avisamos acá cuando se pueda ver');
+}
+
+/* ---------- pedir un título (/pedir) ---------- */
+function pedirList(){
+  const top = S.av.top;
+  return top.length ? `<h2>Lo más pedido</h2>${top.map(x => `<div class="pd-r"><span><b>${esc(x.name)}</b><small>${x.n} persona${+x.n === 1 ? '' : 's'}</small></span><button class="px-b${x.mine ? ' on' : ''}" data-pedir="${esc(x.name)}" ${x.mine ? 'disabled' : ''}>${x.mine ? 'Pedido' : 'Yo también'}</button></div>`).join('')}` : '';
+}
+function renderPedir(){
+  return `<main class="pd"><h1>¿Qué querés ver?</h1>${S.av.on === false ? '<p class="empty-note">Los pedidos todavía no están activados.</p>' : `
+    <form data-pedir-form><input id="pdq" maxlength="90" autocomplete="off" placeholder="Nombre de la serie o película" aria-label="Nombre de la serie o película"><button class="px-b" type="submit">Pedir</button></form>
+    <p class="pd-m" id="pdMsg" role="status"></p><div id="pdList">${pedirList()}</div><p class="pd-n">Cuando esté en Reality Vault te aparece un aviso al entrar.</p>`}</main>`;
+}
+async function pedir(name){
+  name = name.trim().replace(/\s+/g, ' '); const norm = srchNorm(name), msg = document.getElementById('pdMsg');
+  if (norm.length < 2) return;
+  const ya = published().find(t => srchNorm(t.title) === norm);
+  if (ya){ if (msg) msg.innerHTML = `<a href="${esc(titlePath(ya))}">${esc(ya.title)}</a> <span>ya está en Reality Vault.</span>`; return; }
+  if (!S.session){ openAuth({ reason: 'list' }); return; }
+  const { error } = await S.sb.from('rv_pedidos').insert({ name, norm });
+  if (error && error.code !== '23505'){ toast(/tope/.test(error.message || '') ? 'Llegaste al máximo de pedidos por hoy.' : 'No se pudo guardar. Probá de nuevo en un momento.', true); return; }
+  toast(error ? 'Ya lo habías pedido' : 'Anotado, gracias');
+  const { data } = await S.sb.rpc('rv_pedidos_top'); if (data) S.av.top = data;
+  const i = document.getElementById('pdq'), l = document.getElementById('pdList'); if (i) i.value = ''; if (msg) msg.textContent = ''; if (l) l.innerHTML = pedirList();
+}
+
+/* ---------- avisar un problema (botón del reproductor) ---------- */
+const REP_K = ['No se escucha', 'Subtítulos corridos', 'Se corta o no carga', 'Es otro video', 'Otra cosa'];
+const REP_IC = '<svg viewBox="0 0 24 24"><path d="M6 21V4M6 4.6c4-2.4 7 2.2 12 0v9c-5 2.2-8-2.4-12 0"/></svg>';
+function repOpen(o){
+  document.getElementById('repBox')?.remove();
+  const v = o.video, was = v && !v.paused; v?.pause();
+  const at = Math.round(v?.currentTime || 0), t = byId(o.tid); let k = -1;
+  const b = document.createElement('div'); b.id = 'repBox';
+  const sub = `${t?.title || ''}${o.s !== '' && o.s != null && !o.x ? ` T${o.s}:E${o.e}` : ''}`;
+  const draw = () => { b.innerHTML = `<div class="rep" role="dialog" aria-modal="true" aria-label="Avisar un problema"><button class="rep-x" data-x aria-label="Cerrar">✕</button><h2>¿Qué pasa con este video?</h2><p data-noi18n>${esc(sub)}</p>
+    <div role="group" aria-label="Problema">${REP_K.map((n, i) => `<button class="rep-o" data-k="${i}" aria-pressed="${i === k}"><span>${n}</span><i></i></button>`).join('')}</div>
+    ${k === 4 ? '<textarea id="repNote" maxlength="400" rows="2" placeholder="Contanos qué pasa" aria-label="Contanos qué pasa"></textarea>' : ''}
+    <small>Mandamos también el minuto y el aparato que usás.</small><button class="px-b rep-s" data-s ${k < 0 ? 'disabled' : ''}>Enviar</button></div>`; };
+  const close = () => { b.remove(); if (was) v.play().catch(() => {}); };
+  draw(); (document.fullscreenElement || document.body).appendChild(b); b.querySelector('.rep-o').focus();
+  b.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') close(); });
+  b.addEventListener('click', async e => {
+    e.stopPropagation(); const el = e.target.closest('button');
+    if (e.target === b || el?.dataset.x !== undefined){ close(); return; }
+    if (el?.dataset.k){ k = +el.dataset.k; draw(); (b.querySelector('#repNote') || b.querySelector(`[data-k="${k}"]`)).focus(); return; }
+    if (el?.dataset.s === undefined || k < 0) return;
+    el.disabled = true; const note = b.querySelector('#repNote')?.value.trim() || '';
+    const num = x => x === '' || x == null || isNaN(+x) ? null : +x;
+    const { error } = await S.sb.from('rv_reportes').insert({ title_id: o.tid, season: o.x ? null : num(o.s), episode: o.x ? null : num(o.e), kind: REP_K[k], note: (o.x ? 'En un extra. ' : '') + note, at_sec: at, device: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'web, celular' : 'web, compu' });
+    close(); toast(error ? (/tope/.test(error.message || '') ? 'Ya mandaste varios avisos hoy.' : 'No se pudo enviar. Probá de nuevo en un momento.') : 'Gracias, ya nos llegó. Te avisamos cuando esté arreglado.', !!error);
+  });
+}
+
+/* ---------- buscar por frase (api/frases.js) ---------- */
+S.fr = { q: '', busy: false, data: null, i: 0 };
+const tmMin = s => { const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(Math.floor(s % 60)).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+function frMark(line, q){
+  const A = { a: 'aáàâä', e: 'eéèêë', i: 'iíìîï', o: 'oóòôö', u: 'uúùûü', n: 'nñ' };
+  const qs = srchNorm(q).replace(/ /g, ''); if (!qs) return esc(line);
+  let m = null; try { m = new RegExp([...qs].map(c => `[${A[c] || c}]`).join('[^\\p{L}\\p{N}]*'), 'iu').exec(line); } catch (_) {}
+  return m ? esc(line.slice(0, m.index)) + '<b>' + esc(m[0]) + '</b>' + esc(line.slice(m.index + m[0].length)) : esc(line);
+}
+function frInfo(x){
+  const t = byId(x.t); if (!t) return null;
+  const ep = x.s != null ? flatEpisodes(t).find(z => +z.s.number === x.s && +z.e.number === x.e)?.e : null;
+  return { t, ep, img: safeUrl(ep?.thumb) || safeUrl(t.backdrop) || safeUrl(t.thumbWide) || safeUrl(t.poster) || '', cod: x.s != null ? `T${x.s}:E${x.e}` : '' };
+}
+function frHtml(){
+  const f = S.fr; if (!f.q || srchNorm(S.q) !== f.q) return '';
+  if (f.busy) return '<p class="fr-w">Buscando en los subtítulos…</p>';
+  const L = (f.data?.scenes || []).map(x => ({ x, i: frInfo(x) })).filter(z => z.i); if (!L.length) return '';
+  const k = Math.min(f.i, L.length - 1), c = L[k], n = Math.max(f.data.n, L.length);
+  return `<h2 class="sr-h">${n === 1 ? 'Lo dicen en 1 escena' : `Lo dicen en ${n} escenas`}</h2><div class="fr">
+    <div class="fr-a"><div class="fr-i"><span ${c.i.img ? `data-src="${esc(c.i.img)}"` : ''}></span><p data-noi18n>${esc(c.x.line)}</p></div>
+      <div class="fr-f"><div data-noi18n><strong>${esc(c.i.t.title)}</strong><small>${esc([c.i.cod, c.i.ep?.title].filter(Boolean).join('. '))}</small></div><button class="px-b" data-fr-play="${k}">Ver desde ${tmMin(c.x.at)}</button></div></div>
+    <div class="fr-l">${L.map((z, i) => `<button data-fr="${i}" aria-pressed="${i === k}"><span class="fr-t" ${z.i.img ? `data-src="${esc(z.i.img)}"` : ''}></span><span data-noi18n><q>${frMark(z.x.line, S.q)}</q><small>${esc([z.i.t.title, z.i.cod, tmMin(z.x.at)].filter(Boolean).join(', '))}</small></span></button>`).join('')}</div></div>`;
+}
+function frDraw(){ const b = document.getElementById('srFr'); if (!b) return; b.innerHTML = frHtml(); hydrate(b); }
+function frRun(){
+  clearTimeout(S.frT); const q = srchNorm(S.q);
+  if (q === S.fr.q && (S.fr.data || S.fr.busy)) return;
+  S.fr = { q: '', busy: false, data: null, i: 0 }; frDraw();
+  if (q.replace(/ /g, '').length < 4) return;
+  S.frT = setTimeout(async () => {
+    S.fr = { q, busy: true, data: null, i: 0 }; frDraw();
+    let d = null; try { const r = await fetch(`/api/frases?q=${encodeURIComponent(q)}&lang=${window.RVI18N && RVI18N.en ? 'en' : 'es'}`); if (r.ok) d = await r.json(); } catch (_) {}
+    if (S.fr.q !== q) return;
+    S.fr = { q, busy: false, data: d || { n: 0, scenes: [] }, i: 0 }; frDraw();
+  }, 600);
+}
+const pedirHint = () => !S.av.on ? '' : '<p class="sr-ask">¿No está lo que buscás? <a href="/pedir">Pedilo</a></p>';
+
+document.addEventListener('submit', e => { if (e.target.matches('[data-pedir-form]')){ e.preventDefault(); pedir(document.getElementById('pdq').value); } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-avisame],[data-pedir],[data-av-x],[data-av-go],[data-fr],[data-fr-play]'); if (!b) return; const d = b.dataset;
+  if (d.avisame) avToggle(d.avisame);
+  else if (d.pedir) pedir(d.pedir);
+  else if (d.avX !== undefined || d.avGo !== undefined) avSeen();
+  else if (d.fr){ S.fr.i = +d.fr; frDraw(); if (innerWidth < 900) document.getElementById('srFr').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  else if (d.frPlay){ const x = (S.fr.data?.scenes || []).filter(z => frInfo(z))[+d.frPlay]; if (x) openPlayer({ tid: x.t, s: x.s ?? '', e: x.e ?? '', at: Math.max(1, x.at - 2) }); }
+});
+
+/* ---------- panel: qué le falta a cada título ---------- */
+const conVideo = t => t.type === 'serie' ? (t.seasons || []).some(s => (s.episodes || []).some(e => safeUrl(e.url))) : !!safeUrl(t.url);
+const epsDe = t => t.type === 'serie' ? (t.seasons || []).flatMap(s => (s.episodes || []).map(e => ({ s, e }))) : [];
+const sinSubs = t => t.type === 'serie' ? epsDe(t).filter(x => safeUrl(x.e.url) && !(x.e.subs || x.e.subsEn || '').trim()).length : safeUrl(t.url) && !(t.subs || t.subsEn || '').trim() ? 1 : 0;
+const esPub = t => t.status !== 'borrador', marcaPronto = t => t.availability === 'proximamente';
+const PEND = {
+  sinvideo: ['Publicados sin video', t => esPub(t) && !isSoon(t) && !conVideo(t)],
+  prontocon: ['En Próximamente y ya con video', t => esPub(t) && marcaPronto(t) && conVideo(t) && !(fechaDe(t) >= hoyAr()) && !relReady(t)],
+  sinmini: ['Sin miniatura', t => esPub(t) && !t.thumbWide],
+  sinlogo: ['Sin logo', t => esPub(t) && !t.logo],
+  sinsubs: ['Con video y sin subtítulos', t => esPub(t) && sinSubs(t) > 0],
+  sindesc: ['Capítulos sin descripción', t => esPub(t) && epsDe(t).some(x => !(x.e.description || '').trim())],
+  algo: ['Con algo pendiente', t => esPub(t) && falta(t).length > 0],
+  pronto: ['Próximamente', t => esPub(t) && marcaPronto(t)],
+  borrador: ['Borradores', t => !esPub(t)]
+};
+function falta(t){
+  const f = [], n = sinSubs(t);
+  if (!conVideo(t) && (!isSoon(t) || fechaDe(t))) f.push('Video');
+  if (!t.thumbWide) f.push('Miniatura');
+  if (!t.logo) f.push('Logo');
+  if (!t.poster) f.push('Póster');
+  if (!t.backdrop) f.push('Fondo');
+  if (!(t.description || '').trim()) f.push('Descripción');
+  if (n) f.push(t.type === 'serie' ? `Subtítulos en ${n} cap.` : 'Subtítulos');
+  return f;
+}
+const pendDe = k => S.titles.filter(PEND[k][1]);
+function renderResumen(){
+  const pub = S.titles.filter(esPub), ok = pub.filter(t => !falta(t).length).length, names = l => { const a = l.slice(0, 3).map(t => t.title); return a.join(', ') + (l.length > 3 ? ` y ${l.length - 3} más` : ''); };
+  const th = l => `<span class="rs-th">${l.slice(0, 2).map(t => { const i = t.thumbWide || t.backdrop || t.poster; return i ? `<i data-src="${esc(i)}"></i>` : ''; }).join('')}</span>`;
+  const row = (k, n, title, d, btns, hot) => { const l = pendDe(k); return l.length ? `<div class="rs-r"><b class="${hot ? 'hot' : ''}">${n ?? l.length}</b><div class="rs-t"><h3>${title}</h3><p>${d(l)}</p></div>${th(l)}<div class="rs-a">${btns}</div></div>` : ''; };
+  const ver = (k, l, p) => `<button class="btn ${p ? 'btn-primary' : 'btn-line'}" data-pend="${k}" ${p ? 'data-all' : ''}>${l}</button>`, cola = (k, tab) => `<button class="btn btn-line" data-cola="${k}" data-tabx="${tab}">Una por una</button>`, tm = k => `<button class="btn btn-line" data-tmdb-pend="${k}">Buscar en TMDB</button>`;
+  const nSub = pendDe('sinsubs').reduce((a, t) => a + sinSubs(t), 0), nDesc = pendDe('sindesc').reduce((a, t) => a + epsDe(t).filter(x => !(x.e.description || '').trim()).length, 0);
+  const rows = row('sinvideo', null, 'Publicados sin video', l => `${esc(names(l))}. Aparecen en la página, pero no se pueden mirar.`, ver('sinvideo', 'Resolver', 1), 1)
+    + row('prontocon', null, 'Dicen “Próximamente” y ya tienen video', l => esc(names(l)), ver('prontocon', 'Resolver', 1), 1)
+    + row('sinmini', null, 'Sin miniatura', () => 'En las tarjetas se ve la foto de fondo, sin el título.', tm('sinmini') + cola('sinmini', 'imagenes'))
+    + row('sinlogo', null, 'Sin logo', () => 'La ficha muestra el título escrito en vez del logo.', tm('sinlogo') + cola('sinlogo', 'imagenes'))
+    + row('sinsubs', nSub, 'Videos sin subtítulos', l => esc(names(l)), cola('sinsubs', 'contenido'))
+    + row('sindesc', nDesc, 'Capítulos sin descripción', l => esc(names(l)), cola('sindesc', 'contenido'));
+  const hoy = hoyAr(), est = S.titles.filter(t => esPub(t) && isSoon(t)).map(t => ({ t, d: fechaDe(t) })), con = est.filter(x => x.d && x.d >= hoy).sort((a, b) => a.d < b.d ? -1 : 1), sin = est.filter(x => !x.d), venc = est.filter(x => x.d && x.d < hoy);
+  const eRow = (x, txt, hot) => { const i = x.t.thumbWide || x.t.backdrop || x.t.poster; return `<button class="rs-e" data-edit="${esc(x.t.id)}"><i ${i ? `data-src="${esc(i)}"` : ''}></i><span><b>${esc(x.t.title)}</b><small class="${hot ? 'hot' : ''}">${txt}</small></span></button>`; };
+  const rep = repGroups();
+  return `<div class="panel-head rs-h"><h1>Qué falta hoy</h1><p>${esc(fechaLarga(hoy, true))}. ${ok} de los ${pub.length} títulos publicados están completos.</p></div>
+    <div class="rs"><section class="fs rs-l">${rows || '<p class="empty-note" style="padding:20px 0">Está todo completo.</p>'}</section>
+    <div class="rs-s"><section class="fs"><h3>Estrenos</h3>
+      ${venc.map(x => eRow(x, `La fecha ya pasó (${fechaTexto(x.d)})${conVideo(x.t) ? '' : ' y falta el video'}`, 1)).join('')}${con.map(x => eRow(x, `${x.d === hoy ? 'Hoy' : esc(fechaLarga(x.d, true))}${conVideo(x.t) ? '' : ', falta el video'}`, x.d === hoy && !conVideo(x.t))).join('')}
+      <p class="hint">${sin.length ? `Hay ${sin.length} título${sin.length === 1 ? '' : 's'} en Próximamente sin una fecha exacta. ` : ''}Con fecha y video cargados, se habilitan solos ese día.</p>${sin.length ? ver('pronto', 'Poner fechas') : ''}</section>
+    <section class="fs"><h3>Lo que avisó la gente</h3>${S.av.on === false ? '<p class="hint">Falta activar los pedidos y reportes, una sola vez.</p>' : rep.length ? rep.slice(0, 3).map(g => `<p class="rs-p"><b>${esc(g.kind)}</b><span>${esc(g.name)}, ${g.n} persona${g.n === 1 ? '' : 's'}</span></p>`).join('') : '<p class="hint">No hay problemas avisados.</p>'}
+      <button class="btn btn-line" data-tab="pedidos">Ver pedidos y reportes</button></section></div></div>`;
+}
+
+/* ---------- panel: catálogo en lista, con cambios en grupo ---------- */
+S.catSel = new Set(); S.catPend = '';
+S.catView = (() => { try { return localStorage.getItem('rv.cat.view') || 'lista'; } catch (_) { return 'lista'; } })();
+function catListHtml(){
+  const list = catalogList(), sel = S.catSel;
+  for (const id of [...sel]) if (!byId(id)) sel.delete(id);
+  if (!list.length) return `<p class="empty-note" style="padding:20px 0">${S.titles.length ? 'Ningún título coincide con el filtro.' : 'El catálogo está vacío. Empezá con “Nuevo”.'}</p>`;
+  const all = list.every(t => sel.has(t.id)), gs = [...new Set([...S.titles.flatMap(t => t.genres || []), ...GENRE_SUGGEST])].sort((a, b) => a.localeCompare(b, 'es'));
+  const cap = t => { const E = epsDe(t); return t.type === 'serie' ? `${E.filter(x => safeUrl(x.e.url)).length} de ${E.length}` : safeUrl(t.url) ? 'Cargado' : 'Sin video'; };
+  return `<div class="cl-w"><table class="cl"><thead><tr><th><button class="cl-c" data-cl-all aria-pressed="${all}" aria-label="Elegir todos"><i></i></button></th><th>Título</th><th>Estado</th><th class="cl-v">Video</th><th class="cl-f">Falta</th></tr></thead><tbody>${list.map(t => { const f = falta(t), d = fechaDe(t), i = t.thumbWide || t.backdrop || t.poster;
+    return `<tr class="${sel.has(t.id) ? 'on' : ''}"><td><button class="cl-c" data-cl="${esc(t.id)}" aria-pressed="${sel.has(t.id)}" aria-label="Elegir ${esc(t.title || '')}"><i></i></button></td>
+      <td><button class="cl-t" data-edit="${esc(t.id)}"><span class="cl-i" ${i ? `data-src="${esc(i)}"` : ''}></span><span><b>${esc(t.title || 'Sin título')}</b><small>${esc([t.type === 'serie' ? 'Serie' : 'Película', t.year].filter(Boolean).join(', '))}</small></span></button></td>
+      <td class="${!esPub(t) ? 'dr' : marcaPronto(t) && isSoon(t) ? 'so' : ''}">${!esPub(t) ? 'Borrador' : isSoon(t) ? 'Próximamente' : 'Publicado'}${esPub(t) && isSoon(t) && d ? `<small>${fechaTexto(d)}</small>` : ''}</td>
+      <td class="cl-v">${cap(t)}</td><td class="cl-f">${f.length ? esc(f.join(', ')) : '<span class="mut">Nada</span>'}</td></tr>`; }).join('')}</tbody></table></div>
+    ${sel.size ? `<div class="cl-bar"><b>${sel.size} elegido${sel.size === 1 ? '' : 's'}</b>
+      <button class="btn btn-primary btn-sm" data-bulk="pub">Publicar</button><button class="btn btn-line btn-sm" data-bulk="bor">Pasar a borrador</button><button class="btn btn-line btn-sm" data-bulk="disp">Dejar disponible</button><button class="btn btn-line btn-sm" data-bulk="pronto">Próximamente</button>
+      <label class="cl-d">Fecha de estreno <input type="date" data-bulk-date min="${hoyAr()}"></label>
+      <select class="select" data-bulk-genre aria-label="Agregar género"><option value="">Agregar género</option>${gs.map(g => `<option>${esc(g)}</option>`).join('')}</select>
+      ${(S.colls || []).length ? `<select class="select" data-bulk-coll aria-label="Sumar a una colección"><option value="">Sumar a una colección</option>${S.colls.map(c => `<option value="${esc(c.id)}">${esc(c.name || 'Sin nombre')}</option>`).join('')}</select>` : ''}
+      <button class="btn btn-line btn-sm" data-bulk="tmdb">Completar con TMDB</button><button class="btn btn-line btn-sm cl-z" data-bulk="nada">Limpiar</button></div>` : ''}`;
+}
+function catPendHtml(){
+  const K = ['algo', 'pronto', 'borrador'], cur = S.catPend;
+  return `<div class="cl-p"><button data-pend="" aria-pressed="${!cur}">Todos</button>${K.map(k => `<button data-pend="${k}" aria-pressed="${cur === k}">${PEND[k][0]}</button>`).join('')}${cur && !K.includes(cur) ? `<button data-pend="" aria-pressed="true">${PEND[cur][0]} ✕</button>` : ''}
+    <span class="cl-sp"></span><button data-tab="etiquetas">Géneros y etiquetas</button><button data-cat-view="${S.catView === 'lista' ? 'grid' : 'lista'}">${S.catView === 'lista' ? 'Ver pósters' : 'Ver en lista'}</button></div>`;
+}
+function catRefresh(){
+  const g = document.getElementById('catGrid'); if (!g) return;
+  const tpl = document.createElement('div'); tpl.innerHTML = catalogGridHtml(); try { morph(g, tpl); } catch { g.innerHTML = tpl.innerHTML; } hydrate(g);
+}
+async function bulk(fn, msg){
+  const ids = [...S.catSel]; let n = 0, bad = 0;
+  document.querySelectorAll('.cl-bar button,.cl-bar select,.cl-bar input').forEach(x => x.disabled = true);
+  for (const id of ids){
+    const raw = (RAW.titles || []).find(t => t.id === id) || byId(id), p = raw && fn(raw); if (!p) continue;
+    try { await S.db.doc('titles/' + id).update({ ...p, updatedAt: Date.now() }); Object.assign(raw, p); const v = byId(id); if (v && v !== raw) Object.assign(v, p); n++; } catch (_) { bad++; }
+  }
+  toast(bad ? `${n} listos y ${bad} no se pudieron guardar.` : n ? `${msg} (${n})` : 'No había nada para cambiar.', !!bad); rerenderPanel();
+}
+const ponerFecha = iso => ({ availability: 'proximamente', releaseAt: iso, releaseDate: iso ? fechaTexto(iso) : '' });
+
+/* ---------- panel: recorrer títulos uno por uno ---------- */
+function colaBar(){
+  const q = S.cola; if (!q || !S.editing || S.editing.id !== q.ids[q.i]) return '';
+  return `<div class="cola"><b>${esc(PEND[q.k][0])}: ${q.i + 1} de ${q.ids.length}</b><button class="btn btn-primary btn-sm" data-cola-n="1">${q.i + 1 < q.ids.length ? 'Guardar y seguir' : 'Guardar y terminar'}</button>${q.i + 1 < q.ids.length ? '<button class="btn btn-line btn-sm" data-cola-n="0">Saltear</button>' : ''}<button class="btn btn-line btn-sm" data-cola-n="x">Salir</button></div>`;
+}
+function colaGo(){
+  const q = S.cola; S.adminTab = 'catalogo'; S.catalogFilter = 'todo';
+  const id = q.ids[q.i], t = byId(id); if (!t){ S.cola = null; S.editing = null; S.adminTab = 'resumen'; render(); return; }
+  const b = document.createElement('button'); b.dataset.edit = id; b.hidden = true; app.appendChild(b); S.editing = null; b.click(); b.remove();
+  S.editorTab = q.tab;
+  if (t.type === 'serie' && q.tab === 'contenido'){ const m = q.k === 'sinsubs' ? e => safeUrl(e.url) && !(e.subs || e.subsEn || '').trim() : e => !(e.description || '').trim(); const si = S.editing.seasons.findIndex(s => (s.episodes || []).some(m)); if (si >= 0) S.edSeason = si; }
+  render(); scrollTo(0, 0);
+}
+
+/* ---------- panel: Página de inicio ---------- */
+const HOME_SEC = [['hero', 'Banner principal'], ['cont', 'Seguir viendo', 'Automática, distinta para cada perfil'], ['top10', 'Top 10 de la semana', 'Automática'], ['rec', 'Recomendado', 'Automática, distinta para cada perfil'], ['list', 'Mi lista', 'Lo que guardó cada perfil'], ['feat', 'Destacados', 'Los títulos con la marca Destacado'], ['new', 'Novedades', 'Lo último que subiste'], ['series', 'Series'], ['movies', 'Películas'], ['genres', 'Géneros', 'Tres filas que van rotando']];
+const INI_TABS = [['inicio', 'Orden'], ['banners', 'Banners'], ['filas', 'Filas destacadas'], ['colecciones', 'Colecciones']];
+function homeSecs(){
+  const base = [...HOME_SEC.map(x => ({ id: x[0], n: x[1], d: x[2] || '' })), ...(S.frows || []).map(r => ({ id: 'f:' + r.id, n: r.title || 'Fila sin nombre', d: `Fila destacada, ${(r.items || []).length} títulos` })), ...(S.colls || []).map(c => ({ id: 'c:' + c.id, n: c.name || 'Colección sin nombre', d: `Colección, ${(c.items || []).length} títulos` }))];
+  const sv = Array.isArray(S.site.homeOrder) ? S.site.homeOrder : [], m = new Map(base.map(b => [b.id, b])), out = [];
+  for (const o of sv) if (m.has(o.id)){ out.push({ ...m.get(o.id), off: !!o.off }); m.delete(o.id); }
+  const rest = [...m.values()].map(b => ({ ...b, off: false }));
+  // lo que se creó después de ordenar (una fila o colección nueva) entra debajo de "Novedades"
+  if (out.length && rest.length){ const i = out.findIndex(x => x.id === 'new'); out.splice(i < 0 ? out.length : i + 1, 0, ...rest); } else out.push(...rest);
+  const h = out.findIndex(x => x.id === 'hero'); if (h > 0) out.unshift(out.splice(h, 1)[0]);
+  return out;
+}
+let homeT = null;
+function homeSave(list){
+  S.site = { ...S.site, homeOrder: list ? list.map(x => ({ id: x.id, ...(x.off ? { off: true } : {}) })) : null }; rerenderPanel();
+  clearTimeout(homeT); homeT = setTimeout(async () => { try { await S.db.doc('site/config').set({ ...S.site, updatedAt: Date.now() }); toast('Inicio guardado'); } catch (_) { toast('No se pudo guardar', true); } }, 700);
+}
+function iniNav(){ return `<div class="cl-p ini-nav">${INI_TABS.map(([k, l]) => `<button data-tab="${k}" aria-pressed="${S.adminTab === k}">${l}</button>`).join('')}</div>`; }
+function renderInicioAdmin(){
+  const secs = homeSecs(), pub = published(), cel = S.iniCel, by = f => pub.filter(f), nw = [...pub].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const src = { cont: nw.filter(conVideo), top10: (S.top10 || []).map(byId).filter(Boolean), rec: by(t => (t.genres || []).length), list: by(t => t.featured).slice(3), feat: by(t => t.featured), new: nw, series: by(t => t.type === 'serie'), movies: by(t => t.type !== 'serie'), genres: by(t => (t.genres || []).includes('Música')) };
+  const of = id => id.startsWith('f:') ? (S.frows.find(r => 'f:' + r.id === id)?.items || []).map(i => byId(i.titleId)).filter(Boolean) : id.startsWith('c:') ? collItems(S.colls.find(c => 'c:' + c.id === id)) : src[id] || [];
+  const ban = S.banners.filter(b => b.active !== false).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (a.order || 0) - (b.order || 0))[0], bt = ban && byId(ban.titleId), bi = ban ? (ban.image || bt?.bannerImage || bt?.backdrop) : nw[0]?.backdrop;
+  const nBan = S.banners.filter(b => b.active !== false).length;
+  return `<div class="panel-head"><h1>Página de inicio</h1>${Array.isArray(S.site.homeOrder) ? '<button class="btn btn-line" data-home-auto>Volver al orden automático</button>' : ''}</div>${iniNav()}
+    <p class="hint" style="margin:0">${Array.isArray(S.site.homeOrder) ? 'Este es el orden que se ve en la web.' : 'Ahora las filas se mezclan solas en cada visita. En cuanto muevas u ocultes una, la web pasa a respetar este orden.'} Los cambios se guardan solos.</p>
+    <div class="ini"><section class="fs ini-l">${secs.map((x, i) => `<div class="ini-r${x.off ? ' off' : ''}"><span><b>${esc(x.n)}</b><small>${x.id === 'hero' ? `${nBan} banner${nBan === 1 ? '' : 's'}, siempre arriba` : esc(x.d)}</small></span><button data-home-v="${esc(x.id)}">${x.off ? 'Mostrar' : 'Ocultar'}</button>${x.id === 'hero' ? '<i></i><i></i>' : `<button class="ar" data-home-m="${esc(x.id)}" data-d="-1" aria-label="Subir ${esc(x.n)}" ${i <= 1 ? 'disabled' : ''}>↑</button><button class="ar" data-home-m="${esc(x.id)}" data-d="1" aria-label="Bajar ${esc(x.n)}" ${i === secs.length - 1 ? 'disabled' : ''}>↓</button>`}</div>`).join('')}</section>
+    <section class="ini-v"><div class="cl-p"><button data-ini-cel="" aria-pressed="${!cel}">Compu</button><button data-ini-cel="1" aria-pressed="${!!cel}">Celular</button></div>
+      <div class="ini-s${cel ? ' cel' : ''}" aria-label="Vista previa">${secs.filter(x => !x.off).map(x => { if (x.id === 'hero') return `<div class="ini-h" ${bi ? `data-src="${esc(bi)}"` : ''}><b>${esc(ban?.headline || bt?.title || '')}</b></div>`;
+        const l = of(x.id).slice(0, 7); return l.length ? `<div class="ini-f"><b>${esc(x.n)}</b><div>${l.map(t => { const i = t.thumbWide || t.backdrop || t.poster; return `<i ${i ? `data-src="${esc(i)}"` : ''}></i>`; }).join('')}</div></div>` : ''; }).join('')}</div>
+      <p class="hint">Vista simplificada. “Seguir viendo”, “Recomendado” y “Mi lista” cambian según el perfil.</p></section></div>`;
+}
+
+/* ---------- panel: pedidos y reportes ---------- */
+S.pr = null;
+async function prLoad(){
+  if (S.av.on === false || !S.sb || !S.owner) return;
+  const [r, p] = await Promise.all([S.sb.from('rv_reportes').select('*').eq('status', 'abierto').order('created_at', { ascending: false }).limit(500), S.sb.from('rv_pedidos').select('id,name,norm,user_id').eq('status', 'abierto').limit(1000)]);
+  if (r.error){ if (/rv_reportes|PGRST205|42P01/i.test((r.error.code || '') + (r.error.message || ''))) S.av.on = false; S.pr = { r: [], p: [] }; }
+  else S.pr = { r: r.data || [], p: p.data || [] };
+  if (S.route === 'admin' && S.owner){ const c = document.querySelector('[data-tab="pedidos"] [data-n]'); if (c) c.textContent = prCount() || ''; if (['resumen', 'pedidos'].includes(S.adminTab) && !S.editing) rerenderPanel(); }
+}
+function repGroups(){
+  const m = new Map();
+  for (const x of S.pr?.r || []){ const k = [x.title_id, x.season, x.episode, x.kind].join('|'); const g = m.get(k) || { ids: [], u: new Set(), dev: new Set(), notes: [], at: x.at_sec, kind: x.kind, x }; g.ids.push(x.id); g.u.add(x.user_id); if (x.device) g.dev.add(x.device); if (x.note.trim()) g.notes.push(x.note.trim()); m.set(k, g); }
+  return [...m.values()].map(g => ({ ...g, n: g.u.size, t: byId(g.x.title_id), name: (byId(g.x.title_id)?.title || 'Título borrado') + (g.x.season != null ? ` T${g.x.season}:E${g.x.episode}` : '') })).sort((a, b) => b.n - a.n);
+}
+function pedGroups(){
+  const m = new Map(); for (const x of S.pr?.p || []){ const g = m.get(x.norm) || { norm: x.norm, name: x.name, n: 0 }; g.n++; m.set(x.norm, g); }
+  return [...m.values()].sort((a, b) => b.n - a.n);
+}
+const prCount = () => S.pr ? repGroups().length + pedGroups().length : 0;
+function renderPedidos(){
+  if (S.av.on === false) return `<div class="panel-head"><h1>Pedidos y reportes</h1></div><div class="fs"><h3>Falta un paso <small>una sola vez</small></h3>
+    <p class="hint" style="margin:0 0 10px">Para guardar los “Avisame”, los reportes y los pedidos, Supabase necesita unas tablas nuevas. Tocá <b>Copiar</b>, abrí el editor SQL, pegá y tocá <b>Run</b>. Después volvé y tocá <b>Ya lo hice</b>.</p>
+    <div class="toolbar"><button class="btn btn-primary" data-pr-copy>Copiar</button><a class="btn btn-line" href="https://supabase.com/dashboard/project/iyfcbxehgahfoncqlxbt/sql/new" target="_blank" rel="noopener">Abrir el editor SQL</a><button class="btn btn-line" data-pr-again>Ya lo hice</button></div></div>`;
+  if (!S.pr){ prLoad(); return '<div class="panel-head"><h1>Pedidos y reportes</h1></div><p class="hint">Cargando…</p>'; }
+  const R = repGroups(), P = pedGroups();
+  return `<div class="panel-head"><h1>Pedidos y reportes</h1><button class="btn btn-line btn-sm" data-pr-again>Actualizar</button></div><div class="pr">
+    <section class="fs"><h3>Problemas para mirar</h3>${R.length ? R.map((g, i) => { const im = g.t && (g.t.thumbWide || g.t.backdrop || g.t.poster); return `<div class="pr-r"><i ${im ? `data-src="${esc(im)}"` : ''}></i><div><b>${esc(g.kind)}</b><span>${esc(g.name)}${g.at ? `, minuto ${tmMin(g.at)}` : ''}</span><small>${g.n} persona${g.n === 1 ? '' : 's'}${g.dev.size ? ` · ${esc([...g.dev].join(' y '))}` : ''}</small>${g.notes.slice(0, 3).map(n => `<small>“${esc(n)}”</small>`).join('')}</div>
+      <div class="pr-a">${g.t ? `<button class="btn btn-line btn-sm" data-pr-ed="${i}">Abrir en el editor</button>` : ''}<button class="btn btn-primary btn-sm" data-pr-ok="${i}">Ya está</button></div></div>`; }).join('') + '<p class="hint">Con “Ya está”, a quien lo reportó le aparece un aviso la próxima vez que entre.</p>' : '<p class="hint">No hay problemas avisados.</p>'}</section>
+    <section class="fs"><h3>Títulos que piden</h3>${P.length ? P.map((g, i) => `<div class="pr-p"><strong>${g.n}</strong><b>${esc(g.name)}</b><button class="btn btn-line btn-sm" data-pr-new="${i}">Crear</button><button class="btn btn-line btn-sm" data-pr-no="${i}">Descartar</button></div>`).join('') + '<p class="hint">“Crear” abre TMDB con ese nombre. Cuando lo publiques con video, les aparece un aviso a quienes lo pidieron.</p>' : '<p class="hint">Todavía nadie pidió nada.</p>'}</section></div>`;
+}
+
+document.addEventListener('change', e => {
+  const el = e.target, d = el.dataset; if (!S.owner || !d) return;
+  if (d.relAt !== undefined && S.editing){ Object.assign(S.editing, ponerFecha(el.value)); markDirty(); rerenderPanel(); return; }
+  if (d.bulkDate !== undefined && el.value) bulk(() => ponerFecha(el.value), 'Fecha puesta');
+  else if (d.bulkGenre !== undefined && el.value){ const g = el.value; bulk(t => (t.genres || []).includes(g) ? null : { genres: [...(t.genres || []), g] }, `Género ${g} agregado`); }
+  else if (d.bulkColl !== undefined && el.value){ const c = S.colls.find(x => x.id === el.value); if (!c) return; const add = [...S.catSel].filter(id => !(c.items || []).includes(id)); c.items = [...(c.items || []), ...add]; saveColls(true); toast(`${add.length} sumado${add.length === 1 ? '' : 's'} a ${c.name || 'la colección'}`); el.value = ''; }
+});
+document.addEventListener('click', async e => {
+  if (!S.owner || S.route !== 'admin') return;
+  const b = e.target.closest('[data-pend],[data-cola],[data-cola-n],[data-tmdb-pend],[data-cat-view],[data-cl],[data-cl-all],[data-bulk],[data-home-m],[data-home-v],[data-home-auto],[data-ini-cel],[data-pr-copy],[data-pr-again],[data-pr-ed],[data-pr-ok],[data-pr-new],[data-pr-no]'); if (!b) return; const d = b.dataset;
+  if (d.pend !== undefined){ S.catPend = d.pend; S.catSel = new Set(d.all !== undefined ? pendDe(d.pend).map(t => t.id) : []); if (S.adminTab !== 'catalogo'){ S.adminTab = 'catalogo'; S.catView = 'lista'; S.catalogFilter = 'todo'; S.adminFilter = ''; S.editing = null; render(); scrollTo(0, 0); } else rerenderPanel(); }
+  else if (d.cola){ S.cola = { k: d.cola, ids: pendDe(d.cola).map(t => t.id), i: 0, tab: d.tabx }; colaGo(); }
+  else if (d.colaN !== undefined){ const q = S.cola; if (!q) return;
+    if (d.colaN === '1' && S.dirty){ await saveTitle(); if (S.dirty) return; }
+    if (d.colaN === 'x' && S.dirty){ toast('Guardá o cancelá los cambios primero', true); return; }
+    S.dirty = false; S.editing = null; q.i++; if (d.colaN === 'x' || q.i >= q.ids.length){ S.cola = null; S.adminTab = 'resumen'; render(); scrollTo(0, 0); } else colaGo(); }
+  else if (d.tmdbPend) refillFromTmdb(b, pendDe(d.tmdbPend).map(t => t.id));
+  else if (d.catView){ S.catView = d.catView; try { localStorage.setItem('rv.cat.view', d.catView); } catch (_) {} rerenderPanel(true); }
+  else if (d.cl){ S.catSel.has(d.cl) ? S.catSel.delete(d.cl) : S.catSel.add(d.cl); catRefresh(); }
+  else if (d.clAll !== undefined){ const l = catalogList(), all = l.every(t => S.catSel.has(t.id)); l.forEach(t => all ? S.catSel.delete(t.id) : S.catSel.add(t.id)); catRefresh(); }
+  else if (d.bulk){ const k = d.bulk;
+    if (k === 'nada'){ S.catSel.clear(); catRefresh(); }
+    else if (k === 'tmdb') refillFromTmdb(b, [...S.catSel]);
+    else if (k === 'pub') bulk(t => t.status === 'borrador' ? { status: 'publicado' } : null, 'Publicados');
+    else if (k === 'bor') bulk(t => t.status !== 'borrador' ? { status: 'borrador' } : null, 'Pasados a borrador');
+    else if (k === 'disp') bulk(t => t.availability === 'proximamente' ? { availability: 'disponible' } : null, 'Disponibles para ver');
+    else if (k === 'pronto') bulk(t => t.availability !== 'proximamente' ? { availability: 'proximamente' } : null, 'Pasados a Próximamente'); }
+  else if (d.homeV){ homeSave(homeSecs().map(x => x.id === d.homeV ? { ...x, off: !x.off } : x)); }
+  else if (d.homeM){ const l = homeSecs(), i = l.findIndex(x => x.id === d.homeM), j = i + +d.d; if (i < 1 || j < 1 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; homeSave(l); }
+  else if (d.homeAuto !== undefined) homeSave(null);
+  else if (d.iniCel !== undefined){ S.iniCel = !!d.iniCel; rerenderPanel(); }
+  else if (d.prCopy !== undefined){ try { await navigator.clipboard.writeText(await (await fetch('/supabase/13-pedidos-y-reportes.sql', { cache: 'no-store' })).text()); toast('Copiado: pegalo en el editor SQL y tocá Run'); } catch (_) { toast('No se pudo copiar', true); } }
+  else if (d.prAgain !== undefined){ b.disabled = true; S.pr = null; S.av.on = null; await avLoad(); if (S.av.on === false) toast('Todavía no encuentro las tablas nuevas.', true); await prLoad(); rerenderPanel(); }
+  else if (d.prEd !== undefined){ const g = repGroups()[+d.prEd], t = g?.t; if (!t) return; S.cola = null; const x = document.createElement('button'); x.dataset.edit = t.id; x.hidden = true; app.appendChild(x); S.adminTab = 'catalogo'; x.click(); x.remove();
+    S.editorTab = 'contenido'; if (g.x.season != null){ const si = S.editing.seasons.findIndex(s => +s.number === g.x.season), ei = si < 0 ? -1 : S.editing.seasons[si].episodes.findIndex(z => +z.number === g.x.episode); if (si >= 0) S.edSeason = si; if (ei >= 0) S.edEp = `e:${si}:${ei}`; } render(); }
+  else if (d.prOk !== undefined){ const g = repGroups()[+d.prOk]; b.disabled = true; const { error } = await S.sb.from('rv_reportes').update({ status: 'listo' }).in('id', g.ids); if (error){ toast('No se pudo guardar', true); b.disabled = false; return; } toast('Listo, le avisamos a quien lo reportó'); await prLoad(); }
+  else if (d.prNo !== undefined){ const g = pedGroups()[+d.prNo]; b.disabled = true; const { error } = await S.sb.from('rv_pedidos').update({ status: 'no' }).eq('norm', g.norm).eq('status', 'abierto'); if (error){ toast('No se pudo guardar', true); b.disabled = false; return; } await prLoad(); }
+  else if (d.prNew !== undefined){ const g = pedGroups()[+d.prNew]; S.pedNew = g.norm; S.pedName = g.name; S.adminTab = 'catalogo'; S.cola = null; S.editing = null; S.quick = false; S.catalogPicker = true; render(); }
+});
+
 let brandRef = null;
 function renderBrand(){
   const ref = S.site.logo || '';
@@ -7216,6 +7635,8 @@ function render(){
   else if (S.route==='admin') html = renderAdmin();
   else if (isLanding()) html = renderLanding();
   else if (S.route==='buscar') html = renderSearchPage();
+  else if (S.route==='proximamente') html = renderSoonPage();
+  else if (S.route==='pedir') html = renderPedir();
   else if (S.q.trim()) html = renderSearch();
   else if (S.route==='title'){ const tid = currentTitleId(); html = renderTitlePage(tid); trackView(tid); }
   else if (S.route==='mi-lista') html = renderMyList();
@@ -7231,7 +7652,7 @@ function render(){
   else app.innerHTML = html + (S.route==='admin' || landNow ? '' : renderFooter());
   hydrate(app); logoFallbacks(app); applyTints(app); bpFit(); startHero(); startLanding(); slideChips(); slideNav(); if (S.route==='en-vivo') lvxInitScroll(); if (S.route==='party') wpMountSide();
   if (S.route==='buscar' && !S.playerOpen && !document.getElementById('pfGate')){ const i = document.getElementById('sq'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
-  document.getElementById('searchToggle')?.classList.toggle('on', S.route==='buscar');
+  document.getElementById('searchToggle')?.classList.toggle('on', S.route==='buscar'); if (S.route==='buscar') frRun(); avDraw();
 }
 
 document.getElementById('q').addEventListener('input', e => { S.q = e.target.value; if (S.route==='admin'){ history.pushState(null,'','/'); S.route='home'; } render(); });
@@ -7359,13 +7780,13 @@ async function checkOwner(){
   // Watch Party: el botón aparece solo si la base ya tiene las funciones (supabase/11-watch-party.sql)
   S.sb.rpc('wp_now').then(({ error }) => { S.wpOn = !error; if (S.wpOn && S.route === 'title') render(); }, () => {});
   loadTop10(); setInterval(loadTop10, 60000);
-  const authReady = (async () => { await checkOwner(); pfRestore(); await loadMyList(); await loadProgress(); S.authReady = true; render(); pfMaybeAsk(); })();
+  const authReady = (async () => { await checkOwner(); pfRestore(); await loadMyList(); await loadProgress(); S.authReady = true; render(); pfMaybeAsk(); avLoad(); })();
   // Supabase pide no llamar a otras funciones suyas dentro de este aviso: se difiere con setTimeout.
   S.sb.auth.onAuthStateChange((evt) => {
     if (evt === 'TOKEN_REFRESHED' || evt === 'INITIAL_SESSION') return;
     setTimeout(async () => {
       const had = !!S.session, was = S.owner; await checkOwner();
-      if (had !== !!S.session){ pfRestore(); await loadMyList(); await loadProgress(); render(); pfMaybeAsk(); }
+      if (had !== !!S.session){ pfRestore(); await loadMyList(); await loadProgress(); render(); pfMaybeAsk(); S.pr = null; S._prAsk = false; avLoad(); }
       else if (was !== S.owner || S.route === 'admin') render();
     }, 0);
   });
@@ -7402,6 +7823,7 @@ async function checkOwner(){
     if (wasShut !== !!S.site.closed && S.route !== 'admin'){ render(); return; }
     const f = app.querySelector('footer'); if (f){ f.outerHTML = renderFooter(); const nf = app.querySelector('footer'); if (nf) hydrate(nf); }
     if (S.route==='admin' && S.owner && S.adminTab==='sitio') rerenderPanel();
+    if (S.route==='home' && S.loaded.t && JSON.stringify(S.site.homeOrder || null) !== S._ho){ S._ho = JSON.stringify(S.site.homeOrder || null); const y = scrollY; render(); scrollTo(0, y); }
   }, () => {});
   db.collection('banners').onSnapshot(snap => {
     RAW.banners = snap.docs.map(d => ({ ...d.data(), id:d.id })); S.banners = LC(RAW.banners);

@@ -377,7 +377,7 @@ private fun TitleInfo(doc: Doc, isNew: Boolean) {
         AToggle("Publicado", if (doc.str("status") == "borrador") "Ahora es un borrador: solo lo ves vos" else "Visible para todos", doc.str("status") != "borrador") { doc.set("status", if (it) "publicado" else "borrador") }
         AToggle("Destacado", "Aparece en la portada si no hay banners", doc.bool("featured")) { doc.set("featured", it) }
         AToggle("Próximamente", "Se ve en el catálogo pero todavía no se puede reproducir", doc.str("availability") == "proximamente") { doc.set("availability", if (it) "proximamente" else "disponible") }
-        if (doc.str("availability") == "proximamente") AField("Fecha de estreno", doc.str("releaseDate"), { doc.set("releaseDate", it) }, "Ej: 15 de diciembre")
+        if (doc.str("availability") == "proximamente") AField("Fecha de estreno", doc.str("releaseDate"), { doc.set("releaseDate", it); doc.set("releaseAt", "") }, "Ej: 15 de diciembre")
     }
     ACard("Datos") {
         if (isNew) {
