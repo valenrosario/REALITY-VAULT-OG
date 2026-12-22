@@ -20,6 +20,17 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 /**
  * Dibuja las pantallas de la tele en la compu, manejándolas con las teclas del control, y guarda un PNG de cada paso.
@@ -37,6 +48,42 @@ class PantallasTest {
     private val out = File(System.getProperty("rv.salida").orEmpty().ifBlank { "build/pantallas" }).apply { mkdirs() }
     private lateinit var nav: Nav
     private var n = 0
+    private var video by mutableStateOf(false)
+    private var ff: java.io.OutputStream? = null
+    private var buf: Bitmap? = null
+
+    /** Avanza el reloj cuadro a cuadro y manda cada cuadro a ffmpeg (30 por segundo). */
+    private fun roll(ms: Int) {
+        repeat(ms * 30 / 1000) {
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofNanos(33_333_333)); rule.mainClock.advanceTimeBy(33); 
+            rule.runOnUiThread {
+                val v = rule.activity.window.decorView; val b = buf ?: Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).also { buf = it }
+                val c = Canvas(b); c.scale(1280f / v.width, 720f / v.height); c.drawColor(android.graphics.Color.BLACK); v.draw(c)
+                b.compress(Bitmap.CompressFormat.JPEG, 94, ff!!)
+            }
+        }
+    }
+    private fun press(k: Char, ms: Int = 620) {
+        rule.runOnUiThread { rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, codes[k]!!)); rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, codes[k]!!)) }
+        roll(ms)
+    }
+    private fun grabar(name: String, f: () -> Unit) {
+        video = true
+        val p = ProcessBuilder("ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-framerate", "30", "-c:v", "mjpeg", "-i", "-", "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p", "$out/$name.mp4").redirectErrorStream(true).start()
+        ff = java.io.BufferedOutputStream(p.outputStream, 1 shl 20); f(); ff!!.close(); println(p.inputStream.bufferedReader().readText()); p.waitFor()
+    }
+    @Test fun video1() = grabar("inicio") {
+        Assume.assumeTrue(real)
+        roll(1500); press('R', 1300); press('R', 1300); press('R', 420); press('R', 420); press('R', 1300)
+        press('D', 1300); press('R', 1100); press('D', 1100); press('R', 500); press('R', 1100); press('D', 1000)
+        press('U', 500); press('U', 500); press('U', 900); repeat(5) { press('L', 200) }; roll(500); press('L', 1100); press('D', 800); press('D', 900); press('O', 1700)
+    }
+    @Test fun video2() = grabar("ficha") {
+        Assume.assumeTrue(real)
+        val k = slides().map { it.t.title }.distinct().indexOf("The Simple Life")
+        roll(500); repeat(k) { press('R', if (it == k - 1) 1300 else 230) }; press('O', 200); roll(2200); press('R', 500); press('R', 500); press('L', 400); press('L', 600); press('D', 1500); press('R', 450); press('R', 450); press('R', 1300); press('D', 1300); press('R', 1100); press('U', 700); press('U', 900); press('O', 2600)
+        press('R', 260); press('R', 260); press('R', 900); press('O', 2300); press('O', 900); press('D', 900); press('R', 500); press('D', 900); press('R', 500); press('R', 1200); press('B', 1200)
+    }
     private fun f(k: String) = if (k.isBlank()) "" else "file://$fotos/$k.jpg"
 
     private fun title(id: String, name: String, serie: Boolean, year: String, seasons: Int, bg: String, genres: List<String>, thumb: String = bg, soon: String = "", desc: String) = parseTitle(JSONObject().apply {
@@ -75,7 +122,7 @@ class PantallasTest {
         } else prueba()
         Store.loaded = true; Store.askProfile = false
         nav = Nav(); nav.section(Screen.Home)
-        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { App(nav) {} } }
+        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { if (video && nav.top is Screen.Player) DemoPlayer(nav.top as Screen.Player, nav) else App(nav) {} } }
         tick(1200)
     }
 
@@ -151,5 +198,39 @@ class PantallasTest {
         nav.section(Screen.Movies); tick(800); go("D", "r-peliculas"); go("DDD", "r-peliculas2")
         nav.section(Screen.Search); tick(800); go("R", "r-buscar")
         for (t in listOf("The Simple Life", "The Osbournes", "LUX Tour 2026")) Store.titles.firstOrNull { it.title.contains(t, true) }?.let { x -> nav.go(Screen.Detail(x.id)); tick(800); go("", "r-ficha-" + x.id.take(8)); go("DD", "r-ficha2-" + x.id.take(8)) }
+    }
+}
+
+/** El reproductor sin video de verdad (acá no se puede decodificar): cuadros de /tmp/vf detrás de los controles reales. */
+@androidx.compose.runtime.Composable
+private fun DemoPlayer(s: Screen.Player, nav: Nav) {
+    val t = Store.byId(s.titleId)!!; val se = t.seasons.firstOrNull { it.number == s.season }; val ep = se?.episodes?.firstOrNull { it.number == s.episode }
+    var pos by remember { mutableLongStateOf(612_000L) }; val dur = 1_330_000L
+    var paused by remember { mutableStateOf(false) }; var bar by remember { mutableStateOf(true) }; var tray by remember { mutableIntStateOf(-1) }
+    var opt by remember { mutableIntStateOf(0) }; var ec by remember { mutableIntStateOf((s.episode ?: 1) - 1) }; var jump by remember { mutableIntStateOf(0) }; var touch by remember { mutableIntStateOf(0) }
+    var frame by remember { mutableIntStateOf(1) }
+    LaunchedEffect(paused) { var last = withFrameMillis { it }; while (!paused) withFrameMillis { pos += it - last; last = it; frame++ } }
+    LaunchedEffect(touch) { delay(700); jump = 0; delay(2200); if (!paused && tray < 0) bar = false }
+    val req = remember { FocusRequester() }; AutoFocus(req)
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().onKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+        touch++; bar = true
+        when (e.key) {
+            Key.DirectionRight -> if (tray == 1) ec++ else if (tray == 0) opt++ else { jump += 10; pos += 10_000 }
+            Key.DirectionLeft -> if (tray == 1) ec-- else if (tray == 0) opt-- else { jump -= 10; pos -= 10_000 }
+            Key.DirectionDown -> tray = (tray + 1).coerceAtMost(1)
+            Key.DirectionUp -> tray = (tray - 1).coerceAtLeast(-1)
+            Key.DirectionCenter -> if (tray < 0) paused = !paused
+            Key.Back -> if (tray >= 0) tray = -1 else return@onKeyEvent false
+            else -> return@onKeyEvent false
+        }
+        true
+    }) {
+        val n = File("/tmp/vf").list()?.size ?: 1
+        val bmp = remember(frame) { android.graphics.BitmapFactory.decodeFile("/tmp/vf/%04d.jpg".format((frame - 1) % n + 1)) }
+        if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        androidx.compose.foundation.layout.Box(Modifier.size(1.dp).focusRequester(req).focusable())
+        val sh = remember { Shelf("e", se?.name?.ifBlank { null } ?: "Temporada ${s.season}", Kind.WIDE, se!!.episodes.map { Shot("${it.number}", it.thumb.ifBlank { t.wide }, t, badge = if (it.number == s.episode) "Estás viendo" else "Episodio ${it.number}") }) }
+        PlayerChrome(t, "T${s.season}:E${s.episode}. ${ep?.title}", pos, dur, paused, bar, tray, listOf("Subtítulos: Español", "Audio", "Desde el principio", "Siguiente episodio"), opt, sh, ec, jump, ep?.description.orEmpty())
     }
 }

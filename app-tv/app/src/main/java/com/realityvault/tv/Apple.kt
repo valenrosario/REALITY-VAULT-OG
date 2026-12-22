@@ -142,7 +142,8 @@ fun App(nav: Nav, onExit: () -> Unit) {
             is Screen.Player -> PlayerScreen(s, nav)
             is Screen.LiveTv -> LiveWatch(s, nav)
             // key: al pasar de una ficha a otra se arma una nueva desde cero, en vez de reusar la anterior con su foco
-            is Screen.Detail -> androidx.compose.runtime.key(s.id) { DetailScreen(s.id, nav) }
+            is Screen.Detail -> androidx.compose.runtime.key(s.id) { FichaScreen(s.id, nav) }
+            Screen.Home, Screen.Series, Screen.Movies, Screen.MyList -> androidx.compose.runtime.key(s, Store.profile?.id) { EscenarioScreen(s, nav) }
             is Screen.Login -> LoginScreen(s, nav)
             else -> MainFrame(nav) {
                 val heroReq = remember { FocusRequester() }
