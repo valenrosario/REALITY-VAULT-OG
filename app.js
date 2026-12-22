@@ -513,14 +513,46 @@ const HERO_PLAY_I = '<svg width="16" height="16" viewBox="0 0 24 24" fill="curre
 // barrita del destacado actual: se llena con el tiempo (o con el video, si tiene)
 function heroBar(){ return app.querySelector('.hero-dots [aria-current="true"] i'); }
 function heroBarRun(ms){ const i = heroBar(); if (!i) return; i.style.animation = 'none'; i.style.width = '0'; void i.offsetWidth; i.style.width = ''; i.style.animation = ms ? `heroFill ${ms}ms linear forwards` : 'none'; }
+// color principal de una foto: gana el más vivo, y la piel y los cremas pesan menos. 'gris' = foto sin color; null = no se pudo leer
+const heroColors = new Map();
+function heroColor(url){
+  const src = url.replace('/t/p/original/', '/t/p/w300/');   // de TMDB, la versión chica: la grande ya cargada no se deja leer
+  if (heroColors.has(src)) return heroColors.get(src);
+  const pr = new Promise(res => {
+    const im = new Image(); im.crossOrigin = 'anonymous'; im.onerror = () => res(null);
+    im.onload = () => { try {
+      const c = document.createElement('canvas'); c.width = c.height = 48; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 48, 48);
+      const d = g.getImageData(0, 0, 48, 48).data, W = new Array(24).fill(0), H = new Array(24).fill(0), Z = new Array(24).fill(0);
+      for (let i = 0; i < d.length; i += 4){
+        const r = d[i] / 255, v = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, v, b), dl = mx - Math.min(r, v, b); if (dl < .1) continue;
+        const h = ((mx === r ? (v - b) / dl : mx === v ? (b - r) / dl + 2 : (r - v) / dl + 4) * 60 + 360) % 360, sat = dl / mx, k = Math.floor(h / 15) % 24;
+        const w = dl * dl * (h >= 8 && h <= 45 && sat < .62 ? .35 : 1); W[k] += w; H[k] += h * w; Z[k] += sat * w;
+      }
+      const near = k => W[k] + (W[(k + 23) % 24] + W[(k + 1) % 24]) / 2; let k = 0; for (let q = 1; q < 24; q++) if (near(q) > near(k)) k = q;
+      if (!W[k]) return res('gris');
+      let h = H[k] / W[k]; const s = Z[k] / W[k]; if (h > 44 && h < 68) h = 44;   // el amarillo oscuro se ve verde: va a dorado
+      res(`hsl(${Math.round(h)},${Math.round(Math.min(75, Math.max(40, s * 90)))}%,27%)`);
+    } catch { res(null); } };
+    im.src = src;
+  });
+  heroColors.set(src, pr); return pr;
+}
+// el fondo de la página toma el color de cada destacado: la foto desenfocada y, encima, su color principal
 function homeTint(){
   const fx = app.querySelector('.home-bgfx'); if (!fx) return;
-  const s = app.querySelectorAll('.hero-slide')[S.heroIdx]; const el = s?.querySelector('.hero-img,.hero-bg');
-  const u = el && (el.dataset.srcDone || el.style.backgroundImage.replace(/^url\(["']?|["']?\)$/g, ''));
+  const s = app.querySelectorAll('.hero-slide')[S.heroIdx]; const el = s?.querySelector('.hero-img') || s?.querySelector('.hero-bg');   // con encuadre, la foto está en .hero-img
+  const u = el && (el.dataset.srcDone || el.getAttribute('data-src') || el.style.backgroundImage.replace(/^url\(["']?|["']?\)$/g, ''));
   if (!u || fx.dataset.u === u) return; fx.dataset.u = u;
-  const l = document.createElement('i'); l.style.backgroundImage = `url("${u}")`; fx.appendChild(l);
-  requestAnimationFrame(() => requestAnimationFrame(() => l.classList.add('on')));
-  setTimeout(() => { [...fx.children].slice(0, -1).forEach(x => x.remove()); }, 1400);
+  const t = heroSlides()[S.heroIdx]?.t;
+  const l = document.createElement('b'), i = document.createElement('i'), im = new Image(), mine = () => fx.isConnected && fx.dataset.u === u;
+  const show = () => { if (!mine() || l.isConnected) return;
+    l.appendChild(i); fx.appendChild(l);
+    requestAnimationFrame(() => requestAnimationFrame(() => l.classList.add('on')));
+    setTimeout(() => { while (l.previousElementSibling) l.previousElementSibling.remove(); }, 1400); };
+  im.onload = () => { i.style.backgroundImage = `url("${u}")`; show(); requestAnimationFrame(() => requestAnimationFrame(() => i.classList.add('on'))); }; im.onerror = show; im.src = u;
+  // si un sitio no deja leer su foto, el color sale del fondo o del póster del mismo título
+  (async () => { for (const x of [u, t?.backdrop, t?.poster]){ const c = x && await heroColor(x); if (!mine()) return; if (!c) continue;
+    if (c !== 'gris') { l.style.setProperty('--hc', c); l.classList.add('c'); show(); } return; } })();
 }
 function setHero(i){
   const slides = app.querySelectorAll('.hero-slide'); if (!slides.length) return;
