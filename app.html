@@ -14,7 +14,7 @@
 @font-face{font-family:"Gravity Grotesk";src:url(/fonts/MTVGravityGrotesk-Bold.woff) format("woff");font-weight:700;font-style:normal;font-display:swap}
 @font-face{font-family:"Gravity Grotesk";src:url(/fonts/MTVGravityGrotesk-Book.woff) format("woff");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Gravity Grotesk";src:url(/fonts/MTVGravityGrotesk-Light.woff) format("woff");font-weight:300;font-style:normal;font-display:swap}
-:root{--display:"Gravity Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;--accent:#ff2e93;--accent-2:#ff5aa8;--k:#ff7ab8;--mut:#a7a2ad;--txt2:#cfcbd3}
+:root{--trk:clamp(-.012em,calc((40px - 1em) * .025),0em);--display:"Gravity Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;--accent:#ff2e93;--accent-2:#ff5aa8;--k:#ff7ab8;--mut:#a7a2ad;--txt2:#cfcbd3}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#0a090b;color:#fff;color-scheme:dark}
 body{font-family:var(--display);font-weight:400;font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
@@ -48,7 +48,7 @@ a{color:inherit}
 @keyframes up{from{opacity:0;transform:translateY(26px)}}
 .logo{display:block;margin:0 auto clamp(18px,3vw,30px);height:clamp(40px,5vw,64px);max-width:80vw;object-fit:contain}
 .kick{color:var(--k);letter-spacing:.18em;font-size:13px;font-weight:700;text-transform:uppercase}
-.hc h1{font-size:clamp(34px,5.2vw,68px);line-height:1.04;letter-spacing:-.03em;max-width:14em;margin:14px auto 0;text-wrap:balance}
+.hc h1{font-size:clamp(34px,5.2vw,68px);line-height:1.04;letter-spacing:var(--trk);max-width:14em;margin:14px auto 0;text-wrap:balance}
 .hc p{margin:18px auto 0;font-size:clamp(16px,1.5vw,21px);color:var(--txt2);max-width:30em}
 .cta{margin-top:34px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
 .meta{margin-top:18px;font-size:14px;color:#8f8a96}
@@ -56,7 +56,7 @@ a{color:inherit}
 @keyframes bob{50%{transform:translateY(6px)}}
 
 .sec{padding:clamp(70px,10vw,120px) 22px 0;text-align:center}
-.sec h2{font-size:clamp(30px,4vw,50px);letter-spacing:-.03em;line-height:1.08;margin:16px auto 18px;max-width:16em}
+.sec h2{font-size:clamp(30px,4vw,50px);letter-spacing:var(--trk);line-height:1.08;margin:16px auto 18px;max-width:16em}
 .sec>p{font-size:clamp(16px,1.4vw,20px);color:var(--mut);max-width:34em;margin:0 auto;line-height:1.55}
 .rv{opacity:0;transform:translateY(34px);transition:opacity .8s ease,transform .8s cubic-bezier(.2,.7,.2,1)}
 .rv.in{opacity:1;transform:none}
@@ -65,7 +65,7 @@ a{color:inherit}
 .tv-hero{position:relative;aspect-ratio:3/3.4;background:#17141a center 22%/cover no-repeat}
 .tv-sh{position:absolute;inset:0;background:linear-gradient(90deg,#0a090bd0 0,#0a090b00 70%),linear-gradient(transparent 40%,#0a090b)}
 .tv-lg{position:absolute;left:clamp(14px,3vw,30px);bottom:clamp(14px,3vw,28px);height:clamp(30px,6vw,64px);max-width:48%;object-fit:contain;object-position:left bottom}
-.tv-nm{position:absolute;left:clamp(14px,3vw,30px);bottom:clamp(14px,3vw,28px);font-size:clamp(18px,3.4vw,34px);font-weight:700;letter-spacing:-.02em;line-height:1.05;max-width:60%}
+.tv-nm{position:absolute;left:clamp(14px,3vw,30px);bottom:clamp(14px,3vw,28px);font-size:clamp(18px,3.4vw,34px);font-weight:700;letter-spacing:var(--trk);line-height:1.05;max-width:60%}
 .tv-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px 12px 14px}
 .tv-row i{display:block;aspect-ratio:2/3;border-radius:8px;background:#1b181e center/cover no-repeat;opacity:0;transition:opacity .6s}
 .tv-row i.on{opacity:1}
@@ -88,7 +88,7 @@ a{color:inherit}
 .end-bg.on{opacity:1;transform:scale(1)}
 .end-v{position:absolute;inset:0;background:linear-gradient(90deg,#0a090bf2 10%,#0a090b88 70%,#0a090b55)}
 .end-c{position:relative;padding:48px clamp(24px,5vw,60px)}
-.end-c h2{font-size:clamp(30px,4vw,46px);letter-spacing:-.03em;line-height:1.05;margin:0;max-width:14em}
+.end-c h2{font-size:clamp(30px,4vw,46px);letter-spacing:var(--trk);line-height:1.05;margin:0;max-width:14em}
 .end-c p{margin:10px 0 26px;color:var(--txt2);font-size:17px}
 .foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:44px clamp(20px,4vw,64px) 50px;color:#7d7884;font-size:13px}
 .foot img{height:26px;opacity:.85}

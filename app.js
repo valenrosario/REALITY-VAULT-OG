@@ -5564,12 +5564,14 @@ function renderLanding(){
   const wall = withPoster.length ? `<div class="lw-wall" aria-hidden="true">${[0,1,2,3,4,5,6,7,8].map(col).join('')}</div>` : '';
   const card = t => `<button class="lw-card" data-land-open="${esc(t.id)}" aria-label="${esc(t.title)}"><span class="lw-bg" data-src="${esc(t.backdrop||t.bannerImage)}"></span><span class="lw-sh"></span>${t.logo ? `<img class="lw-logo" alt="${esc(t.title)}" data-img="${esc(t.logo)}" hidden><strong class="lw-name logo-fallback" hidden>${esc(t.title)}</strong>` : `<strong class="lw-name">${esc(t.title)}</strong>`}</button>`;
   const sh = shuffled(cards,'land-rows'); const half = Math.ceil(sh.length/2);
-  const mk = (arr, cls) => { const f = fill(arr, 8); return arr.length ? `<div class="lw-mq ${cls}"><div class="lw-trk">${f.map(card).join('')}${f.map(card).join('')}</div></div>` : ''; };
-  const rows = mk(sh.slice(0, half), '') + mk(sh.slice(half).length ? sh.slice(half) : sh, 'r');
-  const nS = pubs.filter(t=>t.type==='serie').length, nP = pubs.length - nS, nE = pubs.reduce((n,t)=>n+epCount(t),0);
-  const round = n => { if (n < 5) return String(n); const step = n < 50 ? 5 : n < 200 ? 10 : n < 1000 ? 50 : 100; return (Math.floor(n/step)*step) + '+'; };
+  const mk = arr => arr.length ? `<div class="lw-mq"><div class="lw-trk">${arr.map(card).join('')}</div></div>` : '';
+  const rows = mk(sh.slice(0, half)) + mk(sh.slice(half));
+  // lo que se puede ver hoy: se cuenta del catálogo, sin redondear y sin lo anunciado o sin video
+  const now = pubs.filter(t => !isSoon(t)), eps = t => (t.seasons || []).reduce((n, s) => n + (s.episodes || []).filter(e => !itemSoon(t, s, e) && safeUrl(e.url)).length, 0);
+  const ser = now.filter(t => t.type === 'serie' && eps(t)), films = now.filter(t => t.type !== 'serie' && safeUrl(t.url)), nE = ser.reduce((n, t) => n + eps(t), 0);
+  const last = [...ser, ...films].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
   const faq = [
-    ['¿Qué es REALITY VAULT?','Un sitio para ver realities, series, películas, documentales y especiales, todo reunido en un solo lugar y en español.'],
+    ['¿Qué es REALITY VAULT?','Un sitio para ver realities, series, películas, documentales y especiales en español.'],
     ['¿Tiene costo?','No. Crear la cuenta es gratis y tarda un minuto.'],
     ['¿Dónde puedo mirar?','Desde el celular, la compu o la tele. Entrás con tu cuenta y listo.'],
     ['¿Retomo donde lo dejé?','Sí. Guardamos tu avance y tu lista, así seguís exactamente donde quedaste.'],
@@ -5583,22 +5585,13 @@ function renderLanding(){
       <div class="ld-hint">DESLIZÁ ↓</div></section>
     <section class="ld-about ld-rv${landIn('about')}" data-rv="about"><div class="ld-k">¿QUÉ ES REALITY VAULT?</div><h2>El archivo de la reality TV, ahora para mirar.</h2>
       <p>Un lugar propio para ver los realities que marcaron una época y los que están por venir: series completas, películas, documentales y especiales, todo junto y en español.</p>
-      <div class="ld-stats"><div><b data-to="${round(nS)}">${round(nS)}</b><span>series</span></div><div><b data-to="${round(nP)}">${round(nP)}</b><span>películas</span></div>${nE?`<div><b data-to="${round(nE)}">${round(nE)}</b><span>episodios</span></div>`:''}</div></section>
+      ${last ? `<p class="ld-hoy"><span>Hoy podés ver ${nE} episodios de ${ser.length} series y ${films.length} películas, recitales y especiales.</span> <span>Lo último que se sumó: ${esc(last.title)}.</span></p>` : ''}</section>
     ${rows ? `<section class="ld-rows ld-rv${landIn('rows')}" data-rv="rows">${rows}</section>` : ''}
     <section class="ld-faq ld-rv${landIn('faq')}" data-rv="faq"><h2>Preguntas frecuentes</h2>${faq.map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</section>
     <section class="ld-end ld-rv${landIn('end')}" data-rv="end">${bgs.map((t,i)=>`<div class="ld-endbg${i===0?' on':''}" data-src="${esc(t.backdrop||t.bannerImage)}"></div>`).join('')}<div class="ld-endv"></div>
       <div class="ld-endc"><h2>Empezá en un minuto.</h2><p>Gratis. Entrás y ya está.</p><button class="btn btn-primary ld-btn" data-auth="signup">Crear cuenta</button></div></section>
     <footer class="ld-foot"><img src="${LANDING_LOGO}" alt="REALITY VAULT"><span>© REALITY VAULT</span><button class="ld-lang" data-lang="${window.RVI18N && RVI18N.en ? 'es' : 'en'}" data-noi18n>${window.RVI18N && RVI18N.en ? 'Español' : 'English'}</button></footer>
   </div>`;
-}
-function countUp(root){
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  root.querySelectorAll('b[data-to]').forEach((b, k) => {
-    const to = b.dataset.to, num = parseInt(to, 10), plus = to.endsWith('+') ? '+' : ''; if (!num) return;
-    const t0 = performance.now() + k * 120, D = 1300;
-    const step = now => { const p = Math.min(1, Math.max(0, (now - t0) / D)); const e = 1 - Math.pow(1 - p, 4); b.textContent = Math.round(num * e) + (p === 1 ? plus : ''); if (p < 1) requestAnimationFrame(step); };
-    b.textContent = '0'; requestAnimationFrame(step);
-  });
 }
 function landParallax(e){
   const w = document.querySelector('.lw-wall'); if (!w || window.scrollY > innerHeight) return;
@@ -5614,7 +5607,7 @@ function startLanding(){
   if (bgs.length > 1){ let i = 0; S.landTimer = setInterval(() => { if (!document.body.contains(bgs[0])){ clearInterval(S.landTimer); return; } bgs[i].classList.remove('on'); i = (i+1) % bgs.length; bgs[i].classList.add('on'); }, 4500); }
   if ('IntersectionObserver' in window){
     S.landSeen ||= new Set();
-    const io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting){ en.target.classList.add('in'); S.landSeen.add(en.target.dataset.rv); io.unobserve(en.target); if (en.target.dataset.rv === 'about') countUp(en.target); } }), { threshold:.12 });
+    const io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting){ en.target.classList.add('in'); S.landSeen.add(en.target.dataset.rv); io.unobserve(en.target); } }), { threshold:.12 });
     root.querySelectorAll('.ld-rv:not(.in)').forEach(el => io.observe(el));
   } else root.querySelectorAll('.ld-rv').forEach(el => el.classList.add('in'));
 }
@@ -5784,7 +5777,7 @@ function renderAuth(){
     return;
   }
   overlayRoot.innerHTML = `<div class="au-full" role="dialog" aria-modal="true" aria-label="${signup?'Crear cuenta':'Ingresar'}">
-    <div class="au-side" ${side ? `data-src="${esc(side.backdrop||side.bannerImage)}"` : ''}><div class="au-side-t">${side ? (side.logo ? `<img alt="${esc(side.title)}" data-img="${esc(side.logo)}" hidden><h3 class="logo-fallback" hidden>${esc(side.title)}</h3>` : `<h3>${esc(side.title)}</h3>`) : ''}<p>${esc(side && side.tagline ? side.tagline : 'Series, películas y especiales, todo en un solo lugar.')}</p></div></div>
+    <div class="au-side" ${side ? `data-src="${esc(side.backdrop||side.bannerImage)}"` : ''}><div class="au-side-t">${side ? (side.logo ? `<img alt="${esc(side.title)}" data-img="${esc(side.logo)}" hidden><h3 class="logo-fallback" hidden>${esc(side.title)}</h3>` : `<h3>${esc(side.title)}</h3>`) : ''}<p>${esc(side && side.tagline ? side.tagline : 'The Simple Life completa y galas enteras de los VMA.')}</p></div></div>
     <img class="au-logo" src="${LANDING_LOGO}" alt="REALITY VAULT">
     <button class="au-x" data-close aria-label="Cerrar">✕</button>
     <div class="au-form-wrap"><div class="au-box${wide?' wide':''}" key="${c.mode}${c.step}${c.done?'d':''}">${body}</div></div>
