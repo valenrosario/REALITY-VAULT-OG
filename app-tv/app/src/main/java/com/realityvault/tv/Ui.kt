@@ -73,14 +73,18 @@ object C {
     val accent = Color(0xFFF5A3C4)
 }
 
-val Grotesk = FontFamily(
-    Font(R.font.gg_bold, FontWeight.Bold),
-    Font(R.font.gg_book, FontWeight.Normal),
-    Font(R.font.gg_light, FontWeight.Light)
+/** Letra de toda la interfaz: Instrument Sans. */
+val Sans = FontFamily(
+    Font(R.font.is_bold, FontWeight.Bold),
+    Font(R.font.is_book, FontWeight.Normal),
+    Font(R.font.is_light, FontWeight.Light)
 )
+/** La de la marca (Gravity Grotesk), solo para lo grande: menú, números del Top 10 y nombres de títulos sin logo. */
+val Display = FontFamily(Font(R.font.gg_bold, FontWeight.Bold))
+fun td(size: Number, color: Color = Color.White) = TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = size.toFloat().sp, lineHeight = (size.toFloat() * 1.04f).sp, color = color)
 
 fun ts(size: Number, weight: FontWeight = FontWeight.Normal, color: Color = C.fg) =
-    TextStyle(fontFamily = Grotesk, fontWeight = weight, fontSize = size.toFloat().sp, color = color)
+    TextStyle(fontFamily = Sans, fontWeight = weight, fontSize = size.toFloat().sp, color = color)
 
 /* ---------------- íconos (trazos iguales a los del sitio) ---------------- */
 
@@ -153,8 +157,6 @@ fun Focusable(
     val src = interactionSource ?: remember { MutableInteractionSource() }
     val focused by src.collectIsFocusedAsState()
     val s by animateFloatAsState(if (focused) scale else 1f, tween(160), label = "s")
-    // el menú del costado recuerda lo último que tuvo el foco, para volver justo ahí
-    val rail = LocalRail.current
     val own = remember { FocusRequester() }
     val me = requester ?: own
     Box(
@@ -178,7 +180,7 @@ fun Focusable(
             .then(if (lift && focused) Modifier.shadow(14.dp, shape) else Modifier)
             .then(if (clipContent) Modifier.clip(shape) else Modifier)
             .focusRequester(me)
-            .onFocusChanged { if (it.isFocused) { rail?.last = me; onFocus?.invoke() } }
+            .onFocusChanged { if (it.isFocused) { onFocus?.invoke() } }
             .clickable(interactionSource = src, indication = null, onClick = onClick)
     ) { content(focused) }
 }
@@ -308,13 +310,16 @@ fun TvFieldDisplay(label: String, value: String, placeholder: String) {
 /* ---------------- imágenes ---------------- */
 
 @Composable
-fun Img(url: String, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, alignment: Alignment = Alignment.Center, crossfade: Boolean = true) {
+fun Img(url: String, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, alignment: Alignment = Alignment.Center, crossfade: Boolean = true, onError: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     AsyncImage(
-        model = remember(url) { ImageRequest.Builder(ctx).data(url).crossfade(if (crossfade) 220 else 0).build() },
-        contentDescription = null, contentScale = scale, alignment = alignment, modifier = modifier
+        model = remember(url) { ImageRequest.Builder(ctx).data(imgUrl(url)).crossfade(if (crossfade) 220 else 0).build() },
+        contentDescription = null, contentScale = scale, alignment = alignment, modifier = modifier, onError = { onError?.invoke() }
     )
 }
+
+/** Android no dibuja SVG: TMDB tiene el mismo logo en PNG. */
+private fun imgUrl(u: String) = if ("image.tmdb.org" in u && u.endsWith(".svg")) u.dropLast(3) + "png" else u
 
 /** Imagen de relleno cuando un título no tiene foto (pastel, como en el sitio). */
 @Composable

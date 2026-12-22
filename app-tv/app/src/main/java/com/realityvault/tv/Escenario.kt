@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -45,7 +44,7 @@ import kotlin.math.abs
    mientras se anima), así corre parejo en cualquier tele.
    ====================================================================== */
 
-private val PadX = 48.dp
+val PadX = 48.dp
 private val CardR = 10.dp
 private val Soft = Color.White.copy(alpha = .74f)
 private val OutX = CubicBezierEasing(.16f, 1f, .3f, 1f)
@@ -72,7 +71,7 @@ internal class ArtLayer(val url: String, val n: Int) {
 }
 
 @Composable
-fun StageBackdrop(ctl: StageCtl) {
+fun StageBackdrop(ctl: StageCtl, bare: () -> Float = { 0f }, over: @Composable BoxScope.() -> Unit = {}) {
     val layers = ctl.layers
     LaunchedEffect(ctl.art) {
         if (ctl.art.isBlank()) return@LaunchedEffect
@@ -99,11 +98,12 @@ fun StageBackdrop(ctl: StageCtl) {
                 )
             }
         }
+        over()
         // el texto se apoya en el color de la propia foto, no en un negro parejo
-        Box(Modifier.fillMaxSize().drawBehind {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - bare() }.drawBehind {
             drawRect(Brush.horizontalGradient(0f to base.copy(alpha = .95f), .28f to base.copy(alpha = .8f), .46f to base.copy(alpha = .46f), .7f to Color.Transparent))
             drawRect(Brush.verticalGradient(0f to base.copy(alpha = .35f), .2f to Color.Transparent, .5f to Color.Transparent, .8f to base.copy(alpha = .86f), 1f to base))
-            if (dim > 0f) drawRect(base.copy(alpha = dim * .82f))
+            if (dim > 0f) drawRect(base.copy(alpha = cl(dim * .82f)))
         })
     }
 }
@@ -119,7 +119,7 @@ enum class Kind(val fw: Dp, val fh: Dp, val r: Float, val gap: Dp, val lead: Dp 
 
 class Shot(
     val id: String, val img: String, val t: Title? = null, val rank: Int = 0, val badge: String = "", val frac: Float? = null,
-    val head: String = "", val meta: String = "", val text: String = "", val color: Color? = null, val logo: String = "", val on: Boolean = true, val ok: () -> Unit = {}
+    val head: String = "", val meta: String = "", val text: String = "", val color: Color? = null, val logo: String = "", val on: Boolean = true, val art: String = "", val ok: () -> Unit = {}
 )
 class Shelf(val key: String, val title: String, val kind: Kind, val shots: List<Shot>)
 
@@ -177,7 +177,7 @@ private fun ShelfRow(s: Shelf, col: Int, lit: () -> Float) {
                     }
                 ) {
                     if (c.rank > 0) Text(
-                        "${c.rank}", style = ts(150, FontWeight.Bold, Color.White).copy(lineHeight = 150.sp, letterSpacing = (-10).sp), softWrap = false,
+                        "${c.rank}", style = td(150).copy(lineHeight = 150.sp, letterSpacing = (-10).sp), softWrap = false,
                         modifier = Modifier.align(Alignment.BottomStart).offset(x = (-4).dp, y = 22.dp).wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer { alpha = .5f + .5f * e() }
                     )
                     ShotCard(c, k, e, Modifier.align(Alignment.BottomEnd).size(k.fw, k.fh))
@@ -202,9 +202,11 @@ private fun ShotCard(c: Shot, k: Kind, e: () -> Float, m: Modifier) {
     ) {
         if (c.color != null) Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
             if (c.logo.isNotBlank()) Img(c.logo, Modifier.fillMaxSize(), scale = ContentScale.Fit)
-            else Text(c.head, style = ts(28, FontWeight.Bold, Color.White).copy(lineHeight = 30.sp), maxLines = 3)
+            else Text(c.head, style = td(30), maxLines = 3)
+        } else if (k == Kind.CAST) {
+            Text(c.head.split(" ").mapNotNull { it.firstOrNull() }.take(2).joinToString(""), style = ts(34, FontWeight.Bold, Color.White), modifier = Modifier.align(Alignment.Center))
+            if (c.img.isNotBlank()) Img(c.img, Modifier.fillMaxSize(), crossfade = false)
         } else if (c.img.isNotBlank()) Img(c.img, Modifier.fillMaxSize(), crossfade = false)
-        else if (k == Kind.CAST) Text(c.head.split(" ").mapNotNull { it.firstOrNull() }.take(2).joinToString(""), style = ts(34, FontWeight.Bold, Color.White), modifier = Modifier.align(Alignment.Center))
         else Placeholder(c.t, Modifier.fillMaxSize())
         // las que no están elegidas quedan un paso atrás
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - e() }.background(Color.Black.copy(alpha = if (c.on) .22f else .5f)))
@@ -218,9 +220,9 @@ private fun ShotCard(c: Shot, k: Kind, e: () -> Float, m: Modifier) {
 /* ---------------- lo que se cuenta del título ---------------- */
 
 @Composable
-private fun Marquee(t: Title, line: String, text: Boolean = true, maxLogo: Dp = 104.dp, lines: Int = 2) {
+private fun Marquee(t: Title, line: String, text: Boolean = true, maxLogo: Dp = 84.dp, lines: Int = 2) {
     Column(Modifier.width(450.dp)) {
-        BigMark(t, 330.dp, maxLogo, 46)
+        BigMark(t, 270.dp, maxLogo, 40)
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (line.isNotBlank()) Text(line, style = ts(14.5f, FontWeight.Bold, C.accent), maxLines = 1, modifier = Modifier.padding(end = 10.dp))
@@ -250,78 +252,249 @@ private fun shelvesFor(sec: Screen, nav: Nav): List<Shelf> {
                         frac = if (ps != null && ps.second > 0) ps.first.toFloat() / ps.second else 0f, ok = { if (p != null && tg != null) nav.play(t, tg.url, tg.season, tg.episode) else nav.go(Screen.Detail(t.id)) })
                 })
                 "top" -> Shelf(r.key, r.title, Kind.RANK, r.titles.mapIndexed { i, t -> t.shot(nav, i + 1) })
-                "colls" -> Shelf(r.key, r.title, Kind.WIDE, r.colls.map { c -> Shot(c.id, "", null, head = c.name, text = c.tagline, color = c.colorArgb?.let { Color(it) } ?: Color(0xFF5901D0), logo = c.logo, ok = { nav.go(Screen.Collection(c.id)) }) })
+                "colls" -> Shelf(r.key, r.title, Kind.WIDE, r.colls.map { c -> Shot(c.id, "", null, head = c.name, text = c.tagline, color = c.colorArgb?.let { Color(it) } ?: Color(0xFF5901D0), logo = c.logo, art = c.items.firstNotNullOfOrNull { i -> pub.firstOrNull { it.id == i }?.tvBg?.ifBlank { null } }.orEmpty(), ok = { nav.go(Screen.Collection(c.id)) }) })
                 "feat" -> Shelf(r.key, r.title, Kind.WIDE, r.feat.map { it.first }.distinctBy { it.id }.map { it.shot(nav) })
                 else -> Shelf(r.key, r.title, Kind.WIDE, r.titles.distinctBy { it.id }.map { it.shot(nav) })
             }
         }.filter { it.shots.isNotEmpty() }
         return first + rows
     }
-    val l = when (sec) { Screen.Series -> pub.filter { it.isSerie }; Screen.Movies -> pub.filter { !it.isSerie }; else -> Store.myList.mapNotNull { id -> pub.firstOrNull { it.id == id } } }
+    if (sec is Screen.Collection) {
+        val c = Store.colls.firstOrNull { it.id == sec.id } ?: return emptyList()
+        return listOf(Shelf("c", c.name, Kind.WIDE, c.items.mapNotNull { i -> pub.firstOrNull { it.id == i } }.map { it.shot(nav) })).filter { it.shots.isNotEmpty() }
+    }
+    if (sec is Screen.Person) return listOf(Shelf("p", L("Con ${sec.name}", "With ${sec.name}"), Kind.WIDE, pub.filter { t -> t.cast.any { it.name.equals(sec.name, true) } }.map { it.shot(nav) })).filter { it.shots.isNotEmpty() }
+    val l = when (sec) { Screen.Series -> pub.filter { it.isSerie }.sortedBy { it.isSoon }; Screen.Movies -> pub.filter { !it.isSerie }.sortedBy { it.isSoon }; else -> Store.myList.mapNotNull { id -> pub.firstOrNull { it.id == id } } }
     val name = when (sec) { Screen.Series -> L("Todas las series", "All series"); Screen.Movies -> L("Todas las películas", "All movies"); else -> L("Mi lista", "My List") }
     val gen = l.flatMap { t -> t.genres.map { it to t } }.groupBy({ it.first }, { it.second }).entries.filter { it.value.size >= 3 }.sortedByDescending { it.value.size }
     return (listOf(Shelf("all", name, Kind.WIDE, l.map { it.shot(nav) })) + (if (sec == Screen.MyList) emptyList() else gen.map { (g, x) -> Shelf("g-$g", g, Kind.WIDE, x.map { it.shot(nav) }) })).filter { it.shots.isNotEmpty() }
 }
 
-private fun artOf(s: Shot?): String = s?.t?.tvBg.orEmpty()
+private fun artOf(s: Shot?): String = s?.art?.ifBlank { null } ?: s?.t?.tvBg.orEmpty()
+
+/** El menú y la pantalla de la derecha, que se corre y se achica cuando lo abrís con ◀. */
+@Composable
+fun Telon(nav: Nav, here: Screen, menu: MutableState<Boolean>, content: @Composable BoxScope.(open: () -> Float) -> Unit) {
+    val open by animateFloatAsState(if (menu.value) 1f else 0f, spring(.9f, 210f), label = "menu")
+    Box(Modifier.fillMaxSize()) {
+        Curtain(nav, here, menu.value, { open }) { menu.value = false }
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            val p = open
+            translationX = p * 330.dp.toPx(); scaleX = 1f - .2f * p; scaleY = 1f - .2f * p
+            transformOrigin = TransformOrigin(0f, .5f); shape = RoundedCornerShape((30 * p).dp); clip = p > .001f
+        }) { content { open } }
+    }
+}
+
+@Composable
+private fun BoxScope.SiteMark() {
+    // durante la intro el logo todavía está viajando hasta acá
+    val m = Modifier.padding(start = PadX, top = 30.dp).height(19.dp).width(130.dp).graphicsLayer { alpha = if (Intro.done) 1f else 0f }
+    if (Store.siteLogo.isNotBlank()) Img(Store.siteLogo, m, scale = ContentScale.Fit, alignment = Alignment.CenterStart, crossfade = false)
+    else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.site_logo_w), null, m, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
+}
+
+/** Entra con la intro (y no molesta después). */
+private fun GraphicsLayerScope.rise(by: Dp) { val q = 1f - OutX.transform(cl(Intro.open * 1.9f - .9f)); if (q > 0f && !Intro.done) translationY += q * by.toPx() }
+
+private val KeyEvent.down get() = type == KeyEventType.KeyDown
+private val Key.isOk get() = this == Key.DirectionCenter || this == Key.Enter || this == Key.NumPadEnter
 
 @Composable
 fun EscenarioScreen(sec: Screen, nav: Nav) {
     val stage = LocalStage.current
+    if (!Store.loaded) { Loading(); return }
     val shelves = remember(sec, Store.titles, Store.progress, Store.myList, Store.top10, Store.banners, Store.colls) { shelvesFor(sec, nav) }
     val mem = nav.memory.focus; val mk = "esc-$sec"
-    var row by remember(sec) { mutableIntStateOf((mem["$mk-r"]?.toIntOrNull() ?: 0).coerceIn(0, shelves.lastIndex.coerceAtLeast(0))) }
-    val col = remember(sec) { mutableStateMapOf<String, Int>().apply { shelves.forEach { s -> mem["$mk-${s.key}"]?.toIntOrNull()?.let { put(s.key, it.coerceIn(0, s.shots.lastIndex)) } } } }
-    var menu by remember { mutableStateOf(false) }
-    val cur = shelves.getOrNull(row); val shot = cur?.shots?.getOrNull(col[cur.key] ?: 0)
+    val menu = remember { mutableStateOf(false) }
+    var row by remember(sec) { mutableIntStateOf(mem["$mk-r"]?.toIntOrNull() ?: 0) }
+    row = row.coerceIn(0, shelves.lastIndex.coerceAtLeast(0))
+    val col = remember(sec) { mutableStateMapOf<String, Int>().apply { shelves.forEach { s -> mem["$mk-${s.key}"]?.toIntOrNull()?.let { put(s.key, it) } } } }
+    val cur = shelves.getOrNull(row); val c = (cur?.let { col[it.key] } ?: 0).coerceIn(0, cur?.shots?.lastIndex?.coerceAtLeast(0) ?: 0)
+    val shot = cur?.shots?.getOrNull(c)
     // los textos esperan a que te quedes quieto; las tarjetas responden en el acto
     var shown by remember(sec) { mutableStateOf(shot) }
-    LaunchedEffect(shot?.id, cur?.key) { if (shown !== shot) delay(120); shown = shot }
-    LaunchedEffect(shot?.id, menu) { if (!menu) { stage.dim = 0f; artOf(shot).takeIf { it.isNotBlank() }?.let { stage.art = it } } }
+    LaunchedEffect(shot?.id, cur?.key, shot?.meta) { if (shown?.id != shot?.id) delay(120); shown = shot }
+    LaunchedEffect(shot?.id, menu.value) { if (!menu.value) { stage.dim = 0f; artOf(shot).takeIf { it.isNotBlank() }?.let { stage.art = it } } }
+    // el video de vista previa llena el fondo cuando te quedás mirando un título
+    var live by remember { mutableStateOf<Title?>(null) }
+    LaunchedEffect(shot?.id, cur?.key, menu.value, Intro.done) { live = null; if (!menu.value && Intro.done) { delay(1300); live = shot?.t } }
     val req = remember { FocusRequester() }
-    AutoFocus(req, sec to menu)
-    val open by animateFloatAsState(if (menu) 1f else 0f, spring(.9f, 210f), label = "menu")
+    AutoFocus(req, sec to menu.value)
     val infoUp by animateDpAsState((cur?.h ?: 150.dp) + 18.dp, glide(), label = "up")
-    BackHandler(enabled = row > 0 && !menu) { row = 0; cur?.let { }; mem["$mk-r"] = "0" }
+    BackHandler(enabled = row > 0 && !menu.value) { row = 0; mem["$mk-r"] = "0" }
 
-    Box(Modifier.fillMaxSize()) {
-        Curtain(nav, sec, menu, { open }) { menu = false }
+    Telon(nav, if (sec is Screen.Collection || sec is Screen.Person) Screen.Home else sec, menu) { open ->
+        StageBackdrop(stage) { live?.let { t -> key(t.id) { PreviewOverlay(t, true) } } }
         Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                val p = open
-                translationX = p * 330.dp.toPx(); scaleX = 1f - .2f * p; scaleY = 1f - .2f * p
-                transformOrigin = TransformOrigin(0f, .5f)
-                shape = RoundedCornerShape((30 * p).dp); clip = p > .001f
-            }
-        ) {
-            StageBackdrop(stage)
-            Box(
-                Modifier.fillMaxSize().focusRequester(req).onKeyEvent { e ->
-                    if (e.type != KeyEventType.KeyDown || cur == null || menu) return@onKeyEvent false
-                    val c = col[cur.key] ?: 0
-                    fun go(i: Int) { col[cur.key] = i; mem["$mk-${cur.key}"] = "$i" }
-                    when (e.key) {
-                        Key.DirectionRight -> { if (c < cur.shots.lastIndex) go(c + 1); true }
-                        Key.DirectionLeft -> { if (c > 0) go(c - 1) else menu = true; true }
-                        Key.DirectionDown -> { if (row < shelves.lastIndex) row++; mem["$mk-r"] = "$row"; true }
-                        Key.DirectionUp -> { if (row > 0) row--; mem["$mk-r"] = "$row"; true }
-                        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { shot?.ok?.invoke(); true }
-                        else -> false
-                    }
-                }.focusable()
-            )
-            Box(Modifier.align(Alignment.BottomStart).padding(start = PadX).offset(y = 0.dp).graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; translationY = -(infoUp + 52.dp).toPx(); alpha = 1f - open }) {
-                AnimatedContent(shown, transitionSpec = { swap() }, contentAlignment = Alignment.BottomStart, contentKey = { it?.id }, label = "info") { s ->
-                    val t = s?.t
-                    if (t != null) Marquee(t, if (s.rank > 0) L("N.º ${s.rank} de la semana", "No. ${s.rank} this week") else s.meta)
-                    else if (s != null) Column(Modifier.width(450.dp)) {
-                        Text(s.head, style = ts(46, FontWeight.Bold, Color.White).copy(lineHeight = 48.sp))
-                        if (s.text.isNotBlank()) Text(s.text, style = ts(15.5f, color = Color.White), modifier = Modifier.padding(top = 8.dp))
-                    }
+            Modifier.fillMaxSize().focusRequester(req).onKeyEvent { e ->
+                if (!e.down || menu.value) return@onKeyEvent false
+                if (cur == null) return@onKeyEvent if (e.key == Key.DirectionLeft) { menu.value = true; true } else false
+                fun go(i: Int) { col[cur.key] = i; mem["$mk-${cur.key}"] = "$i" }
+                when {
+                    e.key == Key.DirectionRight -> { if (c < cur.shots.lastIndex) go(c + 1); true }
+                    e.key == Key.DirectionLeft -> { if (c > 0) go(c - 1) else menu.value = true; true }
+                    e.key == Key.DirectionDown -> { if (row < shelves.lastIndex) row++; mem["$mk-r"] = "$row"; true }
+                    e.key == Key.DirectionUp -> { if (row > 0) row--; mem["$mk-r"] = "$row"; true }
+                    e.key.isOk -> { shot?.ok?.invoke(); true }
+                    else -> false
                 }
+            }.focusable()
+        )
+        if (cur == null) Text(if (sec == Screen.MyList) L("Todavía no guardaste nada en tu lista.", "You haven't saved anything to your list yet.") else L("Todavía no hay nada acá.", "Nothing here yet."), style = ts(20, color = Color.White), modifier = Modifier.align(Alignment.Center))
+        InfoBlock(shown, { -(infoUp + 52.dp) }, open)
+        Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = 1f - open(); rise(150.dp) }) { Shelves(shelves, row, col, !menu.value, 488.dp, peek = 14.dp) }
+        SiteMark()
+    }
+}
+
+@Composable
+private fun BoxScope.InfoBlock(shown: Shot?, y: () -> Dp, open: () -> Float) {
+    Box(Modifier.align(Alignment.BottomStart).padding(start = PadX).graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; translationY = y().toPx(); alpha = 1f - open(); rise(90.dp) }) {
+        AnimatedContent(shown, transitionSpec = { swap() }, contentAlignment = Alignment.BottomStart, contentKey = { it?.id }, label = "info") { s ->
+            val t = s?.t
+            if (t != null && s.head.isBlank()) Marquee(t, if (s.rank > 0) L("N.º ${s.rank} de la semana", "No. ${s.rank} this week") else s.meta)
+            else if (s != null) Column(Modifier.width(450.dp)) {
+                if (s.meta.isNotBlank()) Text(s.meta, style = ts(15, FontWeight.Bold, C.accent), maxLines = 1, modifier = Modifier.padding(bottom = 8.dp))
+                Text(s.head, style = td(40), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (s.text.isNotBlank()) Text(s.text, style = ts(16, color = Color.White).copy(lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
             }
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - open }) { Shelves(shelves, row, col, !menu, 488.dp, peek = 14.dp) }
-            if (Store.siteLogo.isNotBlank()) Img(Store.siteLogo, Modifier.padding(start = PadX, top = 30.dp).height(19.dp).width(130.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
+        }
+    }
+}
+
+/* ---------------- en vivo: el canal que elegís ya está sonando de fondo ---------------- */
+
+/** Para los canales que no tienen foto. */
+private val ChCols = listOf(Color(0xFF5901D0), Color(0xFFD33E65), Color(0xFF1845E5), Color(0xFF1C8143), Color(0xFFFD4400))
+
+@Composable
+fun EnVivoScreen(nav: Nav) {
+    val stage = LocalStage.current
+    val chans = liveChannels()
+    var now by remember { mutableLongStateOf(Clock.now()) }
+    LaunchedEffect(Unit) { while (true) { delay(15_000); now = Clock.now() } }
+    LaunchedEffect(Unit) { while (true) { Store.refreshLive(); delay(60_000) } }
+    val rows = chans.map { ch -> key(ch.id) { liveNow(ch, now) } }
+    var i by remember { mutableIntStateOf(rows.indexOfFirst { it.ch.id == LiveUi.lastId }.coerceAtLeast(0)) }
+    i = i.coerceIn(0, rows.lastIndex.coerceAtLeast(0))
+    val sel = rows.getOrNull(i)
+    val menu = remember { mutableStateOf(false) }
+    val req = remember { FocusRequester() }; AutoFocus(req, menu.value)
+    val scope = rememberCoroutineScope()
+    val full = remember { Animatable(0f) }
+    LaunchedEffect(sel?.ch?.id, menu.value) { if (!menu.value && sel != null) { stage.dim = if (sel.art.isBlank()) 1.2f else 0f; if (sel.art.isNotBlank()) stage.art = sel.art }; sel?.let { LiveUi.lastId = it.ch.id } }
+    // la señal arranca cuando te quedás quieto en un canal
+    var tuned by remember { mutableStateOf<LiveNow?>(null) }
+    LaunchedEffect(sel?.ch?.id, menu.value) { tuned = null; if (!menu.value) { delay(650); if (LiveUi.signal) tuned = sel } }
+    val shots = rows.map { r -> Shot(r.ch.id, r.thumb.ifBlank { r.art }, null, frac = r.frac, badge = L("Canal ", "Channel ") + r.ch.number, head = r.ch.name, meta = r.left, color = if (r.thumb.isBlank() && r.art.isBlank()) ChCols[r.ch.number % ChCols.size] else null, text = listOf(r.prog, if (r.next.isNotBlank()) L("Después: ", "Next: ") + r.next else "").filter { it.isNotBlank() }.joinToString("\n")) }
+    Telon(nav, Screen.Live, menu) { open ->
+        StageBackdrop(stage, { full.value }) {
+            tuned?.let { r -> key(r.ch.id) {
+                var on by remember { mutableStateOf(false) }
+                val a by animateFloatAsState(if (on) 1f else 0f, tween(500), label = "sig")
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = a }) { LiveSignal(r.ch, r.sc, CcFont, CcSans, Modifier.fillMaxSize(), onFirstFrame = { on = true; stage.dim = 0f }, texture = true) }
+            } }
+        }
+        Box(Modifier.fillMaxSize().focusRequester(req).onKeyEvent { e ->
+            if (!e.down || menu.value) return@onKeyEvent false
+            when {
+                e.key == Key.DirectionRight || e.key == Key.ChannelUp -> { if (i < rows.lastIndex) i++; true }
+                e.key == Key.DirectionLeft || e.key == Key.ChannelDown -> { if (i > 0) i-- else menu.value = true; true }
+                e.key == Key.DirectionUp || e.key == Key.DirectionDown -> true
+                e.key.isOk && sel != null -> {
+                    val to = Screen.LiveTv(sel.ch.id)
+                    if (Store.session == null) nav.go(Screen.Login(to)) else if (!full.isRunning) scope.launch { full.animateTo(1f, tween(420, easing = FastOutSlowInEasing)); nav.go(to) }
+                    true
+                }
+                else -> false
+            }
+        }.focusable())
+        if (rows.isEmpty()) Text(L("Todavía no hay canales al aire.", "No channels on air yet."), style = ts(20, color = Color.White), modifier = Modifier.align(Alignment.Center))
+        else {
+            val o = { maxOf(open(), full.value) }
+            InfoBlock(shots.getOrNull(i), { -(Kind.WIDE.fh + LabelH + 60.dp) }, o)
+            Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = 1f - o(); translationY = full.value * 120.dp.toPx() }) { Shelves(listOf(Shelf("live", L("Canales", "Channels"), Kind.WIDE, shots)), 0, mapOf("live" to i), !menu.value, 498.dp) }
+        }
+        if (full.value < .5f) SiteMark()
+    }
+}
+
+/* ---------------- buscar: lo que escribís en grande y una sola línea de letras ---------------- */
+
+@Composable
+fun BuscarScreen(nav: Nav) {
+    val stage = LocalStage.current; val mem = nav.memory.focus
+    val keys = remember { ("abcdefghijklmnñopqrstuvwxyz0123456789").map { it.toString() } }
+    var q by remember { mutableStateOf(mem["searchQ"].orEmpty()) }
+    var at by remember { mutableIntStateOf(2) }          // 0 = espacio, 1 = borrar, después las letras
+    var down by remember { mutableStateOf(mem["searchDown"] == "1" && q.isNotBlank()) }
+    val pub = Store.published()
+    val list = remember(q, Store.titles) { if (q.isBlank()) Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.ifEmpty { pub.filter { it.featured }.take(12) } else searchTitles(q, pub).take(30) }
+    var c by remember(q) { mutableIntStateOf(if (down) mem["searchC"]?.toIntOrNull() ?: 0 else 0) }
+    c = c.coerceIn(0, list.lastIndex.coerceAtLeast(0))
+    val shelf = remember(list, q) { Shelf("r", if (q.isBlank()) L("Lo más visto", "Most watched") else L("Resultados", "Results"), Kind.WIDE, list.map { it.shot(nav) }) }
+    val menu = remember { mutableStateOf(false) }
+    val req = remember { FocusRequester() }; AutoFocus(req, menu.value)
+    val shot = shelf.shots.getOrNull(c)
+    var shown by remember { mutableStateOf(shot) }
+    LaunchedEffect(shot?.id) { delay(140); shown = shot }
+    LaunchedEffect(shot?.id, menu.value) { if (!menu.value) { stage.dim = .35f; artOf(shot).takeIf { it.isNotBlank() }?.let { delay(150); stage.art = it } } }
+    DisposableEffect(Unit) { onDispose { stage.dim = 0f } }
+    fun set(v: String) { q = v.take(40); mem["searchQ"] = q }
+    fun tap() { when (at) { 0 -> if (q.isNotBlank() && !q.endsWith(" ")) set("$q "); 1 -> set(q.dropLast(1)); else -> set(q + keys[at - 2]) } }
+    BackHandler(enabled = !menu.value && (down || q.isNotBlank())) { if (down) { down = false; mem["searchDown"] = "0" } else set("") }
+    Telon(nav, Screen.Search, menu) { open ->
+        StageBackdrop(stage)
+        Box(Modifier.fillMaxSize().focusRequester(req).onKeyEvent { e ->
+            if (!e.down || menu.value) return@onKeyEvent false
+            val ch = e.utf16CodePoint
+            when {
+                e.key == Key.Backspace -> { set(q.dropLast(1)); true }
+                e.key.isOk -> { if (down) shot?.ok?.invoke() else tap(); true }
+                ch in 33..0x24F && Character.isLetterOrDigit(ch) -> { set(q + ch.toChar().lowercase()); true }   // teclado de verdad o del celular
+                e.key == Key.DirectionRight -> { if (down) { if (c < list.lastIndex) c++ } else if (at < keys.size + 1) at++; mem["searchC"] = "$c"; true }
+                e.key == Key.DirectionLeft -> { if (down) { if (c > 0) c-- else menu.value = true } else if (at > 0) at-- else menu.value = true; mem["searchC"] = "$c"; true }
+                e.key == Key.DirectionDown -> { if (list.isNotEmpty()) { down = true; mem["searchDown"] = "1" }; true }
+                e.key == Key.DirectionUp -> { down = false; mem["searchDown"] = "0"; true }
+                else -> false
+            }
+        }.focusable())
+        Column(Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = 1f - open() }) {
+            Text(q.ifBlank { L("¿Qué querés ver?", "What do you want to watch?") }, style = td(40, if (q.isBlank()) Color.White.copy(alpha = .5f) else Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = PadX, end = PadX, top = 66.dp))
+            Letters(keys, at, !down, Modifier.padding(top = 20.dp))
+        }
+        if (list.isEmpty()) Text(L("No encontramos nada con “${q.trim()}”.", "Nothing found for “${q.trim()}”."), style = ts(19, color = Color.White), modifier = Modifier.padding(start = PadX, top = 260.dp).graphicsLayer { alpha = 1f - open() })
+        else {
+            Box(Modifier.padding(start = PadX, top = 210.dp).graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = 1f - open() }) {
+                AnimatedContent(shown, transitionSpec = { swap() }, contentKey = { it?.id }, label = "si") { s -> if (s?.t != null) Column(Modifier.width(560.dp).height(88.dp), verticalArrangement = Arrangement.Bottom) {
+                    Text(s.t.title, style = ts(26, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(metaPlain(s.t), style = ts(15.5f, color = Soft), maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+                } }
+            }
+            Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = 1f - open() }) { Shelves(listOf(shelf), 0, mapOf("r" to c), down && !menu.value, 498.dp) }
+        }
+        SiteMark()
+    }
+}
+
+@Composable
+private fun Letters(keys: List<String>, at: Int, on: Boolean, m: Modifier) {
+    val all = remember { listOf(L("espacio", "space"), L("borrar", "delete")) + keys }
+    fun w(i: Int) = if (i < 2) 84.dp else 34.dp
+    val pos = remember { Animatable(at.toFloat()) }
+    LaunchedEffect(at) { pos.animateTo(at.toFloat(), spring(1f, 1500f)) }
+    val lit by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "l")
+    fun x(p: Float): Dp { val a = p.toInt().coerceIn(0, all.lastIndex); val f = p - a; var s = 0.dp; for (k in 0 until a) s += w(k); return s + w(a) * f }
+    // la línea se corre sola cuando te acercás al borde
+    val shift by animateDpAsState((x(at.toFloat()) - 700.dp).coerceAtLeast(0.dp), glide(), label = "sh")
+    Box(m.fillMaxWidth().height(44.dp)) {
+        Box(Modifier.graphicsLayer { translationX = (PadX - shift).toPx() }) {
+            Box(Modifier.height(44.dp).width(84.dp).graphicsLayer { translationX = x(pos.value).toPx(); alpha = lit }.drawBehind {
+                val p = pos.value; val a = p.toInt().coerceIn(0, all.lastIndex); val b = (a + 1).coerceAtMost(all.lastIndex); val ww = w(a).toPx() + (w(b) - w(a)).toPx() * (p - a)
+                drawRoundRect(Color.White, size = Size(ww, size.height), cornerRadius = CornerRadius(10.dp.toPx()))
+            })
+            Row { all.forEachIndexed { i, k -> Box(Modifier.width(w(i)).height(44.dp), contentAlignment = Alignment.Center) { Text(k, style = ts(if (i < 2) 15 else 21, FontWeight.Bold, if (on && i == at) Color.Black else Color.White.copy(alpha = if (on) .82f else .5f)), softWrap = false, maxLines = 1) } } }
         }
     }
 }
@@ -353,7 +526,7 @@ private fun Curtain(nav: Nav, here: Screen, open: Boolean, p: () -> Float, close
                 Key.DirectionUp -> { if (at > 0) at--; true }
                 Key.DirectionRight -> { close(); true }
                 Key.DirectionLeft -> true
-                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { val s = items[at].first; close(); if (s != here) { if (s == Screen.Account) PfUi.open = "pick" else nav.section(s) }; true }
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { val s = items[at].first; close(); if (s != here) { if (s != Screen.Account) nav.section(s) else if (Store.session != null) PfUi.open = "pick" else nav.go(s) }; true }
                 else -> false
             }
         }.focusable()
@@ -362,7 +535,7 @@ private fun Curtain(nav: Nav, here: Screen, open: Boolean, p: () -> Float, close
             items.forEachIndexed { i, (_, name) ->
                 val f by animateFloatAsState(if (i == at) 1f else 0f, glide(), label = "w")
                 Box(Modifier.height(56.dp).graphicsLayer { val q = cl(p() * 1.5f - i * .07f); alpha = q * (.42f + .58f * f); translationX = (1 - q) * -60.dp.toPx() + f * 8.dp.toPx(); val z = .74f + .26f * f; scaleX = z; scaleY = z; transformOrigin = TransformOrigin(0f, .5f) }, contentAlignment = Alignment.CenterStart) {
-                    Text(name, style = ts(42, FontWeight.Bold, Color.White).copy(letterSpacing = (-.6).sp), maxLines = 1, softWrap = false)
+                    Text(name, style = td(42).copy(letterSpacing = (-.4).sp), maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -441,10 +614,12 @@ fun FichaScreen(id: String, nav: Nav) {
             }
         }
     ) {
-        StageBackdrop(stage)
+        var live by remember(id) { mutableStateOf(false) }
+        LaunchedEffect(id, lv < 0) { live = false; if (lv < 0) { delay(1800); live = true } }
+        StageBackdrop(stage) { if (live) PreviewOverlay(t, true) }
         Box(Modifier.size(1.dp).focusRequester(req).focusable())
         // logo: grande en la portada, chico arriba cuando mirás los capítulos
-        Box(Modifier.padding(start = PadX, top = 66.dp).size(400.dp, 150.dp).graphicsLayer { val z = 1f - .6f * p; scaleX = z; scaleY = z; transformOrigin = TransformOrigin(0f, 0f); translationY = -p * 40.dp.toPx() + (1 - enter.value) * 30.dp.toPx(); alpha = enter.value }, contentAlignment = Alignment.BottomStart) { BigMark(t, 400.dp, 150.dp, 54) }
+        Box(Modifier.padding(start = PadX, top = 66.dp).size(330.dp, 150.dp).graphicsLayer { val z = 1f - .6f * p; scaleX = z; scaleY = z; transformOrigin = TransformOrigin(0f, 0f); translationY = -p * 40.dp.toPx() + (1 - enter.value) * 30.dp.toPx(); alpha = enter.value }, contentAlignment = Alignment.BottomStart) { BigMark(t, 330.dp, 122.dp, 48) }
         Column(Modifier.padding(start = PadX, top = 232.dp).width(520.dp).graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = cl(1f - p * 1.8f) * cl(enter.value * 1.3f - .2f); translationY = -p * 70.dp.toPx() + (1 - enter.value) * 46.dp.toPx() }) {
             Text(listOf(t.rating, metaPlain(t), if (t.formats.uhd4k) "4K" else "", if (t.formats.atmos) "Dolby Atmos" else "").filter { it.isNotBlank() }.joinToString(", "), style = ts(15, color = Soft), maxLines = 1)
             if (t.description.isNotBlank()) Text(t.description, style = ts(16, color = Color.White).copy(lineHeight = 23.sp), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp).width(480.dp))
@@ -487,6 +662,8 @@ fun PlayerChrome(t: Title, line: String, posMs: Long, durMs: Long, paused: Boole
     val v by animateFloatAsState(if (bar) 1f else 0f, spring(1f, 240f), label = "v")
     val tr by animateFloatAsState(if (tray >= 0) 1f else 0f, spring(.92f, 210f), label = "tr")
     val pz by animateFloatAsState(if (paused && tray < 0) 1f else 0f, tween(500), label = "pz")
+    var lastJump by remember { mutableIntStateOf(0) }
+    if (jump != 0) lastJump = jump
     val jp by animateFloatAsState(if (jump != 0) 1f else 0f, glide(), label = "jp")
     val tint = lerp(rememberTint(t.tvBg), Color.Black, .7f)
     Box(Modifier.fillMaxSize().drawBehind {
@@ -496,7 +673,7 @@ fun PlayerChrome(t: Title, line: String, posMs: Long, durMs: Long, paused: Boole
     }) {
         // en pausa: qué estás viendo
         Column(Modifier.align(Alignment.CenterStart).padding(start = PadX, bottom = 60.dp).width(430.dp).graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; alpha = pz; translationX = (1 - pz) * -24.dp.toPx() }) {
-            BigMark(t, 300.dp, 110.dp, 42)
+            BigMark(t, 260.dp, 92.dp, 38)
             Text(line, style = ts(19, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp))
             if (desc.isNotBlank()) Text(desc, style = ts(15.5f, color = Color.White).copy(lineHeight = 22.sp), maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
         }
@@ -506,7 +683,7 @@ fun PlayerChrome(t: Title, line: String, posMs: Long, durMs: Long, paused: Boole
                     Text(t.title, style = ts(22, FontWeight.Bold, Color.White), maxLines = 1)
                     Text(line, style = ts(15, color = Color.White), maxLines = 1, modifier = Modifier.padding(top = 2.dp))
                 }
-                Text(L("Termina a las ", "Ends at ") + java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() + durMs - posMs)), style = ts(14, color = Soft))
+                if (durMs > 0) Text(L("Termina a las ", "Ends at ") + java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() + durMs - posMs)), style = ts(14, color = Soft))
             }
             Box(Modifier.fillMaxWidth().height(26.dp).drawBehind {
                 val f = if (durMs > 0) posMs.toFloat() / durMs else 0f
@@ -516,11 +693,11 @@ fun PlayerChrome(t: Title, line: String, posMs: Long, durMs: Long, paused: Boole
                 drawCircle(Color.White, (7 + 5 * jp).dp.toPx(), Offset(size.width * f, size.height / 2))
             })
             Row(Modifier.fillMaxWidth().padding(top = 3.dp)) {
-                Text(clock(posMs), style = ts(15, FontWeight.Bold, Color.White)); Spacer(Modifier.weight(1f)); Text("-" + clock(durMs - posMs), style = ts(15, color = Color.White))
+                Text(clock(posMs), style = ts(15, FontWeight.Bold, Color.White)); Spacer(Modifier.weight(1f)); Text(if (durMs > 0) "-" + clock(durMs - posMs) else "", style = ts(15, color = Color.White))
             }
         }
         // el salto se cuenta en grande, donde estás mirando
-        Text((if (jump < 0) "−" else "+") + abs(jump) + " s", style = ts(64, FontWeight.Bold, Color.White), modifier = Modifier.align(if (jump < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 90.dp).graphicsLayer { alpha = jp; val z = .8f + .2f * jp; scaleX = z; scaleY = z })
+        Text((if (lastJump < 0) "−" else "+") + (if (abs(lastJump) >= 60) "${abs(lastJump) / 60}:%02d".format(abs(lastJump) % 60) else "${abs(lastJump)} s"), style = ts(64, FontWeight.Bold, Color.White), modifier = Modifier.align(if (lastJump < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 90.dp).graphicsLayer { alpha = jp; val z = .8f + .2f * jp; scaleX = z; scaleY = z })
         // bandeja: capítulos y opciones, sin salir del video
         Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; translationY = (1 - tr) * 300.dp.toPx(); alpha = tr }) {
             Row(Modifier.padding(start = PadX, top = 262.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { opts.forEachIndexed { i, o -> BigBtn(o, null, tray == 0 && i == opt) } }

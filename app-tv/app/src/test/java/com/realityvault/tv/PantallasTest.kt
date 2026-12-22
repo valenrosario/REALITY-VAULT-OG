@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
  * Uso: RV_FOTOS=/carpeta/con/fotos RV_SALIDA=/tmp/tele gradle :app:testDebugUnitTest
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "es-w960dp-h540dp-land-television-xhdpi")
+@Config(sdk = [34], qualifiers = "es-w960dp-h540dp-land-television-xhdpi", shadows = [SinVideo::class])
 class PantallasTest {
     // modo control remoto, antes de abrir la app (en modo táctil nada toma el foco)
     @get:Rule(order = 0) val control = object : org.junit.rules.ExternalResource() {
@@ -49,6 +49,7 @@ class PantallasTest {
     private lateinit var nav: Nav
     private var n = 0
     private var video by mutableStateOf(false)
+    private var vuelta by mutableIntStateOf(0)
     private var ff: java.io.OutputStream? = null
     private var buf: Bitmap? = null
 
@@ -67,17 +68,26 @@ class PantallasTest {
         rule.runOnUiThread { rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, codes[k]!!)); rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, codes[k]!!)) }
         roll(ms)
     }
-    private fun grabar(name: String, f: () -> Unit) {
+    private fun grabar(name: String, intro: Boolean = false, f: () -> Unit) {
         video = true
+        if (intro) { Intro.open = 0f; Intro.done = false; rule.runOnUiThread { nav.stack.clear(); nav.stack.add(Screen.Splash); vuelta++ } }
         val p = ProcessBuilder("ffmpeg", "-v", "error", "-y", "-f", "image2pipe", "-framerate", "30", "-c:v", "mjpeg", "-i", "-", "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p", "$out/$name.mp4").redirectErrorStream(true).start()
         ff = java.io.BufferedOutputStream(p.outputStream, 1 shl 20); f(); ff!!.close(); println(p.inputStream.bufferedReader().readText()); p.waitFor()
     }
+    /** Abre la app desde cero, con la intro. */
+    @Test fun videoIntro() = grabar("intro", true) { roll(200); roll(2300); press('R', 1200) }
     @Test fun video1() = grabar("inicio") {
         Assume.assumeTrue(real)
-        roll(1500); press('R', 1300); press('R', 1300); press('R', 420); press('R', 420); press('R', 1300)
-        press('D', 1300); press('R', 1100); press('D', 1100); press('R', 500); press('R', 1100); press('D', 1000)
-        press('U', 500); press('U', 500); press('U', 900); repeat(5) { press('L', 200) }; roll(500); press('L', 1100); press('D', 800); press('D', 900); press('O', 1700)
+        roll(900); press('R', 1300); press('R', 420); press('R', 420); press('R', 1300)
+        press('D', 1200); press('R', 1000); press('D', 1100); press('R', 500); press('R', 1100); press('D', 1000)
+        press('U', 400); press('U', 400); press('U', 900); repeat(4) { press('L', 200) }; roll(400); press('L', 1000); press('U', 900); press('O', 1300)
+        // buscar: p, a, r, i, s
+        fun to(from: Int, dest: Int) = repeat(kotlin.math.abs(dest - from)) { press(if (dest > from) 'R' else 'L', 60) }
+        val abc = "abcdefghijklmnñopqrstuvwxyz"; var at = 0
+        for (c in "paris") { to(at, abc.indexOf(c)); at = abc.indexOf(c); roll(120); press('O', 420) }
+        roll(700); press('D', 900); press('R', 900); press('R', 900); press('U', 300); press('B', 300); press('B', 500)
     }
+    @Test fun videoVivo() = grabar("envivo") { nav.section(Screen.Live); roll(1500); press('R', 1300); press('R', 1300); press('R', 1300); press('L', 1000) }
     @Test fun video2() = grabar("ficha") {
         Assume.assumeTrue(real)
         val k = slides().map { it.t.title }.distinct().indexOf("The Simple Life")
@@ -119,10 +129,16 @@ class PantallasTest {
             Store.top10 = p.shuffled(kotlin.random.Random(4)).take(10).map { it.id }
             Store.myList = p.shuffled(kotlin.random.Random(9)).take(6).map { it.id }
             Store.progress = listOf(id("The Simple Life")).map { Progress(it, 1, 3, listOf("1-1", "1-2"), "", mapOf("1-3" to (600L to 1330L))) } + p.filter { !it.isSerie }.shuffled(kotlin.random.Random(2)).take(5).map { Progress(it.id, null, null, emptyList(), "", mapOf("m" to (1500L to 5000L))) }
+            if (Store.live?.channels.isNullOrEmpty()) Store.live = parseLive(JSONObject().put("channels", JSONArray((p.filter { it.isSerie }.take(4) + p.filter { !it.isSerie }.take(3)).mapIndexed { i, t ->
+                val eps = t.seasons.flatMap { s -> s.episodes.take(6).map { s.number to it.number } }.ifEmpty { listOf(0 to 0) }
+                JSONObject().put("id", "c$i").put("name", t.title).put("number", i + 1).put("epoch", System.currentTimeMillis() - 600_000L * (i + 1)).put("items", JSONArray(eps.map { (a, b) -> JSONObject().put("id", "$i-$a-$b").put("titleId", t.id).put("season", a).put("episode", b).put("dur", 1400 + 300 * i).put("url", "https://x.com/$i-$a-$b.mp4") }))
+            })))
         } else prueba()
         Store.loaded = true; Store.askProfile = false
-        nav = Nav(); nav.section(Screen.Home)
-        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { if (video && nav.top is Screen.Player) DemoPlayer(nav.top as Screen.Player, nav) else App(nav) {} } }
+        LiveUi.signal = false
+        if (real) (1L..400L).first { Store.bannerSeed = it; slides().map { x -> x.t.title }.distinct().let { l -> l.getOrNull(1) == "The Simple Life" && !slides()[0].t.isSoon } }
+        nav = Nav(); nav.section(Screen.Home); Intro.open = 1f; Intro.done = true
+        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { key(vuelta) { CompositionLocalProvider(LocalStage provides remember { StageCtl() }) { if (video && nav.top is Screen.Player) DemoPlayer(nav.top as Screen.Player, nav) else App(nav) {} } } } }
         tick(1200)
     }
 
@@ -177,27 +193,21 @@ class PantallasTest {
     }
 
     @Test fun inicio() {
-        go("", "inicio"); go("RR", "inicio-info"); go("D", "seguir"); go("RR", "seguir3"); go("D", "colecciones"); go("D", "top"); go("RR", "top3")
-        go("D", "fila"); go("DDDDD", "mas-abajo"); go("B", "volver-arriba"); go("L", "menu"); go("R", "cierra-menu"); go("LD", "menu-baja"); go("O", "peliculas")
-    }
-    @Test fun catalogo() {
-        go("LDDO", "series"); go("RD", "series2"); go("O", "ficha"); go("B", "vuelve"); go("LLL", "menu"); go("DO", "milista"); go("LUUUUO", "buscar"); go("DROR", "tecla"); go("RRRRRR", "resultado"); go("L", "vuelve-teclado")
+        go("", "inicio"); go("RR", "inicio3"); go("D", "seguir"); go("RR", "seguir3"); go("D", "fila3"); go("D", "fila4"); go("RR", "fila4-3"); go("DDDDD", "mas-abajo"); go("B", "volver-arriba"); go("LLLL", "menu"); go("R", "cierra-menu")
+        go("LD", "menu-baja"); go("O", "series"); go("R", "series2"); go("O", "ficha"); go("B", "vuelve")
+        nav.section(Screen.Search); go("", "buscar"); go("RO", "buscar-letra"); go("D", "resultado"); go("RR", "resultado3"); go("O", "de-buscar"); go("B", "vuelve-buscar"); go("B", "teclado"); go("B", "vacio"); go("LLLLLLL", "menu-buscar")
+        nav.section(Screen.MyList); go("", "milista"); nav.section(Screen.Account); go("", "cuenta")
     }
     @Test fun ficha() {
-        go("DO"); nav.section(Screen.Home); go(""); nav.go(Screen.Detail("sl")); go("", "ficha"); go("D", "pestanas"); go("D", "episodios"); go("DD", "episodios3"); go("L", "temporadas"); go("DD", "temporada3"); go("R", "ep-t3"); go("DDDDDDDD", "ultimo")
-        go("UUUUUUUU", "sube"); go("R", "extras"); go("DR", "extras2"); go("UR", "parecidos"); go("D", "parecidos2"); go("UR", "detalles"); go("D", "reparto"); go("O", "persona"); go("B", "vuelve-ficha"); go("B")
-        nav.section(Screen.Home); go(""); nav.go(Screen.Detail("lux")); go("", "pelicula"); go("B")
-        nav.go(Screen.Collection("c4")); go("", "coleccion"); go("B"); nav.go(Screen.Collection("c2")); go("", "coleccion2")
+        val serie = Store.titles.first { it.isSerie && it.cast.isNotEmpty() && it.seasons.any { s -> s.episodes.size > 3 } }
+        nav.go(Screen.Detail(serie.id)); go("", "ficha"); go("D", "episodios"); go("RR", "episodios3"); go("D", "ficha-2"); go("D", "ficha-3"); go("D", "ficha-4"); go("B", "ficha-atras"); go("B", "ficha-atras2")
+        nav.go(Screen.Person(serie.cast.first().name)); go("", "persona"); go("B")
+        Store.colls.firstOrNull()?.let { nav.go(Screen.Collection(it.id)); go("", "coleccion") }
     }
-    /** La señal en vivo no se puede dibujar acá: se saca la foto antes de que arranque. */
-    @Test fun envivo() { go("LDDDDO", "envivo") }
-    @Test fun video() { nav.go(Screen.Player(Store.titles.first { it.isSerie }.id, "https://x.com/sl-1-3.mp4", 1, 3)); go("D", "video"); go("R", "botones"); go("RR", "botones2") }
-    @Test fun recorrido() {
-        Assume.assumeTrue(real)
-        go("R", "r-inicio"); tick(9200); go("D", "r-seguir"); go("D", "r-colecciones"); go("D", "r-top"); go("DD", "r-abajo"); go("DD", "r-abajo2"); go("DDD", "r-abajo3")
-        nav.section(Screen.Movies); tick(800); go("D", "r-peliculas"); go("DDD", "r-peliculas2")
-        nav.section(Screen.Search); tick(800); go("R", "r-buscar")
-        for (t in listOf("The Simple Life", "The Osbournes", "LUX Tour 2026")) Store.titles.firstOrNull { it.title.contains(t, true) }?.let { x -> nav.go(Screen.Detail(x.id)); tick(800); go("", "r-ficha-" + x.id.take(8)); go("DD", "r-ficha2-" + x.id.take(8)) }
+    @Test fun envivo() { nav.section(Screen.Live); go("", "envivo"); go("R", "envivo2"); go("RR", "envivo4") }
+    @Test fun reproductor() {
+        val t = Store.titles.first { it.isSerie && it.seasons.any { s -> s.episodes.size > 3 } }; val se = t.seasons.first { it.episodes.size > 3 }; val ep = se.episodes[1]
+        nav.go(Screen.Player(t.id, "https://x.com/v.mp4", se.number, ep.number)); go("", "video-carga"); go("D", "barra"); go("D", "opciones"); go("R", "opciones2"); go("D", "capitulos"); go("RR", "capitulos3"); go("B", "sin-bandeja"); go("DD"); go("DO", "capitulo-elegido"); go("B", "salir")
     }
 }
 
@@ -234,3 +244,7 @@ private fun DemoPlayer(s: Screen.Player, nav: Nav) {
         PlayerChrome(t, "T${s.season}:E${s.episode}. ${ep?.title}", pos, dur, paused, bar, tray, listOf("Subtítulos: Español", "Audio", "Desde el principio", "Siguiente episodio"), opt, sh, ec, jump, ep?.description.orEmpty())
     }
 }
+
+/** Acá no hay placa de video: la superficie donde va el video no se dibuja (queda la foto de atrás). */
+@org.robolectric.annotation.Implements(android.view.TextureView::class)
+class SinVideo : org.robolectric.shadows.ShadowView() { @org.robolectric.annotation.Implementation override fun draw(c: Canvas) {} }
