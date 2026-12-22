@@ -1371,7 +1371,7 @@ a.cast-card:hover strong{color:var(--accent-2)}
 .lv-bug{position:absolute;max-width:40%;object-fit:contain;transition:all .2s}
 .lv-bugt{color:#fff;font-size:5cqh;font-family:var(--display);white-space:nowrap}
 .lv-bugf{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;object-fit:fill}
-.lv-bugf.w{left:-16.6667%;width:133.3333%}
+.lv-bugf.w{left:-16.6667%;width:133.3333%;max-width:none}
 .lv-bugs{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
 .lv-bgtile{all:unset;box-sizing:border-box;position:relative;cursor:pointer;display:flex;flex-direction:column;gap:3px;padding:8px;border-radius:14px;background:#fafafa;border:2px solid transparent;transition:border-color .15s}
 .lv-bgtile.on{border-color:#ff3d8b;background:#fff4f8}
@@ -1381,6 +1381,20 @@ a.cast-card:hover strong{color:var(--accent-2)}
 .lv-bugp.r43 img{left:12.5%;width:75%}
 .lv-bugp i{font-style:normal;color:#fff;opacity:.8;font-size:12px}
 .lv-bugadd .lv-bugp i{font-size:28px}
+.lv-bugdel.ed{right:38px;font-size:13px}
+/* screen bug animado, en las vistas previas del panel */
+.an0{animation:bugnorm 8s infinite}.an1{opacity:0;animation:bugalt 8s infinite}
+@keyframes bugnorm{0%,44%{opacity:1}55%,89%{opacity:0}100%{opacity:1}}
+@keyframes bugalt{0%,44%{opacity:0}55%,89%{opacity:1}100%{opacity:0}}
+.lv-bk{border-top:1px solid var(--line-2);padding-top:16px;display:flex;flex-direction:column;gap:12px}
+.lv-bk h3{font-family:var(--display);font-size:16px;margin:0}
+.lv-bk-in{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;align-items:start}
+.lv-bk-pv{display:flex;flex-direction:column;gap:8px}.lv-bk-pv small{color:var(--muted);font-size:12.5px}
+.lv-bk-f{display:flex;flex-direction:column;gap:14px;min-width:0}
+.lv-bk-t{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lv-bk-l{display:flex;gap:8px;align-items:center}.lv-bk-l .input{flex:1;min-width:0}
+.lv-bk-b{display:flex;flex-wrap:wrap;gap:8px}
+@media (max-width:820px){.lv-bk-in{grid-template-columns:minmax(0,1fr)}}
 .lv-bugdel{position:absolute;top:10px;right:10px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;text-decoration:none}
 .lv-thbtn{all:unset;box-sizing:border-box;cursor:pointer;position:relative;background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center;outline:1px dashed rgba(127,127,127,.5)}.lv-thbtn i{font-style:normal;font-size:11px;color:var(--muted);text-align:center}.lv-thbtn u{position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;text-decoration:none}
 .lv-clip{display:flex;flex-direction:column;gap:4px;min-width:0}.lv-clip .input{height:32px;padding:4px 10px;font-size:14px}

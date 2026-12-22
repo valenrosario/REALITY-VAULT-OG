@@ -2566,7 +2566,10 @@ function lvBugLift(ar, b){
   let x0 = b[0], x1 = b[2]; if (ar > 1.5){ x0 = (x0 - .125) / .75; x1 = (x1 - .125) / .75; }   // el 4:3 ocupa del 12,5% al 87,5% de un 16:9
   return (b[3] > .72 && x1 > .04 && x0 < .96) ? Math.min(.45, Math.round(((1 - b[1]) + .02) * 1000) / 1000) : 0;
 }
-const lvBugRes = p => ({ id: p.id, u: p.u, ar: p.ar, lift: lvBugLift(p.ar, p.b) });
+// los animados llevan además la segunda imagen (`alt`): cada `every` segundos se muestra durante `hold` y vuelve a la normal
+const lvBugRes = p => ({ id: p.id, u: p.u, ar: p.ar, lift: lvBugLift(p.ar, p.b), ...(p.anim && p.alt ? { alt: p.alt, every: p.every, hold: p.hold } : {}) });
+/** ¿Va la segunda imagen? Sale de la hora sincronizada, así cambia al mismo tiempo en todas las pantallas (misma cuenta en LiveCore.kt). */
+const lvBugAltOn = (b, ms) => !!(b && b.alt && b.every > b.hold && (ms / 1000) % b.every >= b.every - b.hold);
 /** El screen bug que corresponde a un programa: el suyo, el del canal, o ninguno (se ve el logo común). */
 const lvBugOf = (ch, it) => { const b = it && it.bug; if (b && b.off) return null; return b && b.u ? b : (ch.bug && ch.bug.u ? ch.bug : null); };
 const lvBugVal = b => !b ? '' : b.off ? 'off' : (lvBugLib().find(x => x.u === b.u)?.id || '');
@@ -2586,7 +2589,7 @@ function lvTvHtml(ch, opts = {}){
   const op = ch.logoOpacity ?? .35;
   const st = ccStyleOf(ch.ccStyle); const bg = lvBugOf(ch, it);
   return `<div class="lv-tv ${opts.small ? 'sm' : ''}"><div class="lv-43" ${img ? `style="background-image:url('${esc(img)}')"` : ''}>
-    ${bg ? `<img class="lv-bugf ${bg.ar > 1.5 ? 'w' : ''}" src="${esc(bg.u)}" alt="">` : ch.showLogo === false ? '' : ch.logo ? `<img class="lv-bug" src="${esc(ch.logo)}" alt="" style="${pos};opacity:${op};height:${(ch.logoSize||56)/10.8}%">` : `<b class="lv-bug lv-bugt" style="${pos};opacity:${op}">${esc((ch.name||'').toUpperCase())}</b>`}
+    ${bg ? bugImgs(bg.u, bg.alt, 'lv-bugf ' + (bg.ar > 1.5 ? 'w' : '')) : ch.showLogo === false ? '' : ch.logo ? `<img class="lv-bug" src="${esc(ch.logo)}" alt="" style="${pos};opacity:${op};height:${(ch.logoSize||56)/10.8}%">` : `<b class="lv-bug lv-bugt" style="${pos};opacity:${op}">${esc((ch.name||'').toUpperCase())}</b>`}
     ${ch.captions !== false ? ccHtml(st, !bg && /^b/.test(ch.logoPos || 'br'), undefined, ch.ccScaleTv || 1, bg?.lift || 0) : ''}
   </div></div>`;
 }
@@ -2767,15 +2770,168 @@ function lvBugSel(cur, attr, extra, mixed){
   const v = mixed ? '__mix' : lvBugVal(cur);
   return `<select class="input lv-bsel" ${attr} ${extra || ''}>${mixed ? '<option value="__mix" selected disabled>Distintos</option>' : ''}<option value="" ${v === '' ? 'selected' : ''}>El del canal</option><option value="off" ${v === 'off' ? 'selected' : ''}>Sin screen bug (logo común)</option>${lvBugLib().map(x => `<option value="${esc(x.id)}" ${v === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
 }
+/* ---------- crear un screen bug con el logo de Reality Vault ----------
+   Se escribe la palabra (MUSIC, TV…) y se arma el PNG de cuadro entero acá mismo: el logo original, la palabra abajo de
+   "VAULT" con la misma fuente del sitio, y si se quiere, una segunda versión en el otro color para la animación. */
+const BK_EVERY = [[60,'1 minuto'],[120,'2 minutos'],[180,'3 minutos'],[300,'5 minutos'],[600,'10 minutos'],[900,'15 minutos']];
+const BK_HOLD = [[3,'3 segundos'],[5,'5 segundos'],[8,'8 segundos'],[12,'12 segundos']];
+const BK_COL = { b: { css: '#fff', op: .62, src: '/bugs/rv-logo-blanco.png' }, a: { css: 'rgb(237,239,15)', op: .88, src: '/site-logo.png' } };
+let bkReady = null;
+function bkAssets(){
+  return bkReady = bkReady || Promise.all([document.fonts.load('700 200px "Gravity Grotesk"', 'ABC'), ...Object.values(BK_COL).map(c => new Promise((ok, ko) => { const i = new Image(); i.onload = () => { c.img = i; ok(); }; i.onerror = () => ko(new Error('No se pudo cargar el logo')); i.src = c.src; }))]).catch(e => { bkReady = null; throw e; });
+}
+const bkText = t => String(t || '').replace(/\s+/g, ' ').trim().toUpperCase();
+/** Carga el logo de una serie (o uno subido) y lo recorta al borde. Queda listo para pintarlo de cualquier color. */
+const bkLogos = new Map();
+function bkLogo(src){
+  if (bkLogos.has(src)) return bkLogos.get(src);
+  const get = u => new Promise((ok, ko) => { const i = new Image(); if (/^https?:/.test(u)) i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = ko; i.src = u; });
+  const p = get(src).catch(e => { if (!/^https?:/.test(src)) throw e; return get(src + (src.includes('?') ? '&' : '?') + 'cors=1'); }).then(im => {   // si el navegador ya la tenía guardada sin permiso, se vuelve a pedir
+    const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)) || 1, w = Math.round((im.naturalWidth || 900) * k), h = Math.round((im.naturalHeight || 300) * k);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(im, 0, 0, w, h); const D = x.getImageData(0, 0, w, h), d = D.data;
+    // si vino con fondo liso en vez de transparente, se le saca el color de las esquinas
+    const cs = [0, w - 1, (h - 1) * w, h * w - 1].map(q => q * 4);
+    if (cs.every(q => d[q + 3] > 250)){ const bg = [0, 1, 2].map(n => cs.reduce((a, q) => a + d[q + n], 0) / 4); for (let q = 0; q < d.length; q += 4) d[q + 3] = Math.min(255, Math.max(0, Math.hypot(d[q] - bg[0], d[q + 1] - bg[1], d[q + 2] - bg[2]) - 18) * 3); }
+    let x0 = w, y0 = h, x1 = -1, y1 = -1; const hist = new Uint32Array(256); let n = 0;
+    for (let q = 0, t = 0; q < d.length; q += 4, t++){ const lum = (d[q] * 54 + d[q + 1] * 183 + d[q + 2] * 19) >> 8; d[q] = lum; if (d[q + 3] < 16) continue;
+      const X = t % w, Y = (t / w) | 0; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; if (d[q + 3] > 200){ hist[lum]++; n++; } }
+    if (x1 < x0) throw new Error('Ese logo está vacío');
+    const pct = f => { let a = 0, v = 0; while (v < 255 && (a += hist[v]) < n * f) v++; return v; }; const lo = pct(.05), hi = pct(.95), mid = pct(.5);
+    // un logo de un solo tono se pinta liso; si mezcla claros y oscuros (contornos, sombras), se respeta el dibujo
+    return { D, w, h, x0, y0, cw: x1 - x0 + 1, ch: y1 - y0 + 1, lo, hi, auto: hi - lo < 70 ? 'liso' : (mid - lo) / (hi - lo) < .3 ? 'inv' : 'det' };
+  }).catch(e => { bkLogos.delete(src); throw /vacío/.test(e?.message) ? e : new Error('No se pudo leer ese logo. Descargalo y subilo como PNG.'); });
+  bkLogos.set(src, p); p.then(v => { p.v = v; }, () => {}); return p;
+}
+function bkTint(L, css, mode){
+  const c = document.createElement('canvas'); c.width = L.cw; c.height = L.ch; const x = c.getContext('2d'), O = x.createImageData(L.cw, L.ch), o = O.data, d = L.D.data, [R, G, B] = css === '#fff' ? [255, 255, 255] : css.match(/\d+/g).map(Number);
+  for (let y = 0, q = 0; y < L.ch; y++) for (let X = 0; X < L.cw; X++, q += 4){ const z = ((y + L.y0) * L.w + X + L.x0) * 4; let a = d[z + 3];
+    if (mode !== 'liso'){ let t = (d[z] - L.lo) / Math.max(1, L.hi - L.lo); if (mode === 'inv') t = 1 - t; t = Math.min(1, Math.max(0, (t - .15) / .4)); a *= t * t * (3 - 2 * t); }
+    o[q] = R; o[q + 1] = G; o[q + 2] = B; o[q + 3] = a; }
+  x.putImageData(O, 0, 0); return c;
+}
+/** La palabra, en la fuente del sitio y un poco más gruesa. Devuelve su ancho (a 109 px de alto) y cómo dibujarla. */
+function bkWord(x, text, css){
+  const F = px => `700 ${px}px "Gravity Grotesk"`; x.font = F(1000); const size = 102 / x.measureText('I').actualBoundingBoxAscent * 1000; x.font = F(size);
+  const ch = [...text], adv = ch.map((q, i) => i < ch.length - 1 ? x.measureText(q + ch[i + 1]).width - x.measureText(ch[i + 1]).width + 1.5 : 0);
+  const l = x.measureText(ch[0]).actualBoundingBoxLeft, w = l + adv.reduce((a, b) => a + b, 0) + x.measureText(ch[ch.length - 1]).actualBoundingBoxRight + 7;
+  return { w, draw(X, Y, k){ x.save(); x.translate(X, Y); x.scale(k, k); x.font = F(size); x.fillStyle = x.strokeStyle = css; x.lineWidth = 7; x.lineJoin = 'round';
+    let px = 3.5 + l; ch.forEach((q, i) => { x.strokeText(q, px, 105.5); x.fillText(q, px, 105.5); px += adv[i]; }); x.restore(); } };
+}
+/** El logo con la palabra abajo, en la escala del logo original (900 px de ancho, "VAULT" de x=437 a x=900). */
+function bkLockup(m, col){
+  const text = bkText(m.text), c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 900; c.height = 560;
+  const L = m.logo && bkLogos.get(m.logo.src)?.v;
+  if (L){   // logo de una serie: parecido en tamaño al de Reality Vault, y la palabra centrada abajo
+    const r = L.cw / L.ch; let w = Math.min(900, Math.sqrt(180000 * r)), h = w / r; if (h > 330){ h = 330; w = h * r; }
+    const W = text ? bkWord(x, text, col.css) : null, k = W ? Math.min(.85, Math.max(w, 400) / W.w) : 0, tw = W ? W.w * k : 0, cw = Math.max(w, tw);
+    let t = bkTint(L, col.css, m.logo.mode || L.auto); while (t.width > w * 2){ const z = document.createElement('canvas'); z.width = Math.ceil(t.width / 2); z.height = Math.ceil(t.height / 2); z.getContext('2d').drawImage(t, 0, 0, z.width, z.height); t = z; }
+    x.imageSmoothingQuality = 'high'; x.drawImage(t, (cw - w) / 2, 0, w, h); if (W) W.draw((cw - tw) / 2, h + 24, k);
+    return { c, w: Math.ceil(cw), h: Math.ceil(W ? h + 24 + 109 * k + 3 : h) };
+  }
+  x.drawImage(col.img, 0, 0); if (!text) return { c, w: 900, h: 137 };
+  // entra abajo de VAULT (achicándola un poco si hace falta); si es muy larga, baja un renglón y usa todo el ancho del logo
+  const W = bkWord(x, text, col.css); let k = Math.min(1, 463 / W.w), top = 129; if (k < .7){ k = Math.min(1, 900 / W.w); top = 148; }
+  W.draw(900 - W.w * k, top, k); return { c, w: 900, h: Math.ceil(top + 109 * k + 3) };
+}
+/** El PNG de cuadro entero, con el logo en su esquina. */
+function bkFrame(m, colKey){
+  const col = BK_COL[colKey], w43 = m.ar === '43', W = w43 ? 1440 : 1920, H = 1080, z = (w43 ? 290 : 310) / 900;
+  const { c, w: lw, h } = bkLockup(m, col), w = Math.round(lw * z), hh = Math.round(h * z);
+  const half = document.createElement('canvas'); half.width = w * 2; half.height = hh * 2; const hx = half.getContext('2d'); hx.imageSmoothingQuality = 'high'; hx.drawImage(c, 0, 0, lw, h, 0, 0, w * 2, hh * 2);
+  const out = document.createElement('canvas'); out.width = W; out.height = H; const x = out.getContext('2d'); x.imageSmoothingQuality = 'high'; x.globalAlpha = col.op;
+  const X = m.pos[1] === 'l' ? Math.round(W * .043) : W - Math.round(W * .043) - w, Y = m.pos[0] === 't' ? Math.round(H * .065) : H - Math.round(H * .065) - hh;
+  x.drawImage(half, X, Y, w, hh);
+  return { c: out, ar: Math.round(W / H * 10000) / 10000, b: [X / W, Y / H, (X + w) / W, (Y + hh) / H].map(v => Math.round(v * 10000) / 10000) };
+}
+const bkOther = k => k === 'b' ? 'a' : 'b';
+const bkName = m => ((m.logo ? m.logo.name : 'Reality Vault').slice(0, 30) + ' ' + bkText(m.text)).trim() + (m.ar === '43' ? ' 4:3' : '');
+/** Las dos imágenes de un screen bug animado, en las vistas previas del panel (ahí la animación va más seguido, para poder verla). */
+const bugImgs = (u, alt, cls) => `<img class="${cls} ${alt ? 'an0' : ''}" src="${esc(u)}" alt="">${alt ? `<img class="${cls} an1" src="${esc(alt)}" alt="">` : ''}`;
+function bkHtml(){
+  const m = S.lvEd && S.lvEd.mk; if (!m) return '';
+  const sel = (k, L) => `<select class="input" data-bkf="${k}">${L.map(([v, t]) => `<option value="${v}" ${+m[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const seg = (k, L) => `<div class="lv-seg">${L.map(([v, t]) => `<button type="button" data-bk="${k}:${v}" aria-pressed="${m[k] === v}">${t}</button>`).join('')}</div>`;
+  const off = m.busy ? 'disabled' : ''; const tl = S.titles.filter(t => safeUrl(t.logo || '')).sort((a, b) => (a.title || '').localeCompare(b.title || '', 'es'));
+  return `<div class="lv-bk"><h3>${m.id ? 'Editar screen bug' : 'Crear screen bug'}</h3>
+    <div class="lv-bk-in"><div class="lv-bk-pv"><div class="lv-tv"><div class="lv-43">${m.pv ? bugImgs(m.pv[0], m.anim ? m.pv[1] : '', 'lv-bugf ' + (m.ar === '43' ? '' : 'w')) : ''}</div></div>
+      <small>${m.anim ? 'Acá la animación pasa seguido para que la veas. Al aire respeta el tiempo que elijas.' : 'Así se ve en pantalla.'}</small></div>
+    <div class="lv-bk-f">
+      <div class="field"><span>Logo</span><div class="lv-bk-l"><select class="input" data-bkf="logo"><option value="">Reality Vault</option>${m.logo && (m.logo.k === 'up' || !tl.some(t => 't:' + t.id === m.logo.k)) ? `<option value="${esc(m.logo.k)}" selected>${esc(m.logo.name)} (subido)</option>` : ''}${tl.length ? `<optgroup label="De tu catálogo">${tl.map(t => `<option value="t:${esc(t.id)}" ${m.logo?.k === 't:' + t.id ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}</optgroup>` : ''}</select><button type="button" class="btn btn-ghost btn-sm" data-bk="uplogo" ${off}>Subir otro</button></div>
+        ${m.logo ? '<small class="hint">Se pinta entero del color del screen bug. Si se pierde el dibujo, probá otro relleno.</small>' : ''}</div>
+      ${m.logo ? `<div class="field"><span>Relleno del logo</span>${`<div class="lv-seg">${[['liso','Liso'],['det','Con detalles'],['inv','Invertido']].map(([v, t]) => `<button type="button" data-bk="mode:${v}" aria-pressed="${(m.logo.mode || 'liso') === v}">${t}</button>`).join('')}</div>`}</div>` : ''}
+      <label class="field"><span>Texto debajo del logo</span><input class="input" data-bkf="text" maxlength="24" placeholder="MUSIC, TV, lo que quieras" value="${esc(m.text)}"></label>
+      <div class="field"><span>Formato</span>${seg('ar', [['169','16:9'],['43','4:3 (series viejas)']])}</div>
+      <div class="field"><span>Esquina</span>${seg('pos', [['tl','↖ Arriba'],['tr','↗ Arriba'],['bl','↙ Abajo'],['br','↘ Abajo']])}</div>
+      <div class="field"><span>Color normal</span>${seg('base', [['b','Blanco'],['a','Amarillo']])}</div>
+      <label class="lv-switch"><input type="checkbox" data-bkf="anim" ${m.anim ? 'checked' : ''}><i></i><span><b>Animación</b><small>Pasa al ${m.base === 'b' ? 'amarillo' : 'blanco'} por unos segundos y vuelve al normal</small></span></label>
+      ${m.anim ? `<div class="lv-bk-t"><label class="field"><span>Cada</span>${sel('every', BK_EVERY)}</label><label class="field"><span>Durante</span>${sel('hold', BK_HOLD)}</label></div>` : ''}
+      <div class="lv-bk-b">${m.id ? `<button type="button" class="btn btn-primary" data-bk="save" ${off}>${m.busy ? 'Guardando…' : 'Guardar cambios'}</button>` : `<button type="button" class="btn btn-primary" data-bk="use" ${off}>${m.busy ? 'Creando…' : 'Crear y usar en este canal'}</button><button type="button" class="btn btn-ghost" data-bk="save" ${off}>Solo crear</button>`}<button type="button" class="btn btn-ghost" data-bk="close" ${off}>Cancelar</button></div>
+    </div></div></div>`;
+}
+let bkT = 0;
+/** Redibuja la vista previa sin volver a armar el panel (así no se pierde el cursor al escribir). */
+async function bkPaint(){
+  const m = S.lvEd && S.lvEd.mk; if (!m) return;
+  try { await bkAssets(); if (m.logo) await bkLogo(m.logo.src); } catch(err){ toast(err.message, true); return; }
+  if (!S.lvEd || S.lvEd.mk !== m) return;
+  m.pv = [bkFrame(m, m.base).c.toDataURL(), bkFrame(m, bkOther(m.base)).c.toDataURL()];
+  const box = app.querySelector('.lv-bk-pv .lv-43'); if (box) box.innerHTML = bugImgs(m.pv[0], m.anim ? m.pv[1] : '', 'lv-bugf ' + (m.ar === '43' ? '' : 'w'));
+}
+/** Cambia el logo: '' = Reality Vault, 't:ID' = el de un título, o un archivo subido. */
+async function bkSetLogo(L){
+  const E = S.lvEd, m = E && E.mk; if (!m) return;
+  if (L){ try { const v = await bkLogo(L.src); L.mode = v.auto; } catch(err){ toast(err.message, true); if (S.lvEd === E) rerenderPanel(); const s = app.querySelector('[data-bkf="logo"]'); if (s) s.value = m.logo ? m.logo.k : ''; return; } }
+  if (!S.lvEd || S.lvEd.mk !== m) return;
+  m.logo = L; rerenderPanel(); bkPaint();
+}
+/** Los canales guardan una copia de su screen bug: si se edita en la lista, se actualiza en todos los que lo usan. */
+function lvBugSync(channels, lib){
+  const by = new Map((lib || []).filter(x => x.mk).map(x => [x.id, x])); const up = o => { const p = o.bug && by.get(o.bug.id); if (p) o.bug = lvBugRes(p); };
+  (channels || []).forEach(c => { up(c); (c.items || []).forEach(up); }); return channels;
+}
+async function bkSave(use){
+  const E = S.lvEd, m = E.mk; if (m.busy) return; m.busy = 1; rerenderPanel();
+  try {
+    await bkAssets(); if (m.logo){ await bkLogo(m.logo.src); if (m.logo.file){ const f = m.logo.file, src = await r2Put(f, (f.name.match(/\.(png|webp|svg|jpe?g)$/i)?.[1] || 'png').toLowerCase(), f.type || 'image/png', p => toast(`Subiendo logo… ${p}%`)); bkLogos.set(src, bkLogos.get(m.logo.src)); m.logo = { k: 'up', src, name: m.logo.name, mode: m.logo.mode }; } }
+    const L = E.d.bugs = E.d.bugs || []; const old = m.id && L.find(x => x.id === m.id);
+    const mk = { text: bkText(m.text), ar: m.ar, pos: m.pos, base: m.base, ...(m.logo ? { logo: { ...m.logo } } : {}) }; const same = old && JSON.stringify(old.mk) === JSON.stringify(mk);
+    const put = async (k, n) => { const f = bkFrame(m, k); const blob = await new Promise((ok, ko) => f.c.toBlob(b => b ? ok(b) : ko(new Error('No se pudo armar la imagen')), 'image/png')); return r2Put(blob, 'png', 'image/png', p => toast(`Subiendo screen bug${n}… ${p}%`)); };
+    const { ar, b } = bkFrame(m, m.base);
+    const u = same ? old.u : await put(m.base, ''); const alt = !m.anim ? (same ? old.alt || '' : '') : same && old.alt ? old.alt : await put(bkOther(m.base), ' (animación)');
+    const p = { id: old ? old.id : uid('bug'), name: bkName(m), u, ar, b, custom: 1, mk, alt, anim: m.anim ? 1 : 0, every: +m.every, hold: +m.hold };
+    if (old) L[L.indexOf(old)] = p; else L.push(p);
+    if (old) lvBugSync(E.d.channels, L); const ch = lvCh(E.id); if (use && ch) ch.bug = lvBugRes(p);
+    if (E.mk === m) E.mk = null;
+    if (S.lvEd !== E) return;
+    lvDirty(); rerenderPanel(); toast(old ? 'Screen bug actualizado. Tocá Guardar canal.' : use ? 'Listo, ya está elegido. Tocá Guardar canal.' : 'Screen bug creado. Elegilo y tocá Guardar canal.');
+  } catch(err){ m.busy = 0; if (S.lvEd === E) rerenderPanel(); toast(err.message || 'No se pudo crear', true); }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-bk]'); const E = S.lvEd; if (!b || !S.owner || !E) return;
+  e.stopPropagation(); e.preventDefault(); const [k, v] = b.dataset.bk.split(':'); const m = E.mk;
+  if (k === 'new' || k === 'edit'){
+    const o = k === 'edit' && (E.d.bugs || []).find(x => x.id === v);
+    E.mk = o ? { id: o.id, ...o.mk, anim: !!o.anim, every: o.every || 180, hold: o.hold || 5 } : { text: '', ar: '169', pos: 'br', base: 'b', anim: true, every: 180, hold: 5 };
+    rerenderPanel(); bkPaint(); const n = app.querySelector('[data-bkf="text"]'); if (n){ n.value = E.mk.text; n.focus({ preventScroll: true }); n.closest('.lv-bk').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } return; }
+  if (!m || m.busy) return;
+  if (k === 'close'){ E.mk = null; rerenderPanel(); return; }
+  if (k === 'uplogo'){ pickFile('image/png,image/webp,image/svg+xml,.png,.webp,.svg').then(f => { if (f && S.lvEd?.mk === m) bkSetLogo({ k: 'up', src: URL.createObjectURL(f), name: f.name.replace(/\.[^.]+$/, ''), file: f }); }); return; }
+  if (k === 'mode'){ if (m.logo) m.logo = { ...m.logo, mode: v }; rerenderPanel(); bkPaint(); return; }
+  if (k === 'save' || k === 'use'){ bkSave(k === 'use'); return; }
+  m[k] = v; rerenderPanel(); bkPaint();
+}, true);
+document.addEventListener('input', e => { const el = e.target, m = S.lvEd && S.lvEd.mk; if (!m || el.dataset?.bkf !== 'text') return; m.text = el.value; clearTimeout(bkT); bkT = setTimeout(bkPaint, 120); });
+document.addEventListener('change', e => { const el = e.target, m = S.lvEd && S.lvEd.mk, k = el.dataset?.bkf; if (!m || !k || k === 'text') return; if (k === 'logo'){ const t = el.value.startsWith('t:') && byId(el.value.slice(2)); if (t) bkSetLogo({ k: el.value, src: t.logo, name: t.title }); else if (!el.value) bkSetLogo(null); } else if (k === 'anim'){ m.anim = el.checked; rerenderPanel(); bkPaint(); } else m[k] = +el.value; });
 function lvBugsSection(ch){
   const lib = lvBugLib(); const cur = ch.bug && ch.bug.u ? ch.bug.u : '';
   const items = ch.items || []; const groups = []; items.forEach((it, i) => { let g = groups.find(x => x.t === it.titleId); if (!g){ g = { t: it.titleId, name: (byId(it.titleId)?.title) || lvName(it), idx: [] }; groups.push(g); } g.idx.push(i); });
   return `<section class="lv-sec"><h2>Screen bug</h2><p class="lv-help">Imágenes de pantalla completa con el logo ya ubicado, como en la tele de verdad. Se usan <b>tal cual son</b>, sin recortar ni cambiar el tamaño (un 16:9 cubre toda la imagen y un 4:3, el cuadro 4:3). Si elegís uno, reemplaza al logo común y los <b>subtítulos se suben solos</b> para quedar arriba cuando el logo está abajo. Se va en las tandas y entre programas, igual que el logo.</p>
     <div class="lv-bugs">
       <button class="lv-bgtile ${cur ? '' : 'on'}" data-lv-bug="" aria-pressed="${!cur}"><span class="lv-bugp"><i>Logo común</i></span><b>Sin screen bug</b><small>Usa el logo del canal</small></button>
-      ${lib.map(x => `<button class="lv-bgtile ${cur === x.u ? 'on' : ''}" data-lv-bug="${esc(x.id)}" aria-pressed="${cur === x.u}"><span class="lv-bugp ${x.ar > 1.5 ? '' : 'r43'}"><img src="${esc(x.u)}" alt=""></span><b>${esc(x.name)}</b><small>${x.ar > 1.5 ? '16:9' : '4:3'}${x.lift ? ' · sube los subtítulos' : ''}</small>${x.custom ? `<u class="lv-bugdel" data-lv-bugdel="${esc(x.id)}" title="Quitar de mi lista">✕</u>` : ''}</button>`).join('')}
+      ${lib.map(x => `<button class="lv-bgtile ${cur === x.u ? 'on' : ''}" data-lv-bug="${esc(x.id)}" aria-pressed="${cur === x.u}"><span class="lv-bugp ${x.ar > 1.5 ? '' : 'r43'}">${bugImgs(x.u, x.anim ? x.alt : '', '')}</span><b>${esc(x.name)}</b><small>${x.ar > 1.5 ? '16:9' : '4:3'}${x.anim ? ` · animado cada ${x.every / 60} min` : ''}${x.lift ? ' · sube los subtítulos' : ''}</small>${x.custom ? `<u class="lv-bugdel" data-lv-bugdel="${esc(x.id)}" title="Quitar de mi lista">✕</u>` : ''}${x.mk ? `<u class="lv-bugdel ed" data-bk="edit:${esc(x.id)}" title="Editar">✎</u>` : ''}</button>`).join('')}
+      <button class="lv-bgtile lv-bugadd" data-bk="new"><span class="lv-bugp"><i>✎</i></span><b>Crear con el logo</b><small>Reality Vault + tu texto, con animación</small></button>
       <button class="lv-bgtile lv-bugadd" data-lv-bugup><span class="lv-bugp"><i>＋</i></span><b>Subir otro PNG</b><small>Con fondo transparente</small></button>
-    </div></section>
+    </div>${bkHtml()}</section>
   ${groups.length ? `<section class="lv-sec"><h2>Screen bug por serie o capítulo</h2><p class="lv-help">Elegí cuál usa cada serie o película. Si querés uno distinto en un capítulo, abrí la lista y elegilo ahí. “El del canal” usa el de arriba.</p>
     <div class="lv-bgrp">${groups.map(g => { const vals = [...new Set(g.idx.map(i => lvBugVal(items[i].bug)))]; return `<div class="lv-bg"><div class="lv-bg-h"><b>${esc(g.name)}</b><small>${g.idx.length} ${g.idx.length > 1 ? 'capítulos' : 'programa'}</small>${lvBugSel(items[g.idx[0]].bug, 'data-lv-tbug="' + esc(g.t) + '"', '', vals.length > 1)}</div>
       ${g.idx.length > 1 ? `<details><summary>Elegir por capítulo</summary>${g.idx.map(i => `<div class="lv-bg-ep"><span>${esc(lvSub(items[i]) || lvName(items[i]))}</span>${lvBugSel(items[i].bug, 'data-lv-ibug="' + i + '"', 'data-lv-tt="' + esc(g.t) + '"')}</div>`).join('')}</details>` : `<div hidden>${lvBugSel(items[g.idx[0]].bug, 'data-lv-ibug="' + g.idx[0] + '"', 'data-lv-tt="' + esc(g.t) + '"')}</div>`}</div>`; }).join('')}</div></section>` : ''}`;
@@ -2828,6 +2984,7 @@ async function lvSaveNow(){
   const next = { ...L, ads: lvClone(E.d.ads), bugs: lvClone(E.d.bugs || []), channels: [...others, lvClone(ch)] };
   // grilla publicada: el panel arma la emisión de cada canal una sola vez y todas las teles y celulares
   // siguen exactamente esa (antes cada aparato la calculaba por su cuenta y podían no coincidir)
+  lvBugSync(next.channels = lvClone(next.channels), next.bugs);
   next.channels = next.channels.map(c => ({ ...c, plan: lvPlan(c, next) }));
   const prev = S.live; S.live = next;
   if (await saveLive()){ E.dirty = false; E.isNew = false; E.d = lvClone(next); toast('Canal guardado ✓ — la tele lo toma en menos de un minuto'); rerenderPanel(); }
@@ -3193,12 +3350,12 @@ function lvEngine(chId){
   let chans = lvWebChannels(); let ch = chans.find(c => c.id === chId) || chans[0];
   if (!ch){ liveRoot.innerHTML = '<div class="lvp-nosig on">SIN SEÑAL</div>'; return { stop(){} }; }
   liveRoot.innerHTML = `<video class="lvp-v" playsinline preload="auto"></video><video class="lvp-v" playsinline preload="auto"></video>
-    <div class="lvp-169"><img class="lvp-bugf" alt=""></div><div class="lvp-43"><img class="lvp-bug" alt="" hidden><b class="lvp-bugt" hidden></b><img class="lvp-bugf" alt=""><div class="lvp-cc"></div></div>
+    <div class="lvp-169"><img class="lvp-bugf" alt=""><img class="lvp-bugf alt" alt=""></div><div class="lvp-43"><img class="lvp-bug" alt="" hidden><b class="lvp-bugt" hidden></b><img class="lvp-bugf" alt=""><img class="lvp-bugf alt" alt=""><div class="lvp-cc"></div></div>
     <div class="lvp-black"></div><div class="lvp-nosig">SIN SEÑAL</div>
     <div class="lvp-ui"><div class="lvp-top"><button class="pl-btn" data-lvp-close aria-label="Volver">←</button><span class="lvp-hint">↑ ↓ cambian de canal</span><button class="pl-btn" data-lvp-full aria-label="Pantalla completa">⛶</button></div>
     <div class="lvp-info"></div></div>`;
   const [va, vb] = liveRoot.querySelectorAll('video');
-  const bug = liveRoot.querySelector('.lvp-bug'), bugW = liveRoot.querySelector('.lvp-169 .lvp-bugf'), bug43 = liveRoot.querySelector('.lvp-43 .lvp-bugf'), bugT = liveRoot.querySelector('.lvp-bugt'), ccEl = liveRoot.querySelector('.lvp-cc');
+  const bug = liveRoot.querySelector('.lvp-bug'), bugW = liveRoot.querySelector('.lvp-169 .lvp-bugf'), bug43 = liveRoot.querySelector('.lvp-43 .lvp-bugf'), bugWA = liveRoot.querySelector('.lvp-169 .alt'), bug43A = liveRoot.querySelector('.lvp-43 .alt'), bugT = liveRoot.querySelector('.lvp-bugt'), ccEl = liveRoot.querySelector('.lvp-cc');
   const black = liveRoot.querySelector('.lvp-black'), nosig = liveRoot.querySelector('.lvp-nosig'), ui = liveRoot.querySelector('.lvp-ui'), info = liveRoot.querySelector('.lvp-info');
   let curBug = undefined, sc, key = '', cur = va, nxt = vb, k = -1, nk = -1, cues = [], cuesFor = '', lastCc = '', roll = [], rollT = 0, lastCue = '', stuck = 0, lastPos = -1, alive = true, uiT = 0;
   const segUrl = s => lvWebUrl(s.url);
@@ -3250,9 +3407,10 @@ function lvEngine(chId){
       black.style.opacity = Math.max(0, Math.min(1, b)); cur.volume = Math.max(0, Math.min(1, 1 - b));
       const logoOn = !s.ad && inSeg > 2.5 && left > 3 && !nosig.classList.contains('on');
       // screen bug (PNG de cuadro entero) del programa que va al aire; si no hay, el logo común
-      const bg = lvBugOf(ch, (ch.items || [])[s.i]); const bgU = bg ? bg.u : '';
-      if (bgU !== curBug){ curBug = bgU; for (const e of [bugW, bug43]) e.removeAttribute('src'); if (bg) (bg.ar > 1.5 ? bugW : bug43).src = bg.u; }
-      bugW.style.opacity = bg && bg.ar > 1.5 && logoOn ? 1 : 0; bug43.style.opacity = bg && bg.ar <= 1.5 && logoOn ? 1 : 0;
+      const bg = lvBugOf(ch, (ch.items || [])[s.i]); const bgU = bg ? bg.u + (bg.alt || '') : '';
+      if (bgU !== curBug){ curBug = bgU; for (const e of [bugW, bug43, bugWA, bug43A]) e.removeAttribute('src'); if (bg) (bg.ar > 1.5 ? bugW : bug43).src = bg.u; if (bg && bg.alt) (bg.ar > 1.5 ? bugWA : bug43A).src = bg.alt; }
+      const altOn = lvBugAltOn(bg, lvNowMs()), on = (wide, alt) => bg && bg.ar > 1.5 === wide && logoOn && altOn === alt ? 1 : 0;
+      bugW.style.opacity = on(true, false); bug43.style.opacity = on(false, false); bugWA.style.opacity = on(true, true); bug43A.style.opacity = on(false, true);
       (ch.logo ? bug : bugT).style.opacity = !bg && logoOn && ch.showLogo !== false ? (ch.logoOpacity ?? .35) : 0;
       // subtítulos
       const st = ccStyleOf(ch.ccStyle);

@@ -63,7 +63,14 @@ import java.util.Calendar
 
 data class LiveAd(val id: String, val name: String, val url: String, val dur: Double, val only: String = "", val where: String = "end", val pos: String = "last")
 /** Screen bug: PNG de cuadro entero (16:9 o 4:3), se usa tal cual. `lift` = cuánto suben los subtítulos (proporción del cuadro 4:3). */
-data class LiveBug(val url: String, val ar: Float, val lift: Float)
+data class LiveBug(
+    val url: String, val ar: Float, val lift: Float,
+    /** Screen bug animado: cada `every` segundos se muestra `alt` durante `hold` segundos y vuelve al normal (vacío = fijo). */
+    val alt: String = "", val every: Int = 0, val hold: Int = 0
+) {
+    /** ¿Va la segunda imagen? Sale de la hora sincronizada, así cambia al mismo tiempo en todas las pantallas (misma cuenta en app.js). */
+    fun altOn(nowMs: Long) = alt.isNotBlank() && every > hold && hold > 0 && (nowMs / 1000.0) % every >= every - hold
+}
 data class LiveItem(
     val id: String, val titleId: String, val season: Int, val episode: Int,
     val label: String, val url: String, val subs: String, val dur: Double, val breaks: List<Double>,
@@ -104,7 +111,8 @@ private fun JSONObject.num(k: String, d: Double = 0.0) = str(k).toDoubleOrNull()
 
 private fun parseBug(o: JSONObject?): LiveBug? {
     val u = o?.str("u").orEmpty(); if (u.isBlank()) return null
-    return LiveBug(u, o!!.optDouble("ar", 16.0 / 9).toFloat(), o.optDouble("lift", 0.0).toFloat().coerceIn(0f, .45f))
+    return LiveBug(u, o!!.optDouble("ar", 16.0 / 9).toFloat(), o.optDouble("lift", 0.0).toFloat().coerceIn(0f, .45f),
+        o.str("alt"), o.optInt("every", 0), o.optInt("hold", 0))
 }
 private fun parsePlan(p: JSONObject?): List<PlanSeg> {
     val a = p?.optJSONArray("segs") ?: return emptyList()
@@ -657,6 +665,13 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
     val bugA by animateFloatAsState(if (logoOn && bug != null) 1f else 0f, tween(900), label = "screenbug")
     var lastBug by remember { mutableStateOf<LiveBug?>(null) }
     if (bug != null) lastBug = bug
+    // screen bug animado: se cruza con la segunda imagen y vuelve
+    var bugAlt by remember { mutableStateOf(false) }
+    LaunchedEffect(bug) {
+        bugAlt = false
+        while (bug != null && bug.alt.isNotBlank()) { bugAlt = bug.altOn(Clock.now()); delay(250) }
+    }
+    val altA by animateFloatAsState(if (bugAlt) 1f else 0f, tween(900), label = "screenbug-alt")
 
     Box(modifier.background(Color.Black)) {
         if (texture) AndroidView(modifier = Modifier.fillMaxSize(), factory = { c ->
@@ -682,7 +697,9 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
                 val w16 = if (fit16) maxHeight * (16f / 9f) else maxWidth
                 val h16 = if (fit16) maxHeight else maxWidth * (9f / 16f)
                 coil.compose.AsyncImage(model = b.url, contentDescription = null, contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.size(w16, h16).alpha(bugA))
+                    modifier = Modifier.size(w16, h16).graphicsLayer { alpha = bugA * (1f - altA) })
+                if (b.alt.isNotBlank()) coil.compose.AsyncImage(model = b.alt, contentDescription = null, contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.size(w16, h16).graphicsLayer { alpha = bugA * altA })
             }
             val fitW = maxHeight * (4f / 3f) <= maxWidth
             val bw = if (fitW) maxHeight * (4f / 3f) else maxWidth
@@ -696,7 +713,9 @@ fun LiveSignal(ch: LiveChannel, sc: Sched, mono: FontFamily, sans: FontFamily, m
                     fontSize = with(LocalDensity.current) { (bh * .05f).toSp() }), modifier = lm)
                 lastBug?.takeIf { it.ar <= 1.5f }?.let { b ->
                     coil.compose.AsyncImage(model = b.url, contentDescription = null, contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize().alpha(bugA))
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = bugA * (1f - altA) })
+                    if (b.alt.isNotBlank()) coil.compose.AsyncImage(model = b.alt, contentDescription = null, contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = bugA * altA })
                 }
                 val spec = ccSpec(ch.ccStyle)
                 val lines = when {
