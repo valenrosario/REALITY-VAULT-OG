@@ -1984,6 +1984,22 @@ body.sorting,body.sorting *{cursor:grabbing!important;user-select:none!important
 .cq-s{display:inline-flex;align-items:baseline;gap:6px;border:1.5px solid var(--line-2);background:var(--surface);color:var(--fg);border-radius:99px;padding:7px 13px;font:700 13px var(--display);cursor:pointer;transition:all .2s}
 .cq-s small{font-weight:400;color:var(--muted);font-size:11px}
 .cq-s[aria-pressed="true"]{background:#ff5a1f;border-color:#ff5a1f;color:#fff}.cq-s[aria-pressed="true"] small{color:#ffe1d4}
+/* importar de Apple TV */
+.ap-box{max-height:92vh;gap:12px}.ap-scroll{overflow:auto;display:flex;flex-direction:column;gap:16px;min-height:0;padding-right:4px}
+.ap-box .cq-pinfo p{max-height:96px;margin:0}
+.ap-row>b{display:block;font:700 13px var(--display);margin-bottom:8px}
+.ap-ims{display:flex;gap:10px;overflow-x:auto;padding:3px 3px 8px}
+.ap-im{position:relative;flex:none;height:96px;aspect-ratio:16/9;padding:0;border:0;border-radius:10px;overflow:hidden;background:#17161a;cursor:pointer;outline:2px solid transparent;outline-offset:1px}
+.ap-im.ap-poster{height:150px;aspect-ratio:2/3}.ap-im img{width:100%;height:100%;object-fit:cover;display:block}
+.ap-im.ap-logo{background:#3a3740}.ap-im.ap-logo img{object-fit:contain;padding:12px}
+.ap-im[aria-pressed="true"]{outline-color:#ff5a1f}
+.ap-im i{position:absolute;inset:auto 0 0 0;padding:14px 6px 6px;font:700 11.5px var(--display);color:#fff;text-align:center;background:linear-gradient(transparent,#000c)}
+.ap-no:not(:has(img)) i{inset:0;display:grid;place-items:center;padding:0;background:none}
+.ap-p{flex:none;width:86px;padding:0;border:0;background:none;color:inherit;cursor:pointer;text-align:center;opacity:.42;transition:opacity .2s}
+.ap-p span{display:grid;place-items:center;width:72px;height:72px;margin:3px auto 7px;border-radius:50%;background:#d9d6dc center/cover no-repeat;font:700 24px var(--display);color:#5b5762;outline:2px solid transparent;outline-offset:2px}
+.ap-p strong{display:block;font-size:12px;line-height:1.2}.ap-p small{display:block;margin-top:2px;font-size:11px;color:var(--muted)}
+.ap-p[aria-pressed="true"]{opacity:1}.ap-p[aria-pressed="true"] span{outline-color:#ff5a1f}
+.ap-chk{display:flex;flex-direction:column;gap:8px}
 
 .glitter-av.has-photo{background-size:cover;background-position:center 18%}
 .glitter-av.has-photo::before,.glitter-av.has-photo::after{display:none}

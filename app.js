@@ -1178,7 +1178,7 @@ function catPicker(){
       <div class="cq-results">${(Q.results||[]).map(r=>`<button type="button" class="cq-res" data-qt-pick="${r.id}"><span class="cq-rp" ${r.poster_path?`style="background-image:url('${tmdbImg(r.poster_path,'w185')}')"`:''}></span><strong>${esc(r.name||r.title)}</strong><small>${esc((r.first_air_date||r.release_date||'').slice(0,4))}</small></button>`).join('')}</div>
       <div class="cq-foot"><button type="button" class="cq-link" data-qt-back>← Volver</button><span class="spacer"></span><button type="button" class="btn btn-line" data-picker-close>Cancelar</button></div></div>`;
   };
-  const inner = S.quick && E && Q ? qtPane() : S.quick && E ? `<form class="cq-box" data-quick-form>
+  const inner = S.quick && E && S.ap ? apPane() : S.quick && E && Q ? qtPane() : S.quick && E ? `<form class="cq-box" data-quick-form>
         <div class="cq-top"><span class="cq-chip">${E.type==='serie'?'Nueva serie':'Nueva película'}</span><button type="button" class="cq-x" data-picker-close aria-label="Cerrar">✕</button></div>
         <div class="cq-body">
           <div class="cq-poster"><span>Póster</span>${slot('poster','poster',E.poster,'r23','Subir póster')}</div>
@@ -1189,7 +1189,7 @@ function catPicker(){
             <label class="field"><span>Descripción corta</span><textarea class="textarea" data-k="description" placeholder="De qué trata, en una o dos líneas"></textarea></label>
           </div>
         </div>
-        <div class="cq-foot"><button type="button" class="cq-link" data-quick-tmdb>Importar de TMDB</button><span class="spacer"></span><button type="button" class="btn btn-line" data-picker-close>Cancelar</button><button type="submit" class="btn-new">Crear y seguir</button></div>
+        <div class="cq-foot"><button type="button" class="cq-link" data-quick-tmdb>Importar de TMDB</button><button type="button" class="cq-link" data-ap-open>Importar de Apple TV</button><span class="spacer"></span><button type="button" class="btn btn-line" data-picker-close>Cancelar</button><button type="submit" class="btn-new">Crear y seguir</button></div>
       </form>` : `<div class="cat-picker-box">
       <h2>¿Qué querés crear?</h2><p>Elegí el tipo de título para empezar a cargarlo</p>
       <div class="cat-choices">${choice('serie','Serie','Temporadas y episodios')}${choice('pelicula','Película','Título único')}</div></div>`;
@@ -1261,7 +1261,8 @@ function renderEditor(){
   const etabs = [['info','Información'],['imagenes','Imágenes'],['contenido','Contenido'],['extra','Extra']];
   const et = S.editorTab || 'info';
   const pub = E.status !== 'borrador';
-  return `<div class="ed2-head"><button class="btn btn-line btn-sm" data-back>← Catálogo</button><h1>${E._new?'Nuevo título':esc(E.title||'Editar')}</h1>${E._new ? '' : `<span class="ed2-st ${pub ? 'pub' : ''}">● ${pub ? 'Publicado' : 'Borrador'}</span>`}<span class="ed2-sp"></span><button class="btn btn-line btn-sm" data-tmdb-open>Importar de TMDB</button></div>
+  return `<div class="ed2-head"><button class="btn btn-line btn-sm" data-back>← Catálogo</button><h1>${E._new?'Nuevo título':esc(E.title||'Editar')}</h1>${E._new ? '' : `<span class="ed2-st ${pub ? 'pub' : ''}">● ${pub ? 'Publicado' : 'Borrador'}</span>`}<span class="ed2-sp"></span><button class="btn btn-line btn-sm" data-tmdb-open>Importar de TMDB</button><button class="btn btn-line btn-sm" data-ap-open>Importar de Apple TV</button></div>
+  ${S.ap ? apOverlay() : ''}
   ${colaBar()}
   ${S.tmdb?.open ? renderTmdbBox() : ''}
   <div class="ed2">
@@ -1721,6 +1722,132 @@ async function atvImport(){
     toast('Importado de Apple TV. Tocá Guardar para publicarlo.');
   } catch(err){ A.status = err.message || 'No se pudo importar.'; }
   A.busy = false; rerenderPanel();
+}
+/* ---------- importar de Apple TV: busca por nombre (o con el enlace) y trae la ficha completa ----------
+   Se elige cada imagen antes de traerla y se copian a tu almacenamiento. Lo que ya tenés cargado no se pisa salvo que lo marques. */
+const AP_IMG = [['poster','Póster','poster','poster'],['logo','Logo','logo','logo'],['backdrop','Fondo','backdrop','backdrop'],['wide','Miniatura','thumbWide','thumb']];   // [en Apple, nombre, campo, medida]
+const AP_GEN = { 'Telerrealidad':'Reality', 'Reality TV':'Reality', 'Documentales':'Documental', 'Comedias':'Comedia', 'Infantiles y familiares':'Familia', 'Niños y familia':'Familia' };
+const apId = u => (/tv\.apple\.com\/[^\s]*\/(show|movie)\/(?:[^\s]*\/)?(umc\.cmc\.[a-z0-9]+)/i.exec(u) || []).slice(1);
+const apShowId = u => /tv\.apple\.com/i.test(u) ? (/[?&]showId=(umc\.cmc\.[a-z0-9]+)/i.exec(u) || [])[1] : '';
+const apMine = (E, c) => (E.cast || []).find(x => String(x.name || '').trim().toLowerCase() === c.name.toLowerCase());
+async function apFetch(qs){
+  const r = await fetch('/api/appletv?' + new URLSearchParams(qs)), j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'No se pudo leer Apple TV. Probá de nuevo en un rato.');
+  return j;
+}
+function apOpen(){
+  const E = S.editing; S.ap = { q: E.title || '', results: [], status: '', pick: null }; rerenderPanel();
+  setTimeout(() => { const i = document.getElementById('ap-q'); i?.focus(); if (i && i.value.trim()) apSearch(i.value.trim()); }, 80);
+}
+async function apSearch(q){
+  const A = S.ap, E = S.editing; if (!A || !E) return; const type = E.type === 'serie' ? 'show' : 'movie';
+  const [lt, lid] = apId(q), sid = apShowId(q); A.q = q; A.results = []; A.pick = null;
+  if (/tv\.apple\.com/i.test(q)){
+    const id = sid || lid, t = sid ? 'show' : lt;
+    if (!id){ A.status = 'No reconozco ese enlace: tiene que ser el de una serie o una película de tv.apple.com.'; rerenderPanel(); return; }
+    if (t !== type){ A.status = t === 'movie' ? 'Ese enlace es de una película y estás cargando una serie.' : 'Ese enlace es de una serie y estás cargando una película.'; rerenderPanel(); return; }
+    return apPick(id);
+  }
+  A.status = 'Buscando en Apple TV…'; const run = A.run = Symbol(); rerenderPanel();
+  try { const j = await apFetch({ q, type }); if (S.ap !== A || A.run !== run) return; A.results = j.results || []; A.status = A.results.length ? 'Tocá el resultado correcto' : 'No encontré nada con ese nombre. Probá con el título en inglés o pegá el enlace.'; }
+  catch(err){ if (S.ap !== A || A.run !== run) return; A.status = err.message; }
+  rerenderPanel();
+}
+async function apPick(id){
+  const A = S.ap, E = S.editing; if (!A || !E) return; A.status = 'Trayendo la ficha…'; const run = A.run = Symbol(); rerenderPanel();
+  try {
+    const p = await apFetch({ id, type: E.type === 'serie' ? 'show' : 'movie' }); if (S.ap !== A || A.run !== run) return;
+    A.pick = p; A.status = '';
+    // arranca eligiendo solo lo que falta: lo que ya cargaste queda como está
+    A.img = {}; for (const [k,, f] of AP_IMG) A.img[k] = E[f] || !p.images[k].length ? -1 : 0;
+    A.what = { text: !E.description };
+    A.cast = p.cast.map((c, i) => i).filter(i => { const m = apMine(E, p.cast[i]); return !m || (!m.photo && p.cast[i].photo); });
+    const have = (E.seasons || []).filter(s => (s.episodes || []).length).map(s => +s.number);
+    A.sel = p.seasons.map(s => s.number).filter(n => n > 0 && (!have.length || !have.includes(n)));
+  } catch(err){ if (S.ap !== A || A.run !== run) return; A.status = err.message; }
+  rerenderPanel();
+}
+function apPane(){
+  const A = S.ap, E = S.editing, isS = E.type === 'serie', p = A.pick;
+  const top = `<div class="cq-top"><span class="cq-chip">Importar de Apple TV</span>${A.busy ? '' : '<button type="button" class="cq-x" data-ap-close aria-label="Cerrar">✕</button>'}</div>`;
+  if (!p) return `<div class="cq-box cq-wide">${top}
+    <form class="cq-search" data-ap-form><input class="input" id="ap-q" value="${esc(A.q || '')}" placeholder="Nombre de la ${isS ? 'serie' : 'película'} o enlace de tv.apple.com" autocomplete="off"><button class="btn-new" type="submit">Buscar</button></form>
+    <div class="cq-status" role="status">${esc(A.status || '')}</div>
+    <div class="cq-results">${A.results.map(r => `<button type="button" class="cq-res" data-ap-pick="${esc(r.id)}"><span class="cq-rp" ${r.poster ? `style="background-image:url('${esc(r.poster)}')"` : ''}></span><strong>${esc(r.title)}</strong><small>${esc(r.year)}</small></button>`).join('')}</div>
+    <div class="cq-foot"><span class="spacer"></span><button type="button" class="btn btn-line" data-ap-close>${S.quick ? 'Volver' : 'Cerrar'}</button></div></div>`;
+  const dis = A.busy ? 'disabled' : '', chk = (k, l) => `<label class="check"><input type="checkbox" data-ap-what="${k}" ${A.what[k] ? 'checked' : ''} ${dis}> ${l}</label>`;
+  const strip = ([k, label,, ]) => { const L = p.images[k], f = AP_IMG.find(x => x[0] === k)[2]; if (!L.length) return `<div class="ap-row"><b>${label}</b><span class="hint">Apple no tiene para este título.</span></div>`;
+    const keep = `<button type="button" class="ap-im ap-${k} ap-no" data-ap-img="${k}:-1" aria-pressed="${A.img[k] === -1}" ${dis}>${E[f] ? `<img src="${esc(E[f])}" alt=""><i>La que tenés</i>` : '<i>Ninguna</i>'}</button>`;
+    return `<div class="ap-row"><b>${label}</b><div class="ap-ims">${keep}${L.map((x, i) => `<button type="button" class="ap-im ap-${k}" data-ap-img="${k}:${i}" aria-pressed="${A.img[k] === i}" aria-label="${label} ${i + 1}" ${dis}><img src="${esc(x.mini)}" alt=""></button>`).join('')}</div></div>`; };
+  const n = AP_IMG.filter(([k]) => A.img[k] >= 0).length + (A.what.text ? 1 : 0) + A.cast.length + (isS ? A.sel.length : 0);
+  const old = num => (E.seasons || []).some(s => +s.number === num && (s.episodes || []).length);
+  return `<div class="cq-box cq-wide ap-box">${top}
+    <div class="ap-scroll"><div class="cq-pinfo"><h3>${esc(p.title)}</h3><div class="cq-meta">${esc([isS ? 'Serie' : 'Película', p.year, mapRating(p.rating) || p.rating, p.genres.join(', ')].filter(Boolean).join(' · '))}</div><p>${esc(p.description || 'Sin descripción en Apple TV.')}</p></div>
+      ${AP_IMG.map(strip).join('')}
+      <div class="ap-row"><b>Datos</b><div class="ap-chk">${chk('text', 'Título, descripción, año y géneros (español e inglés)')}</div></div>
+      <div class="ap-row"><b>Reparto</b>${p.cast.length ? `<div class="ap-ims">${p.cast.map((c, i) => `<button type="button" class="ap-p" data-ap-cast="${i}" aria-pressed="${A.cast.includes(i)}" ${dis}><span ${c.photo ? `style="background-image:url('${esc(c.photo)}')"` : ''}>${c.photo ? '' : esc(c.name[0] || '?')}</span><strong>${esc(c.name)}</strong><small>${apMine(E, c) ? 'ya está' : esc(c.role)}</small></button>`).join('')}</div>` : '<span class="hint">Apple no tiene el reparto de este título.</span>'}</div>
+      ${isS && p.seasons.length ? `<div class="cq-seas"><div class="cq-sh"><strong>Temporadas a importar</strong><span><button type="button" data-ap-all ${dis}>Todas</button> · <button type="button" data-ap-none ${dis}>Ninguna</button></span></div><div class="cq-sc">${p.seasons.map(s => `<button type="button" class="cq-s" data-ap-season="${s.number}" aria-pressed="${A.sel.includes(s.number)}" ${dis}>${s.number === 0 ? 'Especiales' : 'T' + s.number}<small>${s.episodes.length} ep.${old(s.number) ? ' · ya la tenés' : ''}</small></button>`).join('')}</div>
+        <span class="hint">En las temporadas que ya tenés se actualizan nombres, descripciones, duración y miniaturas. Los enlaces para ver no se tocan.</span></div>` : ''}</div>
+    <div class="cq-status" id="ap-st" role="status">${esc(A.status || '')}</div>
+    <div class="cq-foot">${A.busy ? '' : '<button type="button" class="cq-link" data-ap-back>← Elegir otra</button>'}<span class="spacer"></span><button type="button" class="btn-new" data-ap-go ${A.busy || !n ? 'disabled' : ''}>${A.busy ? 'Importando…' : 'Importar'}</button></div></div>`;
+}
+const apOverlay = () => `<div class="cat-picker"><button class="cat-picker-scrim ap-scrim" data-ap-close aria-label="Cerrar" tabindex="-1"></button>${apPane()}</div>`;
+async function apImport(){
+  const A = S.ap, E = S.editing, p = A?.pick; if (!p || A.busy) return;
+  A.busy = true; A.status = 'Importando…'; rerenderPanel();
+  const isS = E.type === 'serie', jobs = []; let done = 0, failed = 0;
+  // primero se copian las imágenes; la ficha se toca recién cuando están todas
+  const add = (src, kind, set) => { if (src) jobs.push({ src, kind, set }); };
+  for (const [k,, f, kind] of AP_IMG){ const x = p.images[k][A.img[k]]; if (x) add(x.url, kind, v => { E[f] = v; }); }
+  const cast = A.cast.slice().sort((a, b) => a - b).map(i => ({ ...p.cast[i], src: p.cast[i].photo, photo: '' }));
+  cast.forEach(c => add(c.src, 'face', v => { c.photo = v; }));
+  const eps = []; if (isS) for (const s of p.seasons.filter(s => A.sel.includes(s.number))) for (const e of s.episodes){ const o = { s: s.number, e, thumb: '' }; eps.push(o); add(e.thumb, 'thumb', v => { o.thumb = v; }); }
+  const total = jobs.length, res = [];
+  const run = async () => { while (jobs.length){ const j = jobs.shift(); let v = j.src;
+    try { const r = await fetch(j.src, { mode: 'cors' }); if (!r.ok) throw 0; const b = await r.blob(); if (!/^image\//.test(b.type)) throw 0; v = await uploadImage(new File([b], 'img', { type: b.type }), j.kind); }
+    catch(_){ failed++; }   // si no se puede copiar, queda el enlace de Apple
+    res.push([j, v]); A.status = `Copiando imágenes… ${++done} de ${total}`; const el = document.getElementById('ap-st'); if (el) el.textContent = A.status; } };
+  await Promise.all([run(), run(), run(), run()]);
+  if (S.editing !== E) return;
+  res.forEach(([j, v]) => j.set(v));
+  if (A.what.text){
+    if (p.title) E.title = p.title; if (p.description) E.description = p.description; if (p.tagline) E.tagline = p.tagline; if (p.year) E.year = p.year;
+    if (p.title_en) E.title_en = p.title_en; if (p.description_en) E.description_en = p.description_en; if (p.tagline_en) E.tagline_en = p.tagline_en;
+    const g = [...new Set(p.genres.map(x => AP_GEN[x] || x))]; if (g.length) E.genres = g;
+    const r = mapRating(p.rating); if (r) E.rating = r; if (!isS && p.duration) E.duration = fmtRuntime(p.duration);
+    if (p.director) E.director = p.director;
+  }
+  for (const c of cast){ const m = apMine(E, c); if (!m) (E.cast ||= []).push({ name: c.name, role: c.role, photo: c.photo }); else { if (c.photo) m.photo = c.photo; if (!m.role && c.role) m.role = c.role; } }
+  if (eps.length){
+    E.seasons = (E.seasons || []).filter(s => (s.episodes || []).length || (s.extras || []).length || s.title || A.sel.includes(+s.number));
+    for (const o of eps){
+      let s = E.seasons.find(x => +x.number === o.s); if (!s) E.seasons.push(s = { id: uid('s'), number: o.s, title: '', extras: [], episodes: [] });
+      let ep = (s.episodes ||= []).find(x => +x.number === o.e.number); if (!ep) s.episodes.push(ep = { id: uid('e'), number: o.e.number, title: '', description: '', duration: '', thumb: '', url: '' });
+      for (const k of ['title', 'description', 'title_en', 'description_en', 'duration']) if (o.e[k]) ep[k] = o.e[k];
+      if (o.thumb) ep.thumb = o.thumb;
+    }
+    E.seasons.sort((a, b) => a.number - b.number); E.seasons.forEach(s => s.episodes?.sort((a, b) => a.number - b.number));
+  }
+  markDirty(); S.ap = null; S.quick = false; S.catalogPicker = false; S.editorTab = 'info';
+  rerenderPanel(true); window.scrollTo(0, 0);
+  const same = A.what.text && p.description && p.description === p.description_en;
+  toast(`Importado de Apple TV${failed ? ` (${failed} ${failed === 1 ? 'imagen quedó' : 'imágenes quedaron'} con el enlace de Apple)` : ''}. ${same ? 'La descripción vino en inglés: revisala. ' : ''}Tocá Guardar.`);
+}
+document.addEventListener('change', e => { const w = e.target.closest?.('[data-ap-what]'); if (w && S.ap){ S.ap.what[w.dataset.apWhat] = w.checked; rerenderPanel(); } });
+function apClick(d){
+  const A = S.ap;
+  if (d.apOpen !== undefined){ apOpen(); return true; }
+  if (!A) return false;
+  if (d.apClose !== undefined){ if (!A.busy){ S.ap = null; rerenderPanel(); } return true; }
+  if (d.apPick){ apPick(d.apPick); return true; }
+  if (d.apBack !== undefined){ A.pick = null; A.status = A.results.length ? 'Tocá el resultado correcto' : ''; rerenderPanel(); return true; }
+  if (d.apImg){ const [k, i] = d.apImg.split(':'); A.img[k] = +i; rerenderPanel(); return true; }
+  if (d.apCast !== undefined){ const n = +d.apCast; A.cast = A.cast.includes(n) ? A.cast.filter(x => x !== n) : [...A.cast, n]; rerenderPanel(); return true; }
+  if (d.apSeason !== undefined){ const n = +d.apSeason; A.sel = A.sel.includes(n) ? A.sel.filter(x => x !== n) : [...A.sel, n]; rerenderPanel(); return true; }
+  if (d.apAll !== undefined){ A.sel = A.pick.seasons.map(s => s.number); rerenderPanel(); return true; }
+  if (d.apNone !== undefined){ A.sel = []; rerenderPanel(); return true; }
+  if (d.apGo !== undefined){ apImport(); return true; }
+  return false;
 }
 /* ---------- versión en inglés de la ficha (la ve quien elige English en su cuenta) ---------- */
 function enBox(E){
@@ -4650,7 +4777,8 @@ app.addEventListener('click', async e => {
   if (d.catfilter){ S.catalogFilter = d.catfilter; document.querySelectorAll('[data-catfilter]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.catfilter===d.catfilter))); syncPillSegs(); const g=document.getElementById('catGrid'); if (g){ g.innerHTML = catalogGridHtml(); hydrate(g); g.classList.remove('grid-in'); void g.offsetWidth; g.classList.add('grid-in'); } return; }
   if (d.etab){ S.editorTab = d.etab; rerenderPanel(true); return; }
   if (d.nuevoOpen !== undefined){ S.catalogPicker = true; rerenderPanel(); return; }
-  if (d.pickerClose !== undefined){ S.qt = null; S.pedNew = S.pedName = null; S.catalogPicker = false; if (S.quick){ S.quick = false; S.editing = null; S.dirty = false; } rerenderPanel(); return; }
+  if (apClick(d)) return;
+  if (d.pickerClose !== undefined){ if (S.ap?.busy) return; S.ap = null; S.qt = null; S.pedNew = S.pedName = null; S.catalogPicker = false; if (S.quick){ S.quick = false; S.editing = null; S.dirty = false; } rerenderPanel(); return; }
   if (d.quickTmdb !== undefined){ S.qt = { q: S.editing.title||'', results:[], sel:[], status: tmdbKey()?'':'Falta la clave de TMDB (Cambiar clave en el editor).' }; rerenderPanel(); setTimeout(()=>{ const i=document.getElementById('qt-q'); i?.focus(); if (i && i.value.trim()) tmdbQuickSearch(i.value.trim()); },80); return; }
   if (d.fillDesc !== undefined){ fillMissingDescriptions(true); return; }
   if (d.qtBack !== undefined){ if (S.qt?.pick){ S.qt.pick = null; } else S.qt = null; rerenderPanel(); return; }
@@ -4659,8 +4787,8 @@ app.addEventListener('click', async e => {
   if (d.qtSeasnone !== undefined){ S.qt.sel = []; rerenderPanel(); return; }
   if (d.qtPick !== undefined){ tmdbQuickPick(d.qtPick); return; }
   if (d.qtConfirm !== undefined){ const id = d.qtConfirm; const sel = S.qt.sel.slice(); S.qt = null; S.quick = false; S.catalogPicker = false; S.tmdb = { open:true, specials:false, sel }; S.editorTab = 'info'; S.openSeasons = new Set(); rerenderPanel(true); tmdbImport(+id); return; }
-  if (d.new){ S.tmdb = { open:false }; S.atv = null; S.catalogPicker = false; S.editing = blankTitle(d.new); if (S.pedName) S.editing.title = S.pedName; S.quick = true; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(); rerenderPanel(); setTimeout(()=>document.getElementById('f-title')?.focus(), 120); return; }
-  if (d.edit){ const otra = S.adminTab !== 'catalogo'; S.adminTab = 'catalogo'; if (S.cola && S.cola.ids[S.cola.i] !== d.edit) S.cola = null; S.edSeason = 0; S.edEp = null; S.tmdb = { open:false }; S.atv = null; S.enBox = null; S.editing = clone(byId(d.edit)); S.editing.cast ||= []; S.editing.seasons ||= []; S.editing.genres ||= []; S.editing.tags ||= []; S.editing.formats ||= {}; S.editing.formatsWeb ||= {}; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(S.editing.seasons.length===1 ? [0] : []); if (otra) render(); else rerenderPanel(true); window.scrollTo(0,0); return; }
+  if (d.new){ S.tmdb = { open:false }; S.ap = null; S.atv = null; S.catalogPicker = false; S.editing = blankTitle(d.new); if (S.pedName) S.editing.title = S.pedName; S.quick = true; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(); rerenderPanel(); setTimeout(()=>document.getElementById('f-title')?.focus(), 120); return; }
+  if (d.edit){ const otra = S.adminTab !== 'catalogo'; S.adminTab = 'catalogo'; if (S.cola && S.cola.ids[S.cola.i] !== d.edit) S.cola = null; S.edSeason = 0; S.edEp = null; S.tmdb = { open:false }; S.ap = null; S.atv = null; S.enBox = null; S.editing = clone(byId(d.edit)); S.editing.cast ||= []; S.editing.seasons ||= []; S.editing.genres ||= []; S.editing.tags ||= []; S.editing.formats ||= {}; S.editing.formatsWeb ||= {}; S.dirty=false; S.editorTab='info'; S.openSeasons = new Set(S.editing.seasons.length===1 ? [0] : []); if (otra) render(); else rerenderPanel(true); window.scrollTo(0,0); return; }
   if (d.del !== undefined && d.del){ inlineConfirm(t.closest('[data-row]'), '¿Eliminar?', () => deleteTitle(d.del)); return; }
   if (d.back !== undefined){ S.editing=null; S.dirty=false; rerenderPanel(true); return; }
   if (d.save !== undefined){ saveTitle(); return; }
@@ -5011,6 +5139,7 @@ function renderFooter(){
 }
 
 app.addEventListener('submit', async e => {
+  if (e.target.matches('[data-ap-form]')){ e.preventDefault(); const q = document.getElementById('ap-q').value.trim(); if (q) apSearch(q); return; }
   if (e.target.matches('[data-qt-form]')){ e.preventDefault(); const q = document.getElementById('qt-q').value.trim(); if (q) tmdbQuickSearch(q); return; }
   if (e.target.matches('[data-quick-form]')){ e.preventDefault(); if (!S.editing || !S.editing.title.trim()){ toast('Poné un título para crearlo.', true); document.getElementById('f-title')?.focus(); return; } S.quick = false; S.catalogPicker = false; S.editorTab = 'info'; await saveTitle(); animatePanel(); return; }
   if (e.target.id === 'atvForm'){ e.preventDefault(); atvSearch(); return; }
