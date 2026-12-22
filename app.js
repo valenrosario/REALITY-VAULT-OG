@@ -2608,7 +2608,7 @@ function lvGuideRowHtml(ch){
 }
 
 const LV_STEPS = [['canal','Canal'],['programa','Programación'],['tandas','Tandas'],['pantalla','En pantalla']];
-function renderLiveAdmin(){ return S.lvEd ? renderLiveEditor() : renderLiveList(); }
+function renderLiveAdmin(){ setTimeout(lvFixLogos, 300); return S.lvEd ? renderLiveEditor() : renderLiveList(); }
 function renderLiveList(){
   const L = liveData();
   return `<div class="panel-head"><h1>Canales en vivo</h1><button class="btn btn-primary" data-lv-new>+ Nuevo canal</button></div>
@@ -2666,7 +2666,7 @@ function lvStepCanal(ch){
   </section>
   <section class="lv-sec"><h2>Imagen en la guía</h2><p class="lv-help">La foto que aparece al lado del nombre del canal en la guía. Si no elegís una, se usa la del programa que se está emitiendo.</p>
     <div class="lv-slot-guide">${slot('thumb','chguide:'+ch.id, ch.guideImage, 'r169', 'Elegir imagen para la guía')}</div>
-    ${ch.gk && lvBugLib().some(x => x.id === ch.gk && x.mk) ? '<div><button type="button" class="btn btn-ghost btn-sm" data-bk="chart">Crear otra miniatura</button></div>' : ''}
+    ${ch.gk && lvBugLib().some(x => x.id === ch.gk && x.custom) ? '<div><button type="button" class="btn btn-ghost btn-sm" data-bk="chart">Crear otra miniatura</button></div>' : ''}
   </section>
   <div class="lv-nextstep"><button class="btn btn-primary" data-lv-step="programa">Siguiente: programación →</button></div>`;
 }
@@ -2844,8 +2844,25 @@ function bkFrame(m, colKey){
   x.drawImage(half, X, Y, w, hh);
   return { c: out, ar: Math.round(W / H * 10000) / 10000, b: [X / W, Y / H, (X + w) / W, (Y + hh) / H].map(v => Math.round(v * 10000) / 10000) };
 }
+/** Un screen bug subido como PNG de cuadro entero: se le saca el logo (recortado y sin la transparencia de pantalla). */
+const bkRaws = new Map();
+function bkRaw(u){
+  if (bkRaws.has(u)) return bkRaws.get(u);
+  const get = v => new Promise((ok, ko) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ko(new Error('No se pudo leer el screen bug')); i.src = v; });
+  const p = get(u).catch(() => get(u + (u.includes('?') ? '&' : '?') + 'cors=1')).then(im => {
+    const w = im.naturalWidth, h = im.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(im, 0, 0); const d = x.getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1, mx = 0, n = 0, sum = 0; for (let q = 3, t = 0; q < d.length; q += 4, t++){ const a = d[q]; if (a < 12) continue; const X = t % w, Y = (t / w) | 0; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; if (a > mx) mx = a; if (a > 90){ n++; sum += (d[q - 3] * 54 + d[q - 2] * 183 + d[q - 1] * 19) >> 8; } }
+    if (x1 < x0) throw new Error('Ese screen bug está vacío');
+    const cw = x1 - x0 + 1, ch = y1 - y0 + 1, k = Math.min(3, 900 / cw), light = n && sum / n > 110, mk = hole => { const o = document.createElement('canvas'); o.width = cw; o.height = ch; const g = o.getContext('2d'), I = x.getImageData(x0, y0, cw, ch), z = I.data; for (let q = 0; q < z.length; q += 4){ let a = Math.min(255, z[q + 3] * 255 / mx); if (hole && light) a *= Math.min(1, Math.max(0, (((z[q] * 54 + z[q + 1] * 183 + z[q + 2] * 19) >> 8) - 40) / 80)); z[q + 3] = a; } g.putImageData(I, 0, 0); const b = document.createElement('canvas'); b.width = Math.round(cw * k); b.height = Math.round(ch * k); const f = b.getContext('2d'); f.imageSmoothingQuality = 'high'; f.drawImage(o, 0, 0, b.width, b.height); return b; };
+    return { logo: mk(false), mask: mk(true) };   // el logo con sus colores, y su silueta para pintarlo en la miniatura
+  }).catch(e => { bkRaws.delete(u); throw e; });
+  bkRaws.set(u, p); p.then(v => { p.v = v; }, () => {}); return p;
+}
+/** De dónde sale el logo de un screen bug propio: lo que se escribió en el creador, o el PNG subido. */
+const bkSrc = p => p.mk || { raw: p.u, base: 'b', text: '' };
 /** El mismo logo solo, recortado y sin transparencia: es el logo del canal en la guía. */
-function bkLogoPng(m){ const { c, w, h } = bkLockup(m, BK_COL[m.base]); const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(c, 0, 0); return o; }
+function bkLogoPng(m, real){
+  if (m.raw){ const v = bkRaws.get(m.raw).v, a = real ? v.logo : v.mask, o = document.createElement('canvas'); o.width = a.width; o.height = a.height; o.getContext('2d').drawImage(a, 0, 0); return o; } const { c, w, h } = bkLockup(m, BK_COL[m.base]); const o = document.createElement('canvas'); o.width = w; o.height = h; o.getContext('2d').drawImage(c, 0, 0); return o; }
 /* ---------- miniatura del canal ----------
    Un fondo al azar con el logo encima. La mitad de las veces usa los colores del sitio (negro, amarillo, rosa fuerte, blanco) y
    la otra mitad, una de las paletas propias. El número `art` define estilo, paleta y dibujo: el mismo número da siempre lo mismo.
@@ -2865,7 +2882,7 @@ const BK_PAL = [
 const bkRnd = a => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const bkMix = (a, b, t) => 'rgb(' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t)).join() + ')';
 const bkPosters = new Map();
-const bkPoster = u => { if (!bkPosters.has(u)) bkPosters.set(u, new Promise(ok => { const go = (v, again) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => again ? go(u + (u.includes('?') ? '&' : '?') + 'cors=1', false) : ok(null); i.src = v; }; go(u, true); })); return bkPosters.get(u); };
+const bkPoster = u => { if (!bkPosters.has(u)) bkPosters.set(u, new Promise(ok => { setTimeout(() => ok(null), 7000); const go = (v, again) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => again ? go(u + (u.includes('?') ? '&' : '?') + 'cors=1', false) : ok(null); i.src = v; }; go(u, true); })); return bkPosters.get(u); };
 const BK_KINDS = 12;
 async function bkThumb(m, art, ch){
   const W = 1280, H = 720, R = bkRnd(art), rr = (a, b) => a + R() * (b - a), pick = L => L[Math.floor(R() * L.length)], shuf = L => { L = L.slice(); for (let i = L.length - 1; i > 0; i--){ const j = Math.floor(R() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } return L; };
@@ -2879,7 +2896,7 @@ async function bkThumb(m, art, ch){
   const rect = (css, X, Y, w, h) => { x.fillStyle = css; x.fillRect(X, Y, w, h); };
   const star = (rad, a = 0) => { x.beginPath(); for (let i = 0; i < 10; i++){ const q = i & 1 ? rad * .42 : rad, b = a + i * Math.PI / 5 - Math.PI / 2; x.lineTo(Math.cos(b) * q, Math.sin(b) * q); } x.closePath(); };
   const P = R() < .5 ? BK_PAL[0] : pick(BK_PAL.slice(1)), prs = shuf(P.p), [bg, fg] = prs[0], [b2, f2] = prs[1], cols = [...new Set(P.p.map(q => q[0]))];
-  const word = bkText(m.text) || bkText(m.logo ? m.logo.name : 'Reality').slice(0, 14);
+  const word = bkText(m.text) || (m.raw && ch ? bkText(ch.name).slice(0, 16) : '') || bkText(m.logo ? m.logo.name : 'Reality').slice(0, 14);
   let kind = art % BK_KINDS, wall = [];
   if (kind === 0){ const ps = L => shuf([...new Set(L.filter(t => t && safeUrl(t.poster || '')).map(t => t.poster))]);   // primero los pósters de lo que pasa el canal; si son pocos, se completa con el catálogo
     const own = ps((ch?.items || []).map(it => byId(it.titleId))), all = ps(S.titles.filter(t => t.status !== 'borrador')).filter(u => !own.includes(u)); wall = (await Promise.all((own.length >= 6 ? own : [...own, ...all]).slice(0, own.length >= 6 ? 18 : 8 + own.length).map(bkPoster))).filter(Boolean); if (wall.length < 4) kind = 1 + art % (BK_KINDS - 1); }
@@ -2970,23 +2987,48 @@ async function bkPaint(){
   m.th = th; const el = app.querySelector('.lv-bk-th'); if (el) el.style.backgroundImage = `url('${th}')`;
 }
 const bkBlob = (c, type, q) => new Promise((ok, ko) => c.toBlob(b => b ? ok(b) : ko(new Error('No se pudo armar la imagen')), type, q));
-const bkReadyFor = async m => { await bkAssets(); if (m.logo) await bkLogo(m.logo.src); };
+const bkReadyFor = async m => { await bkAssets(); if (m.raw) await bkRaw(m.raw); if (m.logo) await bkLogo(m.logo.src); };
 /** Sube el logo que queda como logo del canal. */
-const bkUpLogo = async m => { await bkReadyFor(m); return r2Put(await bkBlob(bkLogoPng(m), 'image/png'), 'png', 'image/png'); };
+const bkUpLogo = async m => { await bkReadyFor(m); return r2Put(await bkBlob(bkLogoPng(m, true), 'image/png'), 'png', 'image/png'); };
 /** Sube la miniatura de UN canal: cada canal tiene la suya, aunque compartan el screen bug. */
 const bkUpThumb = async (m, art, ch) => { await bkReadyFor(m); return { u: await r2Put(await bkBlob(await bkThumb(m, art, ch), 'image/jpeg', .9), 'jpg', 'image/jpeg'), art }; };
-/** Usar un screen bug en el canal: lo toman todos los programas (sin ir uno por uno) y, si se creó acá, también el logo y la miniatura. */
-async function lvUseBug(ch, p){
-  const own = (ch.items || []).filter(it => it.bug).length; (ch.items || []).forEach(it => { delete it.bug; });
+/** Arma lo que le falte a un screen bug propio para un canal: el logo y la miniatura de ese canal. */
+async function bkArtFor(p, ch){
+  const m = bkSrc(p), T = p.thumbs = p.thumbs || {}; if (!p.logo) p.logo = await bkUpLogo(m);
+  if (!T[ch.id]) T[ch.id] = await bkUpThumb(m, p.art != null && !Object.keys(T).length ? p.art : bkArt(p.art ?? -1, ch.id), ch);
+}
+const bkPut = (ch, p) => { ch.logo = p.logo; ch.guideImage = p.thumbs[ch.id].u; ch.lk = ch.gk = p.id; };
+/** Usar un screen bug en el canal: lo toman todos los programas (sin ir uno por uno) y, si es propio (creado acá o subido), también el logo y la miniatura. */
+function lvUseBug(ch, p){
+  const E = S.lvEd, own = (ch.items || []).filter(it => it.bug).length; (ch.items || []).forEach(it => { delete it.bug; });
   if (p) ch.bug = lvBugRes(p); else delete ch.bug;
   lvDirty(); rerenderPanel();
-  if (p && p.mk){
-    const T = p.thumbs = p.thumbs || {};
-    if (!p.logo || !T[ch.id]){ toast('Armando el logo y la miniatura del canal…'); try { if (!p.logo) p.logo = await bkUpLogo(p.mk); if (!T[ch.id]) T[ch.id] = await bkUpThumb(p.mk, p.art != null && !Object.keys(T).length ? p.art : bkArt(p.art, ch.id), ch); } catch(err){ toast(err.message || 'No se pudo armar la miniatura', true); return; } }
-    if (ch.bug?.id !== p.id) return;
-    ch.logo = p.logo; ch.guideImage = T[ch.id].u; ch.lk = ch.gk = p.id; lvDirty(); rerenderPanel();
-  }
-  toast((p ? 'Listo: lo usan todos los programas del canal.' : own ? 'Listo: ningún programa usa screen bug.' : 'Canal sin screen bug.') + ' Tocá Guardar canal.');
+  const done = () => toast((p ? 'Listo: lo usan todos los programas del canal.' : own ? 'Listo: ningún programa usa screen bug.' : 'Canal sin screen bug.') + ' Tocá Guardar canal.');
+  if (!p || !p.custom){ done(); return; }
+  if (!p.logo || !p.thumbs?.[ch.id]) toast('Armando el logo y la miniatura del canal…');
+  // "Guardar canal" espera a esto: si no, se guardaba el canal sin el logo
+  const job = E.job = (async () => { try { await bkArtFor(p, ch); if (ch.bug?.id !== p.id) return; bkPut(ch, p); if (S.lvEd === E){ lvDirty(); rerenderPanel(); done(); } } catch(err){ toast(err.message || 'No se pudo armar el logo del canal', true); } finally { if (E.job === job) E.job = null; } })();
+}
+/** El screen bug que usa un canal: el suyo o, si se fue poniendo programa por programa, el que más se repite. */
+function lvMainBug(ch, lib){
+  const n = new Map(); (ch.items || []).forEach(it => { const b = it.bug?.off ? null : it.bug?.u ? it.bug : ch.bug; if (b && b.u) n.set(b.id || b.u, (n.get(b.id || b.u) || 0) + 1); });
+  if (!n.size && ch.bug?.u) n.set(ch.bug.id || ch.bug.u, 1);
+  const top = [...n].sort((a, b) => b[1] - a[1])[0]; return top ? (lib || []).find(x => x.id === top[0] || x.u === top[0]) || null : null;
+}
+/** Canales que ya existían: los que usan un screen bug propio y todavía no tienen su logo ni su miniatura los reciben solos al entrar a Canales. */
+let lvFixing = false;
+async function lvFixLogos(){
+  if (lvFixing || !S.owner || !S.live || !S.loaded.t || S.live.updatedAt == null) return;
+  const todo = (S.live.channels || []).map(c => [c, c.lk === undefined && lvMainBug(c, S.live.bugs)]).filter(x => x[1]); if (!todo.length) return;
+  lvFixing = true; toast(`Poniéndole el logo y la miniatura a ${todo.length} ${todo.length > 1 ? 'canales' : 'canal'}…`);
+  const got = []; let bad = 0;
+  for (const [c, p] of todo){ try { await bkArtFor(p, c); got.push([c.id, p.id, p.logo, p.thumbs[c.id]]); } catch(err){ bad++; console.warn('logo de canal', c.name, err); } }
+  const put = d => got.forEach(([cid, pid, logo, th]) => { const c = (d.channels || []).find(q => q.id === cid), p = (d.bugs || []).find(q => q.id === pid); if (!c || !p) return;
+    p.logo = p.logo || logo; (p.thumbs = p.thumbs || {})[cid] = p.thumbs?.[cid] || th; if (c.lk !== undefined) return;
+    c.bug = lvBugRes(p); (c.items || []).forEach(it => { if (it.bug && (it.bug.id === pid || it.bug.u === p.u)) delete it.bug; }); bkPut(c, p); });
+  if (got.length){ put(S.live); if (S.lvEd) put(S.lvEd.d); const ok = await saveLive(); if (S.route === 'admin' && S.adminTab === 'canales') rerenderPanel(); if (ok) toast(`Listo: ${got.length} ${got.length > 1 ? 'canales ya tienen' : 'canal ya tiene'} su logo y su miniatura.`); }
+  if (bad) toast('No se pudo armar el logo de algún canal: elegí de nuevo su screen bug', true);
+  else lvFixing = false;   // si algo falló no se insiste hasta recargar
 }
 /** Cambia el logo: '' = Reality Vault, 't:ID' = el de un título, o un archivo subido. */
 async function bkSetLogo(L){
@@ -2997,7 +3039,7 @@ async function bkSetLogo(L){
 }
 /** Los canales guardan una copia de su screen bug: si se edita en la lista, se actualiza en todos los que lo usan. */
 function lvBugSync(channels, lib){
-  const by = new Map((lib || []).filter(x => x.mk).map(x => [x.id, x])); const up = o => { const p = o.bug && by.get(o.bug.id); if (p) o.bug = lvBugRes(p); };
+  const by = new Map((lib || []).filter(x => x.custom).map(x => [x.id, x])); const up = o => { const p = o.bug && by.get(o.bug.id); if (p) o.bug = lvBugRes(p); };
   (channels || []).forEach(c => { up(c); (c.items || []).forEach(up); const l = by.get(c.lk), g = by.get(c.gk); if (l && l.logo) c.logo = l.logo; if (g && g.thumbs?.[c.id]) c.guideImage = g.thumbs[c.id].u; }); return channels;
 }
 async function bkSave(use){
@@ -3017,7 +3059,7 @@ async function bkSave(use){
     if (old) lvBugSync(E.d.channels, L); const ch = lvCh(E.id);
     if (E.mk === m) E.mk = null;
     if (S.lvEd !== E) return;
-    if (use && ch){ lvUseBug(ch, p); return; }
+    if (ch && (use || ch.bug?.id === p.id && ch.lk !== p.id && ch.lk !== 'own')){ lvUseBug(ch, p); return; }
     lvDirty(); rerenderPanel(); toast(old ? 'Screen bug actualizado. Tocá Guardar canal.' : 'Screen bug creado. Elegilo y tocá Guardar canal.');
   } catch(err){ m.busy = 0; if (S.lvEd === E) rerenderPanel(); toast(err.message || 'No se pudo crear', true); }
 }
@@ -3029,8 +3071,8 @@ document.addEventListener('click', e => {
     E.mk = o ? { id: o.id, ...o.mk, anim: !!o.anim, every: o.every || 180, hold: o.hold || 5, art: o.thumbs?.[E.id]?.art ?? o.art ?? bkArt(-1, E.id) } : { text: '', ar: '169', pos: 'br', base: 'b', anim: true, every: 180, hold: 5, art: bkArt(-1, E.id) };
     rerenderPanel(); bkPaint(); const n = app.querySelector('[data-bkf="text"]'); if (n){ n.value = E.mk.text; n.focus({ preventScroll: true }); n.closest('.lv-bk').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } return; }
   if (k === 'chart'){   // otra miniatura para este canal, sin tocar el screen bug
-    const ch = lvCh(E.id), p = ch && (E.d.bugs || []).find(x => x.id === ch.gk && x.mk); if (!p) return; b.disabled = true; toast('Armando otra miniatura…');
-    bkUpThumb(p.mk, bkArt(p.thumbs?.[ch.id]?.art ?? -1, ch.id), ch).then(t => { (p.thumbs = p.thumbs || {})[ch.id] = t; ch.guideImage = t.u; if (S.lvEd === E){ lvDirty(); rerenderPanel(); toast('Miniatura nueva. Si te gusta, tocá Guardar canal.'); } }).catch(err => { b.disabled = false; toast(err.message || 'No se pudo armar la miniatura', true); }); return; }
+    const ch = lvCh(E.id), p = ch && (E.d.bugs || []).find(x => x.id === ch.gk && x.custom); if (!p) return; b.disabled = true; toast('Armando otra miniatura…');
+    bkUpThumb(bkSrc(p), bkArt(p.thumbs?.[ch.id]?.art ?? -1, ch.id), ch).then(t => { (p.thumbs = p.thumbs || {})[ch.id] = t; ch.guideImage = t.u; if (S.lvEd === E){ lvDirty(); rerenderPanel(); toast('Miniatura nueva. Si te gusta, tocá Guardar canal.'); } }).catch(err => { b.disabled = false; toast(err.message || 'No se pudo armar la miniatura', true); }); return; }
   if (!m || m.busy) return;
   if (k === 'close'){ E.mk = null; rerenderPanel(); return; }
   if (k === 'uplogo'){ pickFile('image/png,image/webp,image/svg+xml,.png,.webp,.svg').then(f => { if (f && S.lvEd?.mk === m) bkSetLogo({ k: 'up', src: URL.createObjectURL(f), name: f.name.replace(/\.[^.]+$/, ''), file: f }); }); return; }
@@ -3097,6 +3139,7 @@ async function lvFixDurs(){
 }
 async function lvSaveNow(){
   const E = S.lvEd; if (!E) return;
+  if (E.job){ toast('Terminando el logo y la miniatura…'); await E.job; if (S.lvEd !== E) return; }
   const ch = lvCh(E.id); if (ch && (!ch.name || ch.name === 'Nuevo canal')){ toast('Ponele un nombre al canal', true); E.step = 'canal'; rerenderPanel(); return; }
   // se guardan este canal y las publicidades; los demás canales quedan como estaban guardados
   const L = liveData(); const others = L.channels.filter(c => c.id !== E.id);
@@ -4262,7 +4305,7 @@ async function fetchImageBlob(url){
 }
 const CORS_MSG = 'Ese sitio no deja descargar la imagen para recortarla. Bajala a tu computadora y subila desde ahí.';
 async function applyImage(path, ref){
-  if (path.startsWith('chlogo:') || path.startsWith('chguide:')){ const [k, id] = path.split(':'); const c = lvCh(id); if (c){ c[k === 'chlogo' ? 'logo' : 'guideImage'] = ref; delete c[k === 'chlogo' ? 'lk' : 'gk']; lvDirty(); rerenderPanel(); toast('Listo. Tocá Guardar canal.'); } return; }
+  if (path.startsWith('chlogo:') || path.startsWith('chguide:')){ const [k, id] = path.split(':'); const c = lvCh(id); if (c){ c[k === 'chlogo' ? 'logo' : 'guideImage'] = ref; c[k === 'chlogo' ? 'lk' : 'gk'] = 'own'; lvDirty(); rerenderPanel(); toast('Listo. Tocá Guardar canal.'); } return; }
   if (path.startsWith('colllogo:')){ const c = S.colls.find(x => x.id === path.slice(9)); if (c){ c.logo = ref; await saveColls(true); rerenderPanel(); } return; }
   if (path.startsWith('coll:')){ const c = S.colls.find(x => x.id === path.slice(5)); if (c){ c.image = ref; await saveColls(true); rerenderPanel(); } return; }
   if (path.startsWith('frow:')){ const [, rid, idx] = path.split(':'); const r = S.frows.find(x => x.id === rid); if (r && r.items[+idx]){ r.items[+idx].image = ref; await saveFrows(true); rerenderPanel(); } return; }
@@ -4619,7 +4662,7 @@ app.addEventListener('click', async e => {
   if (d.exX){ const [si,xi]=d.exX.split('.').map(Number); exArr(E, si).splice(xi,1); S.edEp = null; markDirty(); rerenderPanel(); return; }
   if (d.exUp){ const [si,xi]=d.exUp.split('.').map(Number); const a = exArr(E, si); [a[xi-1], a[xi]] = [a[xi], a[xi-1]]; S.edEp = `x:${si}:${xi-1}`; markDirty(); rerenderPanel(); return; }
   if (d.clear){ e.stopPropagation();
-    if (d.clear.startsWith('chlogo:') || d.clear.startsWith('chguide:')){ const [k, id] = d.clear.split(':'); const c = lvCh(id); if (c){ c[k === 'chlogo' ? 'logo' : 'guideImage'] = ''; delete c[k === 'chlogo' ? 'lk' : 'gk']; lvDirty(); rerenderPanel(); } return; }
+    if (d.clear.startsWith('chlogo:') || d.clear.startsWith('chguide:')){ const [k, id] = d.clear.split(':'); const c = lvCh(id); if (c){ c[k === 'chlogo' ? 'logo' : 'guideImage'] = ''; c[k === 'chlogo' ? 'lk' : 'gk'] = 'own'; lvDirty(); rerenderPanel(); } return; }
     if (d.clear.startsWith('colllogo:')){ const c = S.colls.find(x => x.id === d.clear.slice(9)); if (c){ c.logo = ''; await saveColls(true); rerenderPanel(); } return; }
     if (d.clear.startsWith('coll:')){ const c = S.colls.find(x => x.id === d.clear.slice(5)); if (c){ c.image = ''; await saveColls(true); rerenderPanel(); } return; }
     if (d.clear.startsWith('frow:')){ const [, rid, idx] = d.clear.split(':'); const r = S.frows.find(x => x.id === rid); if (r && r.items[+idx]){ r.items[+idx].image = ''; await saveFrows(true); rerenderPanel(); } return; }
