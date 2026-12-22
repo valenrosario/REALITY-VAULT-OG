@@ -215,7 +215,7 @@ fun CollFull(r: RowSpec, nav: Nav, tab: String) {
                     modifier = Modifier.padding(top = 14.dp).background(Color.White, RoundedCornerShape(99.dp)).padding(horizontal = 18.dp, vertical = 9.dp))
             }
             LazyRow(
-                state = nav.memory.list("row-$tab-" + r.key),
+                state = nav.memory.fila("$tab-" + r.key, rowTs.map { it.id }),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 22.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {

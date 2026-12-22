@@ -137,7 +137,7 @@ fun HomeScreen(nav: Nav) {
     Box(Modifier.fillMaxSize().background(Noche)) {
         LazyColumn(state = st, contentPadding = PaddingValues(bottom = barPad)) {
             item(key = "hero") { if (all.isNotEmpty()) Portada(all, nav, (cfg.screenHeightDp * .70f).coerceAtMost(cfg.screenWidthDp * 1.62f).dp, st) else Spacer(Modifier.height(topPad + 60.dp)) }
-            item(key = "acc") { LazyRow(Modifier.padding(top = 12.dp), contentPadding = PaddingValues(horizontal = Lado), horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(acc, key = { it.nombre }) { Placa(it, Modifier.size(132.dp, 76.dp)) } } }
+            item(key = "acc") { LazyRow(Modifier.padding(top = 12.dp), state = nav.memory.fila("acc", acc.map { it.nombre }), contentPadding = PaddingValues(horizontal = Lado), horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(acc, key = { it.nombre }) { Placa(it, Modifier.size(132.dp, 76.dp)) } } }
             items(rows, key = { it.key }) { r -> FilaInicio(r, nav) }
         }
         Velo({ if (st.firstVisibleItemIndex > 0) 1f else (st.firstVisibleItemScrollOffset - 500) / 400f })
@@ -190,11 +190,12 @@ private fun Portada(all: List<Slide>, nav: Nav, alto: Dp, st: LazyListState) {
 @Composable
 private fun FilaInicio(r: RowSpec, nav: Nav) {
     if (r.kind == "coll") { if (r.coll?.full == true) CollFull(r, nav, "home") else CollBanner(r, nav); return }
+    val lista = remember(r) { r.titles.distinctBy { it.id } }
     Column {
         Rotulo(r.title)
-        LazyRow(state = nav.memory.list("row-" + r.key), contentPadding = PaddingValues(horizontal = Lado), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(state = nav.memory.fila(r.key, if (r.kind == "feat") r.feat.map { it.first.id } else lista.map { it.id }), contentPadding = PaddingValues(horizontal = Lado), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (r.kind == "feat") itemsIndexed(r.feat, key = { i, _ -> "f$i" }) { _, (t, x) -> FeatCard(t, x, Modifier.width(150.dp).aspectRatio(3f / 4.45f).tap({ nav.go(Screen.Detail(t.id)) })) }
-            else itemsIndexed(r.titles.distinctBy { it.id }, key = { _, t -> t.id }) { i, t -> when {
+            else itemsIndexed(lista, key = { _, t -> t.id }) { i, t -> when {
                 r.key == "cont" -> Seguir(t, 272.dp, nav)
                 r.kind == "top" -> Row(verticalAlignment = Alignment.Bottom) { Text("${i + 1}", style = nd(118).copy(letterSpacing = (-8).sp), softWrap = false, modifier = Modifier.offset(y = 18.dp)); Afiche(t, Modifier.width(128.dp), nav) }
                 r.key == "rec" || r.key == "new" -> Afiche(t, Modifier.width(152.dp), nav)

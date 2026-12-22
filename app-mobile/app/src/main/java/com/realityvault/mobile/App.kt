@@ -51,9 +51,10 @@ private fun AppBody(nav: Nav, onExit: () -> Unit) {
         else if (!nav.back()) { if (nav.top != Screen.Home) nav.section(Screen.Home) else onExit() }
     }
     if (Store.locked && nav.top !is Screen.Login && nav.top != Screen.Splash) { ClosedScreen(nav, onExit); return }
-    val pfMode = if (Store.askProfile) "pick" else com.realityvault.tv.PfUi.open
+    // en el celular no se pregunta quién mira: entra con el último perfil usado (se cambian en Mi Vault)
+    val pfMode = com.realityvault.tv.PfUi.open
     if (pfMode.isNotBlank() && Store.session != null && nav.top != Screen.Splash && nav.top !is Screen.Login) {
-        com.realityvault.tv.ProfileGate(pfMode, Store.siteLogo, onAccount = { com.realityvault.tv.PfUi.open = ""; nav.section(Screen.Mine) }) { com.realityvault.tv.PfUi.open = ""; Store.askProfile = false }
+        com.realityvault.tv.ProfileGate(pfMode, Store.siteLogo) { com.realityvault.tv.PfUi.open = "" }
         return
     }
     val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
@@ -106,25 +107,6 @@ private fun AppBody(nav: Nav, onExit: () -> Unit) {
             AdminData.reset()
             if (Store.session != null) runCatching { AdminData.checkAdmin() }
         }
-    }
-}
-
-/** Botón redondo con la foto de perfil (abre "Mi cuenta"). */
-@Composable
-fun AvatarButton(nav: Nav, modifier: Modifier = Modifier) {
-    if (Store.session != null && Store.profile != null) {
-        com.realityvault.tv.ProfileAvatar(Store.profile, 36.dp, modifier.tap({ com.realityvault.tv.PfUi.open = "pick" }, .9f))
-        return
-    }
-    val s = Store.session
-    Box(
-        modifier.size(36.dp).tap({ nav.section(Screen.Mine) }, .9f).clip(CircleShape)
-            .background(Brush.radialGradient(listOf(Color(0xFFFFD1E6), C.accent, Color(0xFFB04C86)))),
-        contentAlignment = Alignment.Center
-    ) {
-        val ph = avatarRes(s?.avatar)
-        if (ph != null) androidx.compose.foundation.Image(painterResource(ph), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(if (s == null) "★" else (s.email.firstOrNull()?.uppercase() ?: "★"), style = ts(16, FontWeight.Bold, Color.White))
     }
 }
 

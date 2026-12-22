@@ -1,5 +1,7 @@
 package com.realityvault.mobile
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.mutableStateListOf
@@ -45,9 +47,18 @@ class Memory {
     private val grids = HashMap<String, LazyGridState>()
     val text = HashMap<String, String>()
     fun list(k: String) = lists.getOrPut(k) { LazyListState() }
+    /** Fila horizontal: siempre arranca en el primero. Si cambió lo que hay adentro, vuelve al principio
+     *  (si no, Compose se queda pegado al que estaba primero y la fila aparece empezada). */
+    private val filas = HashMap<String, List<String>>()
+    @Composable fun fila(k: String, ids: List<String>): LazyListState {
+        val st = list("row-$k")
+        SideEffect { val antes = filas.put(k, ids); if (antes != null && antes != ids) st.requestScrollToItem(0) }
+        return st
+    }
+    fun filasAlInicio() { lists.keys.removeAll { it.startsWith("row-") }; filas.clear() }
     fun grid(k: String) = grids.getOrPut(k) { LazyGridState() }
     /** Al entrar con otra cuenta (o una nueva) todo arranca desde arriba. */
-    fun clear() { lists.clear(); grids.clear(); text.clear() }
+    fun clear() { lists.clear(); filas.clear(); grids.clear(); text.clear() }
 }
 
 class Nav {
@@ -58,7 +69,7 @@ class Nav {
     var dir = 0; private set
 
     fun go(s: Screen) { dir = 1; stack.add(s) }
-    fun section(s: Screen) { dir = 0; stack.clear(); stack.add(s) }
+    fun section(s: Screen) { dir = 0; if (top != s) memory.filasAlInicio(); stack.clear(); stack.add(s) }
     fun back(): Boolean { if (stack.size > 1) { dir = -1; stack.removeAt(stack.lastIndex); return true }; return false }
     fun replace(s: Screen) { dir = 0; stack[stack.lastIndex] = s }
 

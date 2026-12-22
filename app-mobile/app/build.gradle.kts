@@ -41,6 +41,7 @@ android {
         buildConfigField("String", "UPDATE_URL", "\"https://github.com/valenrosario/REALITY-VAULT-OG/releases/download/mobile/update.json\"")
         buildConfigField("String", "SUPABASE_URL", "\"${cfg("supabaseUrl")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${cfg("supabaseAnonKey")}\"")
+        buildConfigField("String", "TMDB_KEY", "\"${cfg("tmdbKey")}\"")      // para importar fichas desde el panel
         buildConfigField("String", "SITE_URL", "\"https://reality-vault.vercel.app/\"")
     }
 

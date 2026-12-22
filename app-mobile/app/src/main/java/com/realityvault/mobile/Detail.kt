@@ -53,7 +53,7 @@ fun DetailScreen(id: String, nav: Nav) {
 
     Box(Modifier.fillMaxSize().background(tint)) {
         LazyColumn(state = st, contentPadding = PaddingValues(bottom = barPad)) {
-            item(key = "foto") { Box(Modifier.fillMaxWidth().height(480.dp)) {
+            item(key = "foto") { Box(Modifier.fillMaxWidth().height(480.dp).clipToBounds()) {
                 val m = Modifier.fillMaxSize().graphicsLayer { translationY = st.firstVisibleItemScrollOffset * .4f; alpha = 1f - cl(st.firstVisibleItemScrollOffset / 1100f) }
                 if (foto.isNotBlank()) Img(foto, m, crossfade = false) else Placeholder(t, m, big = true)
                 Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = .38f), .2f to Color.Transparent, .46f to Color.Transparent, .86f to tint.copy(alpha = .9f), 1f to tint)) })
@@ -83,7 +83,7 @@ fun DetailScreen(id: String, nav: Nav) {
                 Column(Modifier.fillMaxWidth().background(if (pega) tint else Color.Transparent).padding(top = if (pega) topPad + 44.dp else 0.dp)) {
                     LazyRow(contentPadding = PaddingValues(horizontal = Lado), horizontalArrangement = Arrangement.spacedBy(26.dp)) { items(tabs, key = { it }) { k ->
                         val a by animateFloatAsState(if (k == tab) 1f else 0f, spring(.85f, 400f), label = "tab")
-                        Text(when (k) { "ep" -> L("Episodios", "Episodes"); "ex" -> "Extras"; "pa" -> L("Parecidos", "More like this"); else -> L("Reparto", "Cast") }, style = ts(17, FontWeight.Bold, Color.White.copy(alpha = .55f + .45f * cl(a))),
+                        Text(when (k) { "ep" -> L("Episodios", "Episodes"); "ex" -> "Extras"; "pa" -> L("Sugeridos", "Suggested"); else -> L("Reparto", "Cast") }, style = ts(17, FontWeight.Bold, Color.White.copy(alpha = .55f + .45f * cl(a))),
                             modifier = Modifier.tap({ tab = k; nav.memory.text["tab-$id"] = k; if (pega) scope.launch { st.scrollToItem(2) } }).drawBehind { drawRect(Color.White, Offset(size.width * (1 - a) / 2, size.height - 3.dp.toPx()), Size(size.width * a, 3.dp.toPx())) }.padding(vertical = 13.dp))
                     } }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = .13f)))

@@ -61,8 +61,8 @@ fun MineScreen(nav: Nav) {
     LazyColumn(Modifier.fillMaxSize().background(Noche), contentPadding = PaddingValues(bottom = barPad)) {
         item(key = "head") {
             Column(Modifier.fillMaxWidth().padding(top = topPad + 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                // el perfil que está mirando (no la cuenta): su foto y su nombre
-                com.realityvault.tv.ProfileAvatar(Store.profile, 92.dp, Modifier.tap({ com.realityvault.tv.PfUi.open = "pick" }, .95f))
+                // el perfil en uso (no la cuenta); tocar la foto lo edita
+                com.realityvault.tv.ProfileAvatar(Store.profile, 92.dp, Modifier.tap({ com.realityvault.tv.PfUi.open = "edit" }, .95f))
                 Text(Store.profile?.name ?: s.email.substringBefore("@"), style = nd(26), modifier = Modifier.padding(top = 14.dp))
                 Text(s.email, style = ts(13, color = C.muted), modifier = Modifier.padding(top = 2.dp))
                 // los otros perfiles, para cambiar de un toque
@@ -74,9 +74,9 @@ fun MineScreen(nav: Nav) {
                             Text(p.name, style = ts(11.5f, color = C.muted), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
                         }
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(62.dp).tap({ com.realityvault.tv.PfUi.open = "manage" }, .92f)) {
-                        Box(Modifier.size(46.dp).border(1.5.dp, Color.White.copy(alpha = .35f), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) { Text("✎", style = ts(18, color = Color.White)) }
-                        Text(L("Perfiles", "Profiles"), style = ts(11.5f, color = C.muted), modifier = Modifier.padding(top = 5.dp))
+                    if (Store.profiles.size < 5) Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(62.dp).tap({ com.realityvault.tv.PfUi.open = "new" }, .92f)) {
+                        Box(Modifier.size(46.dp).background(Color.White.copy(alpha = .1f), CircleShape), contentAlignment = Alignment.Center) { Icon(Ic.plus, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+                        Text(L("Agregar", "Add"), style = ts(11.5f, color = C.muted), modifier = Modifier.padding(top = 5.dp))
                     }
                 }
             }

@@ -58,6 +58,7 @@ class PantallasTest {
         val r = Bitmap.createBitmap(o, w, h, Bitmap.Config.ARGB_8888)
         c.save(); val m = android.graphics.Matrix(); @Suppress("DEPRECATION") c.getMatrix(m); val inv = android.graphics.Matrix(); m.invert(inv); c.concat(inv); c.drawBitmap(r, x.toFloat(), y.toFloat(), null); c.restore()
     }
+    private fun foto2(n: String) { foto(n); pasar(300); foto(n) }
     private fun foto(n: String) { val b = Bitmap.createBitmap(824, 1784, Bitmap.Config.ARGB_8888); buf = b; rule.runOnUiThread { rule.activity.window.decorView.draw(Canvas(b)) }; File(out, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
     private fun pasar(ms: Int) = repeat(ms / 33) { org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(33)); rule.mainClock.advanceTimeBy(33) }
     private fun abrir(intro: Boolean = false) {
@@ -106,6 +107,45 @@ class PantallasTest {
             toque(164, 822, 1400); swipe(210, 640, 212, 330, 300, 700); swipe(210, 300, 212, 640, 200, 500); escribir("paris")
             swipe(210, 330, 212, 500, 150, 300); toque(332, 822, 1600)
         }
+    }
+    /** Las filas arrancan en el primero aunque el catálogo llegue después (antes quedaban corridas). */
+    @Test fun filas() {
+        val todo = Store.titles; Store.titles = todo.sortedByDescending { it.createdAt }.drop(5); val prog = Store.progress; Store.progress = prog.drop(1)
+        abrir(); pasar(900); val l = nav.memory.list("home"); val claves = homeRows().map { it.key }
+        fun recorrer() { for (i in 0..l.layoutInfo.totalItemsCount) { rule.runOnUiThread { l.requestScrollToItem(i) }; pasar(100) } }
+        recorrer(); rule.runOnUiThread { Store.titles = todo; Store.progress = prog }; pasar(400); recorrer()
+        val mal = claves.filter { nav.memory.list("row-$it").let { s -> s.firstVisibleItemIndex != 0 || s.firstVisibleItemScrollOffset != 0 } }
+        println("FILAS ${claves.size} corridas=$mal"); check(mal.isEmpty())
+        rule.runOnUiThread { l.requestScrollToItem(2) }; pasar(600); foto("filas")
+    }
+    @Test fun ficha() {
+        abrir(); pasar(900); Store.profiles = Store.profiles + Profile("p2", "Paris", "https://reality-vault.vercel.app/avatars/a1.jpg", emptyList()); rule.runOnUiThread { nav.section(Screen.Mine) }; pasar(1200); foto2("c-vault")
+        rule.runOnUiThread { PfUi.open = "edit" }; pasar(900); foto2("c-perfil"); rule.runOnUiThread { PfUi.open = "" }; pasar(300)
+        rule.runOnUiThread { nav.go(Screen.Detail(sl.id)) }; pasar(1200); foto("c-x"); pasar(300); rule.runOnUiThread { nav.memory.list("detail-${sl.id}").requestScrollToItem(0, 420) }; pasar(400); foto2("c-ficha")
+    }
+    /** Necesita internet: busca y trae fichas de verdad, sin guardar nada. */
+    @Test fun importar() = kotlinx.coroutines.runBlocking {
+        for ((f, q, serie) in listOf(Triple("tmdb", "Kendra", true), Triple("apple", "Kendra on Top", true), Triple("tmdb", "House of Wax", false), Triple("apple", "House of Wax", false))) {
+            val r = Importador.buscar(f, q, serie); val x = Importador.ficha(f, r.first().id, serie); val o = AdminData.blankTitle(if (serie) "serie" else "pelicula")
+            val e = Importador.sugerida(o, x); val mal = Importador.importar(o, x, e) {}
+            println("IMP $f ${r.size} | ${x.fotos.mapValues { it.value.size }} | temps ${x.temps.map { it.n to it.cuantos }} | mal=$mal")
+            val ss = o.getJSONArray("seasons"); val e1 = if (ss.length() > 0) ss.getJSONObject(0).getJSONArray("episodes").optJSONObject(0) else null
+            println("IMP   " + org.json.JSONObject(o.toString()).apply { remove("seasons"); put("cast", o.getJSONArray("cast").length()) }); println("IMP   temporadas=${ss.length()} primero=$e1")
+        }
+    }
+    @Test fun panel() {
+        abrir(); pasar(900)
+        fun pon(k: String) { val f = AdminData::class.java.getDeclaredField(k + "\$delegate"); f.isAccessible = true; @Suppress("UNCHECKED_CAST") (f.get(null) as androidx.compose.runtime.MutableState<Boolean>).value = true }
+        Thread.sleep(3000); pasar(300); rule.runOnUiThread { pon("isAdmin"); pon("loaded"); nav.go(Screen.Admin("titulo", "new-serie")) }; pasar(900); foto2("i1")
+        toque2(280, 200); foto2("i1b")
+    }
+    private fun toque2(x: Int, y: Int) { t0 = SystemClock.uptimeMillis(); ev(MotionEvent.ACTION_DOWN, x * 2f, y * 2f); pasar(100); ev(MotionEvent.ACTION_UP, x * 2f, y * 2f); pasar(900) }
+    /** El importador, con resultados de verdad. */
+    @Test fun importador() {
+        rule.mainClock.autoAdvance = false; val d = Doc(AdminData.blankTitle("serie").put("title", "Kendra"))
+        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { ImportarScreen(d, "tmdb", nav) {} } }
+        fun esperar(s: Int) = repeat(s * 4) { pasar(150); Thread.sleep(250); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle() }
+        esperar(6); foto("i2"); esperar(1); toque2(75, 330); esperar(8); foto("i3"); t0 = SystemClock.uptimeMillis(); ev(MotionEvent.ACTION_DOWN, 420f, 1400f); for (i in 1..20) { ev(MotionEvent.ACTION_MOVE, 420f, 1400f - i * 60); pasar(33) }; pasar(200); ev(MotionEvent.ACTION_UP, 420f, 200f); pasar(1500); esperar(2); foto("i4")
     }
     private fun roll(ms: Int) = repeat(ms * 30 / 1000) { cuadro() }
     private var t0 = 0L

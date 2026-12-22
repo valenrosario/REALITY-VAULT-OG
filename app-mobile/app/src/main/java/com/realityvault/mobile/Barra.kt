@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -112,10 +113,10 @@ private fun esmerilado(haze: dev.chrisbanes.haze.HazeState): Modifier = Modifier
 
 @Composable
 private fun Yo(on: Boolean) {
-    val m = Modifier.border(if (on) 1.5.dp else 0.dp, Color.White, RoundedCornerShape(7.dp))
+    val m = if (on) Modifier.border(1.5.dp, Color.White, CircleShape) else Modifier
     if (Store.profile != null) { com.realityvault.tv.ProfileAvatar(Store.profile, 25.dp, m); return }
     val ph = avatarRes(Store.session?.avatar)
-    Box(m.size(25.dp).clip(RoundedCornerShape(7.dp)).background(C.accent), contentAlignment = Alignment.Center) {
+    Box(m.size(25.dp).clip(CircleShape).background(C.accent), contentAlignment = Alignment.Center) {
         if (ph != null) Image(painterResource(ph), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) else Icon(Ic.user, null, tint = Color.Black, modifier = Modifier.size(17.dp))
     }
 }
