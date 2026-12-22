@@ -28,16 +28,20 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.realityvault.app"
+        // RV_PRUEBA=1 arma una copia aparte ("RV Prueba"), para probar un diseño sin tocar la app instalada
+        val prueba = System.getenv("RV_PRUEBA") == "1"
+        applicationId = if (prueba) "com.realityvault.prueba" else "com.realityvault.app"
+        manifestPlaceholders["nombre"] = if (prueba) "RV Prueba" else "Reality Vault"
         minSdk = 24
         targetSdk = 34
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = if (prueba) 99999 else (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         buildConfigField("boolean", "TV_LINKS", "false")
         // avisos de versión nueva dentro de la app (lo publica GitHub en el release "mobile")
         buildConfigField("String", "UPDATE_URL", "\"https://github.com/valenrosario/REALITY-VAULT-OG/releases/download/mobile/update.json\"")
         buildConfigField("String", "SUPABASE_URL", "\"${cfg("supabaseUrl")}\"")
         buildConfigField("String", "SUPABASE_KEY", "\"${cfg("supabaseAnonKey")}\"")
+        buildConfigField("String", "TMDB_KEY", "\"${cfg("tmdbKey")}\"")      // para importar fichas desde el panel
         buildConfigField("String", "SITE_URL", "\"https://reality-vault.vercel.app/\"")
     }
 
@@ -71,6 +75,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests { isIncludeAndroidResources = true; all { it.systemProperty("robolectric.graphicsMode", "NATIVE"); it.systemProperty("rv.fotos", System.getenv("RV_FOTOS") ?: ""); it.systemProperty("rv.salida", System.getenv("RV_SALIDA") ?: "build/pantallas"); it.maxHeapSize = "3g" } } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 
@@ -105,4 +110,10 @@ dependencies {
     // barra de abajo con vidrio esmerilado (desenfoque real de lo que pasa por detrás)
     implementation("dev.chrisbanes.haze:haze:1.1.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    // solo para dibujar las pantallas en la compu (src/test): no va en el APK
+    testImplementation(bom)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

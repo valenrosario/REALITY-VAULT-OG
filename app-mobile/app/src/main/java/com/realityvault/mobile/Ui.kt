@@ -12,6 +12,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.composed
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -79,8 +83,25 @@ val Grotesk = FontFamily(
     Font(R.font.gg_light, FontWeight.Light)
 )
 
+/** Letra de toda la app (Instrument Sans). Gravity queda para lo grande: ver [nd]. */
+val Sans = FontFamily(Font(R.font.is_bold, FontWeight.Bold), Font(R.font.is_book, FontWeight.Normal), Font(R.font.is_light, FontWeight.Light))
+fun nd(size: Number, color: Color = Color.White) = TextStyle(fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = size.toFloat().sp, lineHeight = (size.toFloat() * 1.06f).sp, color = color)
+val Noche = Color(0xFF08080B)
+val Suave = Color.White.copy(alpha = .72f)
+val topPad @Composable get() = maxOf(WindowInsets.statusBars.asPaddingValues().calculateTopPadding(), 30.dp)
+/** Lugar que ocupa la barra de vidrio: el final de cada lista queda por encima. */
+val barPad @Composable get() = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 104.dp
+fun fotoDe(t: Title) = t.backdropMobile.ifBlank { t.bannerMobile.ifBlank { t.bg } }
+
+/** Año, temporadas o duración y género, en una sola línea. */
+fun datos(t: Title): String = listOfNotNull(
+    t.rating.ifBlank { null }, t.year.takeIf { it.isNotBlank() }?.let { if (t.yearEnd.isNotBlank()) "$it – ${t.yearEnd}" else it },
+    if (t.isSerie) t.seasons.size.takeIf { it > 0 }?.let { n -> L("$n temporada", "$n season") + if (n == 1) "" else "s" } else t.duration.ifBlank { null },
+    t.genres.firstOrNull()
+).joinToString(", ")
+
 fun ts(size: Number, weight: FontWeight = FontWeight.Normal, color: Color = C.fg) =
-    TextStyle(fontFamily = Grotesk, fontWeight = weight, fontSize = size.toFloat().sp, color = color)
+    TextStyle(fontFamily = Sans, fontWeight = weight, fontSize = size.toFloat().sp, color = color)
 
 /* ---------------- íconos (trazos iguales a los del sitio) ---------------- */
 
@@ -168,21 +189,18 @@ fun GlassButton(icon: ImageVector, desc: String, onClick: () -> Unit, modifier: 
 
 @Composable
 fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier.height(32.dp).tap(onClick).clip(RoundedCornerShape(99.dp))
-            .background(if (on) C.accent else Color.White.copy(alpha = .1f)).padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center
-    ) { Text(text, style = ts(12.5f, FontWeight.Bold, if (on) Color.Black else C.fg), maxLines = 1) }
+    Text(text, style = ts(14.5f, FontWeight.Bold, if (on) Color.Black else Color.White), maxLines = 1, modifier = Modifier.tap(onClick, .95f)
+        .background(if (on) Color.White else Color.White.copy(alpha = .13f), RoundedCornerShape(99.dp)).padding(horizontal = 14.dp, vertical = 8.dp))
 }
 
 /* ---------------- imágenes ---------------- */
 
 @Composable
-fun Img(url: String, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, alignment: Alignment = Alignment.Center, crossfade: Boolean = true) {
+fun Img(url: String, modifier: Modifier = Modifier, scale: ContentScale = ContentScale.Crop, alignment: Alignment = Alignment.Center, crossfade: Boolean = true, onReady: (() -> Unit)? = null, onError: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     AsyncImage(
-        model = remember(url) { ImageRequest.Builder(ctx).data(url).crossfade(if (crossfade) 220 else 0).build() },
-        contentDescription = null, contentScale = scale, alignment = alignment, modifier = modifier
+        model = remember(url) { ImageRequest.Builder(ctx).data(if ("image.tmdb.org" in url && url.endsWith(".svg")) url.dropLast(3) + "png" else url).crossfade(if (crossfade) 220 else 0).build() },
+        contentDescription = null, contentScale = scale, alignment = alignment, modifier = modifier, onSuccess = { onReady?.invoke() }, onError = { onError?.invoke() }
     )
 }
 
@@ -207,20 +225,19 @@ fun LocalLogo(modifier: Modifier) {
 /** Logo de la serie, o el nombre si no tiene logo. */
 @Composable
 fun TitleLogo(t: Title, maxW: Dp, maxH: Dp, textSize: Int = 30, align: Alignment = Alignment.BottomCenter) {
-    if (t.logo.isNotBlank()) Img(t.logo, Modifier.width(maxW).height(maxH), scale = ContentScale.Fit, alignment = align)
-    else Text(t.title, style = ts(textSize, FontWeight.Bold, Color.White).copy(
+    // si el logo no carga, va el nombre
+    var mal by remember(t.logo) { mutableStateOf(false) }
+    if (t.logo.isNotBlank() && !mal) Img(t.logo, Modifier.width(maxW).height(maxH), scale = ContentScale.Fit, alignment = align, crossfade = false, onError = { mal = true })
+    else Text(t.title, style = nd(textSize).copy(
         textAlign = if (align == Alignment.BottomStart || align == Alignment.CenterStart || align == Alignment.TopStart) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center
-    ), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(maxW))
+    ), maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(maxW))
 }
 
 @Composable
 fun PosterCard(t: Title, modifier: Modifier = Modifier) {
     Box(modifier.background(C.surface)) {
         if (t.poster.isNotBlank()) Img(t.poster, Modifier.fillMaxSize()) else Placeholder(t, Modifier.fillMaxSize())
-        if (t.isSoon) Text(
-            L("Próximamente", "Coming soon"), style = ts(8, FontWeight.Bold, Color.Black),
-            modifier = Modifier.align(Alignment.TopStart).padding(6.dp).background(C.accent, RoundedCornerShape(99.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
-        )
+        if (t.isSoon) Pronto(Modifier.align(Alignment.TopStart))
     }
 }
 

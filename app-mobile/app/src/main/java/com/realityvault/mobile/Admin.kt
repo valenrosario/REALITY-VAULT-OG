@@ -306,6 +306,7 @@ private fun AdminTitle(id: String, nav: Nav) {
     var saving by remember { mutableStateOf(false) }
     var askLeave by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
+    var importar by remember { mutableStateOf("") }      // "apple" o "tmdb": abre el importador
     val scope = rememberCoroutineScope()
     val isNew = doc.bool("_new")
     val serie = doc.str("type") == "serie"
@@ -343,7 +344,7 @@ private fun AdminTitle(id: String, nav: Nav) {
                 }
             }
             when (tab) {
-                "info" -> item { TitleInfo(doc, isNew) }
+                "info" -> item { TitleInfo(doc, isNew) { importar = it } }
                 "img" -> item { TitleImages(doc) }
                 "video" -> item { TitleVideo(doc, serie) }
                 "temps" -> item { TitleSeasons(doc) }
@@ -362,6 +363,7 @@ private fun AdminTitle(id: String, nav: Nav) {
             Text(if (doc.dirty) "Cambios sin guardar" else if (isNew) "Completá los datos" else "Todo guardado", style = ts(13, FontWeight.Bold, if (doc.dirty) C.accent else C.muted), modifier = Modifier.weight(1f))
             PillButton(if (saving) "Guardando…" else "Guardar", { if (!saving) save() }, Modifier.width(150.dp), icon = null, dark = !doc.dirty && !isNew)
         }
+        if (importar.isNotBlank()) ImportarScreen(doc, importar, nav) { importar = "" }
         if (askLeave) AConfirm("¿Salir sin guardar?", "Los cambios que hiciste se pierden.", "Salir", { askLeave = false; doc.dirty = false; nav.back() }, { askLeave = false })
         if (askDelete) AConfirm("¿Eliminar “${doc.str("title")}”?", "Se borra de la web, la TV y el celular. No se puede deshacer.", "Eliminar", {
             askDelete = false
@@ -371,8 +373,14 @@ private fun AdminTitle(id: String, nav: Nav) {
 }
 
 @Composable
-private fun TitleInfo(doc: Doc, isNew: Boolean) {
+private fun TitleInfo(doc: Doc, isNew: Boolean, importar: (String) -> Unit) {
     val o = doc.o
+    ACard("Importar", "Trae los textos, las imágenes, el reparto y los capítulos. Elegís qué traer antes de importar.") {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AButton("Apple TV", { importar("apple") }, Modifier.weight(1f))
+            AButton("TMDB", { importar("tmdb") }, Modifier.weight(1f))
+        }
+    }
     ACard {
         AToggle("Publicado", if (doc.str("status") == "borrador") "Ahora es un borrador: solo lo ves vos" else "Visible para todos", doc.str("status") != "borrador") { doc.set("status", if (it) "publicado" else "borrador") }
         AToggle("Destacado", "Aparece en la portada si no hay banners", doc.bool("featured")) { doc.set("featured", it) }

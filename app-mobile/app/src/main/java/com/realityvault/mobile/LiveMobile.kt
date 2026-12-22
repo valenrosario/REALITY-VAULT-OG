@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -27,7 +26,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -69,20 +67,15 @@ fun LiveGuideScreen(nav: Nav) {
     LaunchedEffect(Unit) { while (true) { Store.refreshLive(); delay(60_000) } }
     var note by remember { mutableStateOf("") }
     LaunchedEffect(note) { if (note.isNotBlank()) { delay(3000); note = "" } }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2A1430), Color(0xFF141120), Color.Black)))) {
+    Box(Modifier.fillMaxSize().background(Noche)) {
         LazyColumn(
             Modifier.fillMaxSize(), state = nav.memory.list("live"),
-            contentPadding = PaddingValues(top = 0.dp, bottom = 140.dp), verticalArrangement = Arrangement.spacedBy(22.dp)
+            contentPadding = PaddingValues(bottom = barPad), verticalArrangement = Arrangement.spacedBy(30.dp)
         ) {
             item(key = "head") {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(L("En vivo", "Live"), style = ts(30, FontWeight.Bold, Color.White))
-                        Text(L("Como la tele: no se pausa ni se adelanta", "Just like TV: no pausing or fast-forwarding"), style = ts(13, color = Color.White.copy(alpha = .6f)))
-                    }
-                    Box(Modifier.background(Color.White.copy(alpha = .1f), RoundedCornerShape(99.dp)).padding(horizontal = 14.dp, vertical = 7.dp)) {
-                        Text(hhmm(now), style = ts(14, FontWeight.Bold, Color.White))
-                    }
+                Row(Modifier.fillMaxWidth().padding(start = Lado, end = Lado, top = topPad + 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(L("En vivo", "Live"), style = nd(32), modifier = Modifier.weight(1f))
+                    Text(hhmm(now), style = ts(16, FontWeight.Bold, Suave))
                 }
             }
             if (chans.isEmpty()) item(key = "empty") {
@@ -94,7 +87,7 @@ fun LiveGuideScreen(nav: Nav) {
                 ChannelCard(ch, now, onWatch = {
                     val target = Screen.LiveTv(ch.id)
                     if (Store.session == null) nav.go(Screen.Login(target)) else nav.go(target)
-                }, onFuture = { s -> note = L("Se emite a las ${hhmm(s)} · en vivo no se puede adelantar", "Airs at ${hhmm(s)} · you can't fast-forward live TV") })
+                }, onFuture = { s -> note = L("Se emite a las ${hhmm(s)}. En vivo no se puede adelantar", "Airs at ${hhmm(s)}. You can't fast-forward live TV") })
             }
         }
         AnimatedVisibility(note.isNotBlank(), Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp), enter = fadeIn(), exit = fadeOut()) {
@@ -111,43 +104,36 @@ private fun ChannelCard(ch: LiveChannel, now: Long, onWatch: () -> Unit, onFutur
     val blocks = remember(sc, now / 60_000) { blocksBetween(sc, ch, now, now + 6 * 3600_000L) }
     val cur = curOrNext(blocks, now).first
     Column(Modifier.fillMaxWidth()) {
-        // canal: logo / nombre y número
-        Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (ch.logo.isNotBlank()) Img(ch.logo, Modifier.height(26.dp).widthIn(max = 120.dp), scale = ContentScale.Fit, alignment = Alignment.CenterStart)
-            else Text(ch.name, style = ts(17, FontWeight.Bold, Color.White))
-            Text(L("  ·  Canal ${ch.number}", "  ·  Channel ${ch.number}"), style = ts(13, color = Color.White.copy(alpha = .55f)))
-        }
-        // lo que va ahora: imagen grande con el progreso
-        Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1E1A26)).tap(onWatch, .97f)) {
+        // lo que va ahora: imagen grande, y abajo el canal, el programa y cuánto falta
+        Box(Modifier.padding(horizontal = Lado).fillMaxWidth().aspectRatio(16f / 9f).tap(onWatch, .98f).clip(RoundedCornerShape(14.dp)).background(Color(0xFF1B1B21))) {
             val th = ch.guideImage.ifBlank { cur?.first?.item?.let { itemThumb(it) } ?: "" }
-            if (th.isNotBlank()) Img(th, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Transparent, 1f to Color.Black.copy(alpha = .88f))))
-            Box(Modifier.align(Alignment.TopStart).padding(12.dp).background(LivePink, RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                Text(L("● EN VIVO", "● LIVE"), style = ts(11, FontWeight.Bold, Color.White))
+            if (th.isNotBlank()) Img(th, Modifier.fillMaxSize()) else Text(ch.name, style = nd(26), modifier = Modifier.align(Alignment.Center).padding(20.dp))
+            Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(L("EN VIVO", "LIVE"), style = ts(11.5f, FontWeight.Bold, Color.White), modifier = Modifier.background(LivePink, RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+                Text(L("Canal ${ch.number}", "Channel ${ch.number}"), style = ts(11.5f, FontWeight.Bold, Color.White), modifier = Modifier.background(Color.Black.copy(alpha = .62f), RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
             }
-            Box(Modifier.align(Alignment.Center).size(58.dp).background(Color.Black.copy(alpha = .35f), CircleShape).border(1.5.dp, Color.White.copy(alpha = .7f), CircleShape), contentAlignment = Alignment.Center) {
-                Text("▶", style = ts(22, color = Color.White))
-            }
-            if (cur != null) Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
-                val mins = ((cur.third - now) / 60_000L).coerceAtLeast(1)
-                Text(itemTitle(cur.first.item), style = ts(19, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(L("${itemSub(cur.first.item)} · quedan $mins min", "${itemSub(cur.first.item)} · $mins min left"), style = ts(12.5f, color = Color.White.copy(alpha = .75f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val p = ((now - cur.second).toFloat() / (cur.third - cur.second)).coerceIn(0f, 1f)
-                Box(Modifier.padding(top = 9.dp).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .22f), RoundedCornerShape(9.dp))) {
-                    Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(LivePink, RoundedCornerShape(9.dp)))
+            if (cur != null) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .55f)))).padding(start = 12.dp, end = 12.dp, top = 26.dp, bottom = 11.dp)) { Barrita((now - cur.second).toFloat() / (cur.third - cur.second)) }
+        }
+        Row(Modifier.padding(start = Lado, end = Lado, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(ch.name, style = ts(18.5f, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (cur != null) {
+                    val mins = ((cur.third - now) / 60_000L).coerceAtLeast(1)
+                    Text(listOf(itemTitle(cur.first.item).takeIf { it != ch.name }, itemSub(cur.first.item)).filterNotNull().filter { it.isNotBlank() }.joinToString(", "), style = ts(14.5f, color = Suave), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    val falta = if (mins >= 60) "${mins / 60} h ${mins % 60} min" else "$mins min"
+                    Text(L("Quedan $falta", "$falta left"), style = ts(13, color = Color.White.copy(alpha = .5f)), modifier = Modifier.padding(top = 2.dp))
                 }
             }
+            BotonVer(L("Ver", "Watch"), Modifier.padding(start = 12.dp), alto = 44.dp, ok = onWatch)
         }
         // lo que sigue (se puede ver la programación, pero no adelantar)
         val next = blocks.filter { it.second >= (cur?.third ?: now) - 1000 }.take(10)
-        if (next.isNotEmpty()) LazyRow(
-            Modifier.padding(top = 10.dp), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(next, key = { "${it.second}" }) { (b, s, e) ->
-                Column(Modifier.width(170.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = .06f)).tap({ onFuture(s) }, .97f).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Text("${hhmm(s)} – ${hhmm(e)}", style = ts(11, FontWeight.Bold, Color.White.copy(alpha = .55f)))
-                    Text(itemTitle(b.item), style = ts(14, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
-                    Text(itemSub(b.item), style = ts(11.5f, color = Color.White.copy(alpha = .55f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (next.isNotEmpty()) LazyRow(Modifier.padding(top = 14.dp), contentPadding = PaddingValues(horizontal = Lado), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            items(next, key = { "${it.second}" }) { (b, s, _) ->
+                Column(Modifier.width(150.dp).tap({ onFuture(s) }, .97f)) {
+                    Text(hhmm(s), style = ts(13, FontWeight.Bold, Color.White.copy(alpha = .5f)))
+                    Text(itemTitle(b.item), style = ts(14, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    Text(itemSub(b.item), style = ts(12.5f, color = Color.White.copy(alpha = .5f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

@@ -1,200 +1,143 @@
 package com.realityvault.mobile
 
-import com.realityvault.tv.L
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import coil.imageLoader
-import coil.request.ImageRequest
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
+import com.realityvault.tv.R
 import com.realityvault.tv.Store
-import com.realityvault.tv.isHttp
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Calendar
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.sin
 
 /*
- * Intro al abrir la app ("muro que se apaga"):
- *  1. la pantalla se llena con los pósters reales del catálogo;
- *  2. aparece la estrella del logo en su lugar y los pósters se dan vuelta y desaparecen
- *     en onda, desde la estrella hacia afuera;
- *  3. la estrella se achica y desde ella se abre el logo en círculo; abajo aparece la frase.
- * Todo corre con un solo reloj leído en la etapa de dibujo (graphicsLayer / drawWithContent),
- * así no recompone nada cuadro a cuadro y va fluido en la tele.
+ * Al abrir la app (menos de 2 segundos con el catálogo ya guardado):
+ *  1. aparece la estrella del logo y desde ella se abre "Reality VAULT", chico y al centro;
+ *  2. la estrella se vuelve una ventana: crece hasta llenar la pantalla y del otro lado ya está el inicio;
+ *  3. mientras tanto el logo viaja a su lugar de siempre, arriba al centro.
+ * El inicio se arma por detrás durante la intro, así no hay ningún corte ni espera al final.
  */
 
-private const val END_MS = 4200L
-private val easeOut = CubicBezierEasing(.2f, .7f, .2f, 1f)
-private val easeIn = CubicBezierEasing(.5f, 0f, .75f, 0f)
-private val easeInOut = CubicBezierEasing(.6f, 0f, .2f, 1f)
-private val LogoYellow = Color(0xFFE7F409)
+private val outE = CubicBezierEasing(.16f, 1f, .3f, 1f)
+private val ioE = CubicBezierEasing(.7f, 0f, .2f, 1f)
+private val openE = CubicBezierEasing(.45f, 0f, .35f, 1f)
+private fun c01(v: Float) = v.coerceIn(0f, 1f)
+private const val LOGO_MS = 760f
+private const val OPEN_MS = 940f
+private val LOGO_W = 212.dp
+private const val RATIO = 137f / 900f
+// centro y radio de la estrella dentro del logo
+private const val SX = .6578f
+private const val SY = .453f
+private const val SR = .0238f
+private val StarYellow = Color(0xFFF0F20C)
 
-private fun clamp01(v: Float) = v.coerceIn(0f, 1f)
+object Intro {
+    /** 0 = tapado, 1 = la app a la vista. Las pantallas lo usan para entrar junto con la estrella. */
+    var open by mutableFloatStateOf(0f)
+    var done by mutableStateOf(false)
+    /** La foto de la portada ya está dibujada: se puede abrir. */
+    var lista = false
+}
+
+/** Navidad y Año Nuevo: nieva apenas sobre la intro. */
+private fun snowSeason(): Boolean { val c = Calendar.getInstance(); val m = c.get(Calendar.MONTH); return m == Calendar.DECEMBER || (m == Calendar.JANUARY && c.get(Calendar.DAY_OF_MONTH) <= 6) }
 
 @Composable
-fun SplashScreen(nav: Nav) {
-    // en Navidad va la intro de puntos con fuegos artificiales; el resto del año, la de siempre
-    if (isXmasSeason()) { XmasIntro { nav.section(if (Store.session != null) Screen.Home else Screen.Login(required = true)) }; return }
-    val ctx = LocalContext.current
-    var posters by remember { mutableStateOf<List<String>>(emptyList()) }
-    var start by remember { mutableLongStateOf(0L) }       // 0 = todavía no arrancó
-    val clock = remember { mutableLongStateOf(0L) }          // ms desde que arrancó
-
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val W = maxWidth; val H = maxHeight
-        // En el celular el muro lleva menos columnas y el logo ocupa casi todo el ancho; el resto es igual que en la TV.
-        val COLS = if (W < 600.dp) 4 else 7
-        val LOGO_W: Dp = if (W < 600.dp) W * 0.80f else 420.dp
-        val LOGO_H = LOGO_W * (137f / 900f)
-        val gap = W * (if (COLS == 4) 0.02f else 0.012f)
-        val pw = (W - gap * (COLS + 1)) / COLS
-        val ph = pw * 1.5f
-        val rows = ((H / (ph + gap)).toInt()) + 2
-        val count = COLS * rows
-        // centro de la estrella dentro del logo (el logo va centrado en la pantalla)
-        val sx = W / 2 + LOGO_W * (0.658f - 0.5f)
-        val sy = H / 2 + LOGO_H * (0.438f - 0.5f)
-
-        LaunchedEffect(Unit) {
-            // primera vez sin catálogo guardado: espera un poquito a que llegue
-            val t0 = System.currentTimeMillis()
-            while (Store.published().none { isHttp(it.poster) } && System.currentTimeMillis() - t0 < 1500) delay(50)
-            val list = Store.published().map { it.poster }.filter { isHttp(it) }.distinct().shuffled()
-            posters = list
-            // precarga los pósters (máximo ~0,9 s) para que el muro aparezca ya lleno
-            if (list.isNotEmpty()) withTimeoutOrNull(900) {
-                coroutineScope {
-                    (0 until minOf(count, list.size)).map { i ->
-                        async { runCatching { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(list[i]).build()) } }
-                    }.awaitAll()
-                }
+fun IntroGate(nav: Nav, content: @Composable () -> Unit) {
+    val ms = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        if (Intro.done) return@LaunchedEffect
+        // el catálogo guardado se lee en el acto; la primera vez se espera un poco a que llegue
+        val t0 = withFrameMillis { it }
+        var gone = false; var openAt = -1L
+        while (Intro.open < 1f) withFrameMillis { now ->
+            val e = now - t0; ms.floatValue = e.toFloat()
+            if (!gone && nav.top == Screen.Splash && (Store.loaded || e > 1500)) { gone = true; nav.section(if (Store.session != null) Screen.Home else Screen.Login(required = true)) }
+            val ready = nav.top != Screen.Splash && (nav.top is Screen.Login || Intro.lista || e > 2600)
+            if (openAt < 0 && ready && e >= LOGO_MS) openAt = now
+            if (openAt >= 0) Intro.open = c01((now - openAt) / OPEN_MS)
+        }
+        Intro.done = true
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Box(Modifier.fillMaxSize().drawWithContent {
+            if (Intro.done) { drawContent(); return@drawWithContent }
+            val p = Intro.open; if (p <= 0f) return@drawWithContent
+            val lw = LOGO_W.toPx(); val ctr = Offset(size.width / 2 + lw * (SX - .5f), size.height / 2 + lw * RATIO * (SY - .5f))
+            val far = hypot(max(ctr.x, size.width - ctr.x), max(ctr.y, size.height - ctr.y)) / .4f
+            val k = openE.transform(p); val r0 = lw * SR
+            val r = r0 * (far / r0).pow(k)   // crece siempre al mismo ritmo, como si te acercaras
+            clipPath(star(ctr, r, 24f * k)) {
+                this@drawWithContent.drawContent()
+                val y = 1f - c01((p - .22f) / .4f); if (y > 0f) drawRect(StarYellow, alpha = y)   // el amarillo se derrite sobre el inicio
             }
-            start = withFrameMillis { it }
-            while (clock.longValue < END_MS) withFrameMillis { clock.longValue = it - start }
-            nav.section(if (Store.session != null) Screen.Home else Screen.Login(required = true))
-        }
-
-        // --- muro de pósters ---
-        if (posters.isNotEmpty()) {
-            for (i in 0 until count) {
-                val r = i / COLS; val c = i % COLS
-                val x = gap + (pw + gap) * c
-                val y = gap + (ph + gap) * r - ph * 0.35f
-                val d = hypot((x + pw / 2 - sx).value, (y + ph / 2 - sy).value) / W.value
-                val inDelay = ((i * 7919) % 300).toFloat()
-                val outAt = 1000f + d * 1250f
-                Box(
-                    Modifier.offset(x, y).size(pw, ph)
-                        .graphicsLayer {
-                            val e = clock.longValue.toFloat()
-                            val a = easeOut.transform(clamp01((e - inDelay) / 500f))
-                            val f = easeIn.transform(clamp01((e - outAt) / 520f))
-                            alpha = a * (1f - f)
-                            rotationY = 90f * f
-                            val s = (0.9f + 0.1f * a) * (1f - 0.15f * f)
-                            scaleX = s; scaleY = s
-                            cameraDistance = 14f * density
-                        }
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Color(0xFF15131A))
-                        .drawWithContent {
-                            drawContent()
-                            val e = clock.longValue.toFloat()
-                            val f = clamp01((e - outAt) / 520f)
-                            if (f > 0f) drawRect(Color.Black.copy(alpha = 0.7f * f))
-                        }
-                ) { Img(posters[i % posters.size], Modifier.fillMaxSize(), crossfade = false) }
-            }
-        }
-
-        // --- logo que se abre en círculo desde la estrella ---
-        Box(
-            Modifier.offset(W / 2 - LOGO_W / 2, H / 2 - LOGO_H / 2).size(LOGO_W, LOGO_H)
-                .drawWithContent {
-                    val e = clock.longValue.toFloat()
-                    val p = easeInOut.transform(clamp01((e - 1800f) / 1250f))
-                    if (p <= 0f) return@drawWithContent
-                    val cx = size.width * 0.658f; val cy = size.height * 0.438f
-                    val maxR = hypot(max(cx, size.width - cx), max(cy, size.height - cy)) * 1.05f
-                    val path = Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(cx, cy), maxR * p)) }
-                    clipPath(path) { this@drawWithContent.drawContent() }
-                }
-        ) { LocalLogo(Modifier.fillMaxSize()) }
-
-        // --- estrella ---
-        val starSize = LOGO_W * 0.145f
-        Canvas(
-            Modifier.offset(sx - starSize, sy - starSize).size(starSize * 2)
-                .graphicsLayer {
-                    val e = clock.longValue.toFloat()
-                    val e1 = e - 600f
-                    val p = easeOut.transform(clamp01(e1 / 1000f))
-                    val q = clamp01((e - 1900f) / 550f)
-                    alpha = clamp01(e1 / 225f) * (1f - q)
-                    val s = (0.1f + 0.9f * p) * (1f - 0.52f * q)
-                    scaleX = s; scaleY = s
-                    rotationZ = -120f * (1f - p)
-                }
-        ) {
-            val ctr = Offset(size.width / 2, size.height / 2)
-            drawCircle(Brush.radialGradient(listOf(LogoYellow.copy(alpha = .45f), Color.Transparent), ctr, size.minDimension / 2), size.minDimension / 2, ctr)
-            drawPath(starPath(ctr, size.minDimension / 4f), LogoYellow)
-        }
-
-        // --- frase ---
-        Text(
-            L("TU UNIVERSO DE SERIES Y PELÍCULAS", "YOUR UNIVERSE OF SERIES AND MOVIES"),
-            style = ts(if (COLS == 4) 11 else 15, FontWeight.Light, C.muted).copy(textAlign = TextAlign.Center, letterSpacing = androidx.compose.ui.unit.TextUnit(if (COLS == 4) 2.6f else 4f, androidx.compose.ui.unit.TextUnitType.Sp)),
-            modifier = Modifier.offset(0.dp, H / 2 + LOGO_H / 2 + 26.dp).size(W, 30.dp)
-                .graphicsLayer { alpha = clamp01((clock.longValue - 2650f) / 750f) }
-        )
+        }) { if (nav.top != Screen.Splash) content() }
+        if (!Intro.done) IntroLogo(nav) { ms.floatValue }
     }
 }
 
-/** Estrella de 5 puntas centrada en [c] con radio exterior [r]. */
-private fun starPath(c: Offset, r: Float): Path = Path().apply {
-    val inner = r * 0.45f
+@Composable
+private fun IntroLogo(nav: Nav, ms: () -> Float) {
+    val logo = painterResource(R.drawable.site_logo_w)
+    val flakes = remember { if (snowSeason()) java.util.Random(7).let { r -> List(54) { floatArrayOf(r.nextFloat(), r.nextFloat(), .5f + r.nextFloat(), r.nextFloat() * 6f) } } else emptyList() }
+    // si detrás está el inicio de sesión, el logo se va en vez de viajar
+    val arriba = topPad
+    val toHome = nav.top !is Screen.Login && !Store.locked
+    Canvas(Modifier.fillMaxSize()) {
+        val e = ms(); val p = Intro.open; val k = ioE.transform(p)
+        val a = outE.transform(c01(e / 420f))          // la estrella
+        val b = outE.transform(c01((e - 170f) / 640f)) // las letras
+        flakes.forEach { f ->
+            val y = (f[1] + e / 1000f * .13f * f[2]) % 1f; val x = f[0] + .012f * sin(e / 700f * f[2] + f[3])
+            drawCircle(Color.White.copy(alpha = .55f * c01(e / 500f) * (1f - k)), 1.6.dp.toPx() * f[2], Offset(x * size.width, y * size.height))
+        }
+        // del centro a la esquina donde queda en el inicio
+        val w0 = LOGO_W.toPx(); val w1 = 19.dp.toPx() / RATIO
+        val w = w0 + (w1 - w0) * k; val h = w * RATIO
+        val x = (size.width - w0) / 2 + ((size.width - w1) / 2 - (size.width - w0) / 2) * k
+        val y = (size.height - w0 * RATIO) / 2 + ((arriba + 12.dp).toPx() - (size.height - w0 * RATIO) / 2) * k
+        if (b > 0f) clipRect(x + w * SX * (1 - b), 0f, x + w * (SX + (1 - SX) * b), size.height) {
+            translate(x, y) { with(logo) { draw(androidx.compose.ui.geometry.Size(w, h), alpha = c01(b * 1.4f) * (if (toHome) 1f else 1f - k)) } }
+        }
+        if (p <= 0f) {
+            val s = 1f + 2.6f * (1 - a)
+            val beat = if (e > LOGO_MS + 250) .07f * sin((e - LOGO_MS - 250) / 170f) else 0f   // si falta cargar, late
+            drawPath(star(Offset(x + w * SX, y + h * SY), w * SR * (s + beat), -70f * (1 - a)), StarYellow, alpha = a)
+        }
+    }
+}
+
+private inline fun androidx.compose.ui.graphics.drawscope.DrawScope.translate(x: Float, y: Float, f: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) {
+    drawContext.transform.translate(x, y); f(); drawContext.transform.translate(-x, -y)
+}
+
+/** Estrella de 5 puntas centrada en [c], de radio [r], girada [deg] grados. */
+fun star(c: Offset, r: Float, deg: Float = 0f): Path = Path().apply {
     for (k in 0 until 10) {
-        val rad = if (k % 2 == 0) r else inner
-        val ang = Math.toRadians((-90 + k * 36).toDouble())
-        val px = c.x + (rad * cos(ang)).toFloat(); val py = c.y + (rad * sin(ang)).toFloat()
+        val rad = if (k % 2 == 0) r else r * .4f; val g = Math.toRadians((-90 + k * 36 + deg).toDouble())
+        val px = c.x + (rad * cos(g)).toFloat(); val py = c.y + (rad * sin(g)).toFloat()
         if (k == 0) moveTo(px, py) else lineTo(px, py)
     }
     close()
 }
 
+/** Espera corta: la estrella del logo latiendo, en vez del círculo de Android. */
+@Composable
+fun StarWait(modifier: Modifier = Modifier) {
+    val t = rememberInfiniteTransition(label = "sw")
+    val v by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100, easing = CubicBezierEasing(.6f, 0f, .3f, 1f))), label = "v")
+    Canvas(modifier.size(44.dp)) { drawPath(star(center, size.minDimension * (.3f + .14f * sin(v * Math.PI).toFloat()), 72f * v), Color.White, alpha = .65f + .35f * sin(v * Math.PI).toFloat()) }
+}

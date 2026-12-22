@@ -1,74 +1,42 @@
 package com.realityvault.mobile
 
 import com.realityvault.tv.L
-import androidx.compose.foundation.layout.requiredHeight
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,8 +50,6 @@ import com.realityvault.tv.LiveCard
 import com.realityvault.tv.liveCard
 import com.realityvault.tv.Store
 import com.realityvault.tv.Title
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /* ---------------- datos del inicio (mismo criterio que la TV y la web) ---------------- */
 
@@ -198,283 +164,6 @@ private fun tabRows(tab: String): List<RowSpec> {
 
 /* ---------------- pantalla de inicio (diseño tipo discovery+) ---------------- */
 
-/** Pestañas de arriba: "Para vos" + Series, Películas y los géneros con más títulos. */
-private fun homeTabs(): List<String> =
-    listOf(L("Para vos", "For you"), "Series", L("Películas", "Movies")) + Store.published().flatMap { it.genres }.groupingBy { it }.eachCount()
-        .entries.sortedByDescending { it.value }.take(8).map { it.key }
-
-/** Logo a la izquierda; transmitir, novedades y perfil a la derecha. */
-@Composable
-private fun TopIcons(nav: Nav) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        LocalLogo(Modifier.height(28.dp).width(150.dp))
-        Box(Modifier.padding(start = 8.dp).background(Color.White.copy(alpha = .16f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-            Text("BETA", style = ts(9, FontWeight.Bold, Color.White.copy(alpha = .85f)).copy(letterSpacing = 1.sp))
-        }
-        Spacer(Modifier.weight(1f))
-        CastButton(42.dp, 25.dp)
-        Spacer(Modifier.width(6.dp))
-        BellButton(nav, 42.dp, 25.dp)
-        Spacer(Modifier.width(10.dp))
-        AvatarButton(nav)
-    }
-}
-
-/**
- * Categorías de arriba: barra translúcida con un óvalo amarillo que se desliza hasta la activa
- * (transición "Tabs sliding" de transitions.dev: 250 ms, cubic-bezier(.22, 1, .36, 1); el óvalo toma
- * posición y ancho de la pestaña elegida).
- */
-private val springLead = androidx.compose.animation.core.spring<Float>(dampingRatio = .72f, stiffness = 520f)
-private val springTrail = androidx.compose.animation.core.spring<Float>(dampingRatio = .82f, stiffness = 250f)
-
-/* El inicio se vuelve a armar entero al cambiar de categoría (y la barra fija de arriba es otra copia),
-   así que el óvalo no puede vivir adentro de Tabs: se reiniciaba y saltaba sin animarse. Vive en el inicio
-   y todas las copias de la barra lo comparten. */
-class TabsPill {
-    val pl = androidx.compose.animation.core.Animatable(0f)
-    val pr = androidx.compose.animation.core.Animatable(0f)
-    var placed by mutableStateOf(false)
-    var at: Pair<Int, Int>? = null
-    val scroll = androidx.compose.foundation.ScrollState(0)
-}
-val LocalTabsPill = androidx.compose.runtime.staticCompositionLocalOf { TabsPill() }
-
-/** El inicio grabado en vivo (lo que se ve a través del vidrio de las categorías). */
-val LocalHomeGlass = androidx.compose.runtime.staticCompositionLocalOf<GlassBackdrop?> { null }
-
-@Composable
-private fun Tabs(tabs: List<String>, selected: String, onSelect: (String) -> Unit) {
-    val st = LocalTabsPill.current
-    val scroll = st.scroll
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val pos = remember { androidx.compose.runtime.mutableStateMapOf<String, Pair<Int, Int>>() }   // izquierda y ancho en px
-    val sel = pos[selected]
-    val ease = androidx.compose.animation.core.CubicBezierEasing(.22f, 1f, .36f, 1f)
-    // movimiento tipo Apple: cada borde del óvalo es un resorte; el de adelante sale firme y el de atrás lo
-    // sigue más blando, así se estira en el camino, rebota apenas y se vuelve a cerrar (como el toggle de iOS)
-    val pl = st.pl
-    val pr = st.pr
-    val placed = st.placed
-    LaunchedEffect(sel) {
-        val (l, w) = sel ?: return@LaunchedEffect
-        if (st.at == sel) return@LaunchedEffect   // otra copia de la barra ya lo está moviendo ahí
-        st.at = sel
-        if (!st.placed) { pl.snapTo(l.toFloat()); pr.snapTo((l + w).toFloat()); st.placed = true }   // primera vez: sin animación
-        else {
-            val right = l > pl.value
-            launch { pl.animateTo(l.toFloat(), if (right) springTrail else springLead) }
-            launch { pr.animateTo((l + w).toFloat(), if (right) springLead else springTrail) }
-        }
-        scroll.animateScrollTo((l - with(density) { 56.dp.toPx() }).toInt().coerceAtLeast(0), tween(300, easing = ease))
-    }
-    val glass = LocalHomeGlass.current
-    val liquid = GLASS_OK && glass != null
-    var contentW by remember { mutableStateOf(0) }   // ancho de la barra entera (px), aunque se salga de la pantalla
-    Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.Center) {
-    if (liquid) {
-        // vidrio líquido: la barra es una lente sobre la portada y la categoría elegida, una gota de vidrio amarillo
-        val m = 18f
-        LiquidGlass(
-            glass!!, Modifier.fillMaxWidth().requiredHeight((42 + m * 2).dp), margin = m.dp, radius = 21.dp,
-            thumb = {
-                val d = density.density; val x0 = 20f - scroll.value / d + 3f
-                val l = if (placed) pl.value else (sel?.first ?: 0).toFloat(); val r = if (placed) pr.value else ((sel?.first ?: 0) + (sel?.second ?: 0)).toFloat()
-                androidx.compose.ui.geometry.Rect(x0 + l / d, m + 3f, x0 + r / d, m + 39f)
-            },
-            thumbRadius = 18.dp, thumbAlpha = { if (sel != null) 1f else 0f },
-            bar = { val d = density.density; val x0 = 20f - scroll.value / d; androidx.compose.ui.geometry.Rect(x0, m, x0 + contentW / d, m + 42f) },
-            scale = .62f, thumbTint = Color(0xFFEDEE3B).copy(alpha = .93f), blur = 5.dp
-        )
-    }
-    Box(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 20.dp)) {
-        Box(Modifier.onGloballyPositioned { contentW = it.size.width }.clip(RoundedCornerShape(99.dp)).then(if (liquid) Modifier else Modifier.background(Color.White.copy(alpha = .12f))).padding(3.dp)) {
-            // hasta que arranque la animación, el óvalo se dibuja directo sobre la pestaña activa
-            if (sel != null && !liquid) Box(
-                Modifier.offset { androidx.compose.ui.unit.IntOffset((if (placed) pl.value else sel.first.toFloat()).toInt(), 0) }.width(with(density) { (if (placed) (pr.value - pl.value).coerceAtLeast(0f) else sel.second.toFloat()).toDp() }).height(36.dp)
-                    .background(Color(0xFFEDEE3B), RoundedCornerShape(99.dp))
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                tabs.forEach { tab ->
-                    val on = tab == selected
-                    val c by androidx.compose.animation.animateColorAsState(if (on) Color(0xFF0C0C0C) else Color.White.copy(alpha = if (liquid) .9f else .78f), tween(250, easing = ease), label = "tabC")
-                    Box(
-                        Modifier.height(36.dp).onGloballyPositioned { pos[tab] = it.positionInParent().x.toInt() to it.size.width }
-                            .clip(RoundedCornerShape(99.dp)).tap({ onSelect(tab) }, .95f).padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text(tab, style = ts(15, FontWeight.Bold, c), maxLines = 1) }
-                }
-            }
-        }
-    }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun HomeScreen(nav: Nav) {
-    if (!Store.loaded) { Loading(); return }
-    val tabs = homeTabs()
-    var tab by remember { mutableStateOf(nav.memory.text["homeTab"]?.takeIf { it in tabs } ?: L("Para vos", "For you")) }
-    // con un canal en la portada, cada minuto se actualiza lo que está al aire
-    var tick by remember { mutableStateOf(0) }
-    val hasLive = Store.banners.any { it.channelId.isNotBlank() }
-    LaunchedEffect(hasLive) { while (hasLive) { delay(60_000); tick++ } }
-    val all = remember(tab, Store.titles, Store.banners, Store.live, tick) { slides(tab == L("Para vos", "For you"), tabMatch(tab)) }
-    val rows = remember(tab, Store.titles, Store.myList, Store.progress, Store.colls, Store.top10, Store.featRows) { homeRows(tab) }
-    if (Store.published().isEmpty()) { Empty(L("Todavía no hay títulos publicados.", "No titles published yet.")); return }
-    val pillState = remember { TabsPill() }
-    val listState = nav.memory.list("home")
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val scope = rememberCoroutineScope()
-    val pick: (String) -> Unit = { tb -> if (tb != tab) { tab = tb; nav.memory.text["homeTab"] = tb; scope.launch { listState.scrollToItem(0) } } }
-
-    val homeGlass = rememberGlassBackdrop()
-    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    androidx.compose.runtime.CompositionLocalProvider(LocalTabsPill provides pillState, LocalHomeGlass provides homeGlass) {
-    Box(Modifier.fillMaxSize()) {
-        // la lista se "graba" para que el vidrio de las categorías la muestre por detrás
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(if (GLASS_OK) Modifier.glassSource(homeGlass) else Modifier), contentPadding = PaddingValues(bottom = bottom + 96.dp)) {
-            item(key = "hero-$tab") {
-                if (all.isNotEmpty()) Hero(all, nav)
-                else Spacer(Modifier.height(topInset + 112.dp))
-            }
-            items(rows, key = { "$tab-" + it.key }) { r -> RowSection(r, nav, tab) }
-        }
-        // al bajar, un velo oscuro arriba para que el logo, los íconos y las categorías se sigan leyendo
-        val pinned by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 120 } }
-        AnimatedVisibility(pinned, enter = fadeIn(tween(220)), exit = fadeOut(tween(180))) {
-            Box(Modifier.fillMaxWidth().height(topInset + 150.dp).background(Brush.verticalGradient(
-                0f to C.bg.copy(alpha = .96f), .55f to C.bg.copy(alpha = if (GLASS_OK) .78f else .94f), .82f to C.bg.copy(alpha = if (GLASS_OK) .3f else .6f), 1f to Color.Transparent
-            )))
-        }
-        // logo, íconos y categorías: siempre arriba, fijos (las categorías son de vidrio y dejan ver lo que pasa por detrás)
-        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 10.dp)) {
-            TopIcons(nav); Spacer(Modifier.height(10.dp)); Tabs(tabs, tab, pick)
-        }
-    }
-    }
-}
-
-/** Un canal en vivo en la portada: la foto de lo que está al aire, la etiqueta EN VIVO y el logo del canal. */
-@Composable
-private fun LiveSlide(slide: Slide, c: LiveCard, nav: Nav, logoW: androidx.compose.ui.unit.Dp) {
-    val plain = c.plain && slide.image == c.ch.guideImage   // la miniatura ya trae el logo: se muestra entera
-    Box(Modifier.fillMaxSize().background(Color.Black).tap({ val to = Screen.LiveTv(c.ch.id); if (Store.session == null) nav.go(Screen.Login(to)) else nav.go(to) }, 1f)) {
-        if (plain) Img(slide.image, Modifier.align(androidx.compose.ui.BiasAlignment(0f, -.05f)).fillMaxWidth().aspectRatio(16f / 9f), crossfade = false)
-        else if (slide.image.isNotBlank()) Img(slide.image, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, crossfade = false)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .55f), .2f to Color.Transparent, .5f to Color.Transparent, .74f to C.bg.copy(alpha = .55f), .9f to C.bg.copy(alpha = .94f), 1f to C.bg)))
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 26.dp, end = 26.dp, bottom = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(L("●  EN VIVO", "●  LIVE"), style = ts(12, FontWeight.Bold, Color.White), modifier = Modifier.padding(bottom = 14.dp).background(Color(0xFFFF2E93), RoundedCornerShape(99.dp)).padding(horizontal = 12.dp, vertical = 5.dp))
-            if (slide.headline.isNotBlank() || (!plain && c.ch.logo.isBlank())) Text(slide.headline.ifBlank { c.ch.name }, style = ts(34, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center, lineHeight = 36.sp), maxLines = 2)
-            else if (!plain) Img(c.ch.logo, Modifier.width(logoW).height(104.dp), scale = androidx.compose.ui.layout.ContentScale.Fit, alignment = Alignment.BottomCenter)
-            if (slide.text.isNotBlank()) Text(slide.text, style = ts(16, color = Color.White.copy(alpha = .93f)).copy(textAlign = TextAlign.Center, lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 14.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun Hero(all: List<Slide>, nav: Nav) {
-    val cfg = LocalConfiguration.current
-    val h = minOf(cfg.screenWidthDp * 1.78f, cfg.screenHeightDp * 0.82f).dp
-    val pager = rememberPagerState { all.size }
-    // pasa solo cada 7 s; si la persona lo está arrastrando, espera
-    LaunchedEffect(pager.currentPage, pager.isScrollInProgress, all.size) {
-        if (all.size > 1 && !pager.isScrollInProgress) { delay(7000); pager.animateScrollToPage((pager.currentPage + 1) % all.size) }
-    }
-    Box(Modifier.fillMaxWidth().height(h)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { i ->
-            val slide = all.getOrNull(i) ?: return@HorizontalPager
-            slide.live?.let { c -> LiveSlide(slide, c, nav, (cfg.screenWidthDp * .74f).dp); return@HorizontalPager }
-            val t = slide.t ?: return@HorizontalPager
-            Box(Modifier.fillMaxSize().tap({ nav.go(Screen.Detail(t.id)) }, 1f)) {
-                if (slide.image.isNotBlank()) Img(slide.image, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, crossfade = false) else Placeholder(t, Modifier.fillMaxSize(), big = true)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = .55f), .2f to Color.Transparent, .5f to Color.Transparent, .74f to C.bg.copy(alpha = .55f), .9f to C.bg.copy(alpha = .94f), 1f to C.bg
-                )))
-                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 26.dp, end = 26.dp, bottom = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (slide.headline.isNotBlank()) Text(slide.headline, style = ts(34, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center, lineHeight = 36.sp), maxLines = 2)
-                    else TitleLogo(t, (cfg.screenWidthDp * .74f).dp, 118.dp, 40)
-                    val meta = listOfNotNull(
-                        t.rating.ifBlank { null },
-                        if (t.isSerie) t.seasons.size.takeIf { it > 0 }?.let { "$it ${L("temporada", "season")}${if (it == 1) "" else "s"}" } else t.duration.ifBlank { t.year.ifBlank { null } }
-                    )
-                    if (meta.isNotEmpty()) Text(meta.joinToString("     "), style = ts(14, color = Color.White.copy(alpha = .8f)), modifier = Modifier.padding(top = 18.dp))
-                    if (slide.text.isNotBlank()) Text(
-                        slide.text, style = ts(16, color = Color.White.copy(alpha = .93f)).copy(textAlign = TextAlign.Center, lineHeight = 22.sp),
-                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-            }
-        }
-        // difuminado oscuro desde arriba para que se lean el logo, los íconos y las pestañas
-        Box(Modifier.fillMaxWidth().height(230.dp).background(Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = .82f), .45f to Color.Black.copy(alpha = .5f), .75f to Color.Black.copy(alpha = .18f), 1f to Color.Transparent
-        )))
-        if (all.size > 1) Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(13.dp), verticalAlignment = Alignment.CenterVertically
-        ) {
-            all.indices.forEach { i ->
-                val on = i == pager.currentPage
-                Box(Modifier.size(9.dp).background(if (on) Color.White else Color(0xFF5B5F78), CircleShape))
-            }
-        }
-    }
-}
-
-/** Botón redondo de agregar / sacar de Mi lista (pide cuenta si no entró). */
-@Composable
-fun ListToggle(t: Title, nav: Nav, size: androidx.compose.ui.unit.Dp = 46.dp) {
-    val scope = rememberCoroutineScope()
-    val liked = t.id in Store.myList
-    androidx.compose.foundation.layout.Box(
-        Modifier.size(size).tap({ if (Store.session == null) nav.go(Screen.Login()) else scope.launch { Store.toggleList(t.id) } }, .9f)
-            .clip(androidx.compose.foundation.shape.CircleShape).background(Color(0x9C3C3C42))
-            .semantics { this.contentDescription = if (liked) L("Quitar de Mi lista", "Remove from My List") else L("Agregar a Mi lista", "Add to My List") },
-        contentAlignment = Alignment.Center
-    ) { com.realityvault.tv.LikeHeart(liked, size * .46f) }
-}
-
-/* ---------------- filas ---------------- */
-
-@Composable
-private fun RowSection(r: RowSpec, nav: Nav, tab: String) {
-    if (r.kind == "coll") { if (r.coll?.full == true) CollFull(r, nav, tab) else CollBanner(r, nav); return }
-    val cardW = (LocalConfiguration.current.screenWidthDp * .4f).coerceAtMost(220f).dp
-    Column(Modifier.padding(top = 26.dp)) {
-        Text(r.title, style = ts(19, FontWeight.Bold, Color.White), modifier = Modifier.padding(start = 20.dp, bottom = 12.dp))
-        LazyRow(
-            // cada pestaña tiene su propio scroll por fila (compartirlo trababa las filas al cambiar de género)
-            state = nav.memory.list("row-$tab-" + r.key),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (r.kind == "top") 6.dp else 12.dp)
-        ) {
-            if (r.kind == "feat") {
-                itemsIndexed(r.feat, key = { i, _ -> "f$i" }) { _, (t, item) ->
-                    FeatCard(t, item, Modifier.width(124.dp).aspectRatio(3f / 4.45f).tap({ nav.go(Screen.Detail(t.id)) }))
-                }
-            } else itemsIndexed(r.titles.distinctBy { it.id }, key = { _, t -> t.id }) { i, t ->
-                when (r.kind) {
-                    "wide" -> {
-                        val p = if (r.key == "cont") Store.progress.firstOrNull { it.titleId == t.id } else null
-                        WideCard(t, p, Modifier.width(212.dp).aspectRatio(16f / 9f).tap({
-                            val tg = Store.playTarget(t)
-                            if (r.key == "cont" && tg != null) nav.play(t, tg.url, tg.season, tg.episode) else nav.go(Screen.Detail(t.id))
-                        }))
-                    }
-                    "top" -> Row(verticalAlignment = Alignment.Bottom) {
-                        Text("${i + 1}", modifier = Modifier.offset(x = 10.dp, y = 8.dp), style = ts(92, FontWeight.Bold, C.accent).copy(drawStyle = Stroke(width = 4f)))
-                        PosterCard(t, Modifier.width(112.dp).aspectRatio(2f / 3f).tap({ nav.go(Screen.Detail(t.id)) }).clip(RoundedCornerShape(9.dp)))
-                    }
-                    else -> PosterCard(t, Modifier.width(cardW).aspectRatio(2f / 3f).tap({ nav.go(Screen.Detail(t.id)) }).clip(RoundedCornerShape(5.dp)))
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun WideCard(t: Title, p: com.realityvault.tv.Progress?, modifier: Modifier = Modifier) {
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(C.surface)) {
@@ -526,7 +215,7 @@ fun CollFull(r: RowSpec, nav: Nav, tab: String) {
                     modifier = Modifier.padding(top = 14.dp).background(Color.White, RoundedCornerShape(99.dp)).padding(horizontal = 18.dp, vertical = 9.dp))
             }
             LazyRow(
-                state = nav.memory.list("row-$tab-" + r.key),
+                state = nav.memory.fila("$tab-" + r.key, rowTs.map { it.id }),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 22.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -544,7 +233,7 @@ fun CollFull(r: RowSpec, nav: Nav, tab: String) {
 /* ---------------- banner de colección (igual al de la web y la TV) ---------------- */
 
 @Composable
-private fun CollBanner(r: RowSpec, nav: Nav) {
+fun CollBanner(r: RowSpec, nav: Nav) {
     val c = r.coll ?: return
     val ps = r.titles.filter { it.poster.isNotBlank() }
     val bg = Color(0xFF15100F)
@@ -596,7 +285,7 @@ private fun CollBanner(r: RowSpec, nav: Nav) {
 
 @Composable
 fun Loading() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LocalLogo(Modifier.width(240.dp).height(40.dp)) }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { StarWait() }
 }
 
 @Composable
