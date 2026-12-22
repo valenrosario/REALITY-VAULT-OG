@@ -205,15 +205,16 @@ private fun GlowBackdrop(c: Color, wide: Boolean, center: Offset? = null) {
 }
 
 /**
- * Pantalla completa de perfiles. startMode: "pick" (al abrir la app), "manage" o "new".
+ * Pantalla completa de perfiles. startMode: "pick" (al abrir la app), "manage", "new" o "edit" (el perfil en uso).
  * onClose se llama al elegir un perfil o al salir.
  */
 @Composable
 fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     // pick · avatar · name · taste
-    var screen by remember { mutableStateOf("pick") }
-    var draft by remember { mutableStateOf<PfDraft?>(null) }
+    var screen by remember { mutableStateOf(if (startMode == "edit") "name" else "pick") }
+    var draft by remember { mutableStateOf(if (startMode == "edit") Store.profile?.let { PfDraft(false, it.id, it.name, it.avatar, it.likes) } else null) }
+    val solo = startMode == "new" || startMode == "edit"      // se entró solo a crear o editar: al terminar se cierra
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     LaunchedEffect(msg) { if (msg.isNotBlank()) { delay(2600); msg = "" } }
@@ -230,7 +231,7 @@ fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null
         kotlinx.coroutines.MainScope().launch { Store.useProfile(p); if (addLikes && p.likes.isNotEmpty()) Store.addToList(p.likes) }
         scope.launch { gateA.animateTo(0f, tween(380)); onClose() }
     }
-    fun leaveEdit() { draft = null; if (startMode == "new") onClose() else screen = "pick" }
+    fun leaveEdit() { if (solo) onClose() else { draft = null; screen = "pick" } }
     fun save(d: PfDraft, then: () -> Unit) {
         busy = true
         scope.launch {
@@ -259,15 +260,16 @@ fun ProfileGate(startMode: String, logo: String, onAccount: (() -> Unit)? = null
             screen == "name" && d != null -> NameStep(d, wide, busy,
                 onPick = { screen = "avatar" },
                 onNext = { if (d.name.isBlank()) msg = L("Ponele un nombre", "Give it a name") else screen = "taste" },
-                onSave = { if (d.name.isBlank()) msg = L("Ponele un nombre", "Give it a name") else save(d) { draft = null; screen = "pick" } },
+                onSave = { if (d.name.isBlank()) msg = L("Ponele un nombre", "Give it a name") else save(d) { leaveEdit() } },
                 onDelete = {
                     busy = true
                     scope.launch {
                         Store.profiles.firstOrNull { it.id == d.id }?.let { runCatching { Store.deleteProfile(it) }.onFailure { msg = L("No se pudo eliminar", "Couldn't delete") } }
-                        draft = null; screen = "pick"; busy = false
+                        busy = false; leaveEdit()
                     }
                 })
-            screen == "taste" && d != null -> TastePicker(d, wide, busy) { if (d.name.isBlank()) { msg = L("Ponele un nombre", "Give it a name"); screen = "name" } else save(d) { draft = null; screen = "pick" } }
+            screen == "taste" && d != null -> TastePicker(d, wide, busy) { if (d.name.isBlank()) { msg = L("Ponele un nombre", "Give it a name"); screen = "name" } else save(d) { leaveEdit() } }
+            solo -> {}
             else -> WhoIsWatching(wide, logo,
                 onUse = { p -> enter(p) },
                 onEdit = { p -> draft = PfDraft(false, p.id, p.name, p.avatar, p.likes); screen = "name" },
