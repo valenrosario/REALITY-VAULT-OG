@@ -134,7 +134,7 @@ class PantallasTest {
                 JSONObject().put("id", "c$i").put("name", t.title).put("number", i + 1).put("epoch", System.currentTimeMillis() - 600_000L * (i + 1)).put("items", JSONArray(eps.map { (a, b) -> JSONObject().put("id", "$i-$a-$b").put("titleId", t.id).put("season", a).put("episode", b).put("dur", 1400 + 300 * i).put("url", "https://x.com/$i-$a-$b.mp4") }))
             })))
         } else prueba()
-        Store.loaded = true; Store.askProfile = false
+        Store.loaded = true
         LiveUi.signal = false
         if (real) (1L..400L).first { Store.bannerSeed = it; slides().mapNotNull { x -> x.t?.title }.distinct().let { l -> l.getOrNull(1) == "The Simple Life" && slides()[0].t?.isSoon != true } }
         nav = Nav(); nav.section(Screen.Home); Intro.open = 1f; Intro.done = true
@@ -197,6 +197,12 @@ class PantallasTest {
         go("LD", "menu-baja"); go("O", "series"); go("R", "series2"); go("O", "ficha"); go("B", "vuelve")
         nav.section(Screen.Search); go("", "buscar"); go("RO", "buscar-letra"); go("D", "resultado"); go("RR", "resultado3"); go("O", "de-buscar"); go("B", "vuelve-buscar"); go("B", "teclado"); go("B", "vacio"); go("LLLLLLL", "menu-buscar")
         nav.section(Screen.MyList); go("", "milista"); nav.section(Screen.Account); go("", "cuenta")
+    }
+    /** Menú → tu nombre: la cuenta con los perfiles; se edita, se cambia y se agrega sin preguntar quién mira. */
+    @Test fun perfiles() {
+        rule.runOnUiThread { Store.session = Session("a", "b", "u", "a@a.com", Long.MAX_VALUE); Store.profile = Profile("main", "Valen", "", emptyList()); Store.profiles = listOf(Store.profile!!, Profile("p2", "Paris", "", emptyList())) }
+        go("", "sin-pregunta"); go("LLLL"); go("DDDDDD", "menu-cuenta"); go("O", "cuenta-perfiles"); go("O", "editar"); go("B", "cuenta-vuelve"); go("RR", "agregar-foco"); go("O", "nuevo"); go("B"); go("R"); go("O", "cambiado")
+        println("PERFIL ${Store.profile?.name}"); org.junit.Assert.assertEquals("Paris", Store.profile?.name)
     }
     @Test fun ficha() {
         val serie = Store.titles.first { it.isSerie && it.cast.isNotEmpty() && it.seasons.any { s -> s.episodes.size > 3 } }

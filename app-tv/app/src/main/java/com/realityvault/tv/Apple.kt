@@ -64,10 +64,10 @@ private fun AppBody(nav: Nav, onExit: () -> Unit) {
         }
     }
     if (Store.locked && nav.top !is Screen.Login && nav.top != Screen.Splash) { ClosedScreen(nav, onExit); return }
-    // perfiles: al abrir la app (si hay más de uno) o desde el avatar de arriba
-    val pfMode = if (Store.askProfile) "pick" else PfUi.open
+    // crear o editar un perfil (se entra desde Mi cuenta); al abrir no se pregunta quién mira
+    val pfMode = PfUi.open
     if (pfMode.isNotBlank() && Store.session != null && nav.top != Screen.Splash && nav.top !is Screen.Login) {
-        ProfileGate(pfMode, Store.siteLogo, onAccount = { PfUi.open = ""; nav.go(Screen.Account) }) { PfUi.open = ""; Store.askProfile = false }
+        ProfileGate(pfMode) { PfUi.open = "" }
         return
     }
     Box(Modifier.fillMaxSize().background(C.bg)) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Brush
@@ -232,25 +234,26 @@ fun AccountScreen(nav: Nav) {
     StageBackdrop(stage)
     Column(Modifier.fillMaxSize().padding(start = PadX, top = 44.dp)) {
         Text(if (s != null) L("Mi cuenta", "My account") else L("Entrar", "Sign in"), style = td(38))
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(6.dp))
         if (s != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(56.dp).clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFFFFD1E6), C.accent, Color(0xFFB04C86)))), contentAlignment = Alignment.Center) {
-                    val ph = avatarRes(s.avatar)
-                    if (ph != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(ph), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Text("★", style = ts(26, color = Color.White))
+            Text(s.email, style = ts(15, color = C.fg2))
+            Spacer(Modifier.height(18.dp))
+            // los perfiles: con otro se cambia, con el que está en uso se edita
+            val sc = rememberCoroutineScope()
+            Row(Modifier.offset(x = (-10).dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Store.profiles.forEach { p -> val mio = p.id == Store.profile?.id
+                    PerfilTv(p.name, if (mio) L("Editar", "Edit") else L("Cambiar", "Switch"), mio, if (mio) req else null, { if (mio) PfUi.open = "edit" else sc.launch { Store.useProfile(p); nav.section(Screen.Home) } }) { ProfileAvatar(p, 64.dp) }
                 }
-                Spacer(Modifier.width(16.dp))
-                Text(s.email, style = ts(16, FontWeight.Bold))
+                if (Store.profiles.size < 5) PerfilTv(L("Agregar", "Add"), "", false, null, { PfUi.open = "new" }) { Box(Modifier.size(64.dp).background(Color.White.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) { Text("+", style = ts(28, color = Color.White)) } }
             }
-            Spacer(Modifier.height(26.dp))
-            TextButtonTv(L("Cerrar sesión", "Sign out"), { Store.logout(); nav.section(Screen.Home) }, requester = req)
+            Spacer(Modifier.height(18.dp))
+            TextButtonTv(L("Cerrar sesión", "Sign out"), { Store.logout(); nav.section(Screen.Home) })
         } else {
             Text(L("Con tu cuenta podés ver capítulos, guardar series en Mi lista y seguir donde dejaste.", "With your account you can watch episodes, save series to My List and pick up where you left off."), style = ts(15, color = C.fg2), modifier = Modifier.width(560.dp))
             Spacer(Modifier.height(22.dp))
             TextButtonTv(L("Entrar o crear cuenta", "Sign in or create account"), { nav.go(Screen.Login()) }, requester = req)
         }
-        Spacer(Modifier.height(34.dp))
+        Spacer(Modifier.height(24.dp))
         // idioma de toda la app: se guarda en la cuenta (vale también en la web y en el celular)
         val scope = rememberCoroutineScope()
         Text(L("Idioma", "Language"), style = ts(16, FontWeight.Bold, Color.White))
@@ -259,8 +262,18 @@ fun AccountScreen(nav: Nav) {
             TextButtonTv((if (!I18n.en) "✓  " else "") + "Español", { scope.launch { Store.setLang(false) } })
             TextButtonTv((if (I18n.en) "✓  " else "") + "English", { scope.launch { Store.setLang(true) } })
         }
-        Spacer(Modifier.height(34.dp))
+        Spacer(Modifier.height(24.dp))
         AboutSection()
+    }
+}
+
+/** Foto redonda con el nombre abajo; al pararse encima dice qué hace OK. */
+@Composable
+private fun PerfilTv(nombre: String, accion: String, enUso: Boolean, req: FocusRequester?, ok: () -> Unit, foto: @Composable () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    Column(Modifier.width(84.dp).onFocusChanged { f = it.hasFocus }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Focusable(ok, Modifier.size(64.dp), shape = CircleShape, scale = 1.1f, requester = req) { foto() }
+        Text(if (f && accion.isNotBlank()) accion else nombre, style = ts(13, FontWeight.Bold, Color.White.copy(alpha = if (f || enUso) 1f else .6f)), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp))
     }
 }
 

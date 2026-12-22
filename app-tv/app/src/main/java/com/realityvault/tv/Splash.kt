@@ -63,7 +63,7 @@ fun IntroGate(nav: Nav, content: @Composable () -> Unit) {
         while (Intro.open < 1f) withFrameMillis { now ->
             val e = now - t0; ms.floatValue = e.toFloat()
             if (!gone && nav.top == Screen.Splash && (Store.loaded || e > 1500)) { gone = true; nav.section(if (Store.session != null) Screen.Home else Screen.Login(required = true)) }
-            val ready = nav.top != Screen.Splash && (nav.top is Screen.Login || Store.askProfile || stage.layers.any { it.ready } || e > 2600)
+            val ready = nav.top != Screen.Splash && (nav.top is Screen.Login || stage.layers.any { it.ready } || e > 2600)
             if (openAt < 0 && ready && e >= LOGO_MS) openAt = now
             if (openAt >= 0) Intro.open = c01((now - openAt) / OPEN_MS)
         }
@@ -90,8 +90,8 @@ fun IntroGate(nav: Nav, content: @Composable () -> Unit) {
 private fun IntroLogo(nav: Nav, ms: () -> Float) {
     val logo = painterResource(R.drawable.site_logo_w)
     val flakes = remember { if (snowSeason()) java.util.Random(7).let { r -> List(54) { floatArrayOf(r.nextFloat(), r.nextFloat(), .5f + r.nextFloat(), r.nextFloat() * 6f) } } else emptyList() }
-    // si detrás está el inicio de sesión o la elección de perfil, el logo se va en vez de viajar
-    val toHome = nav.top !is Screen.Login && !Store.askProfile && !Store.locked
+    // si detrás está el inicio de sesión, el logo se va en vez de viajar
+    val toHome = nav.top !is Screen.Login && !Store.locked
     Canvas(Modifier.fillMaxSize()) {
         val e = ms(); val p = Intro.open; val k = ioE.transform(p)
         val a = outE.transform(c01(e / 420f))          // la estrella

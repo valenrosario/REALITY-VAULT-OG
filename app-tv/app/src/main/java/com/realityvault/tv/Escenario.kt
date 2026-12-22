@@ -537,7 +537,7 @@ private fun Curtain(nav: Nav, here: Screen, open: Boolean, p: () -> Float, close
                 Key.DirectionUp -> { if (at > 0) at--; true }
                 Key.DirectionRight -> { close(); true }
                 Key.DirectionLeft -> true
-                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { val s = items[at].first; close(); if (s != here) { if (s != Screen.Account) nav.section(s) else if (Store.session != null) PfUi.open = "pick" else nav.go(s) }; true }
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { val s = items[at].first; close(); if (s != here) { if (s != Screen.Account) nav.section(s) else nav.go(s) }; true }
                 else -> false
             }
         }.focusable()
@@ -577,7 +577,7 @@ fun FichaScreen(id: String, nav: Nav) {
             val xs = t.extras + t.seasons.flatMap { it.extras }
             if (xs.isNotEmpty()) add(Shelf("ext", "Extras", Kind.EP, xs.mapIndexed { i, x -> Shot("x$i", x.thumb.ifBlank { t.bg }, t, head = x.title.ifBlank { "Extra" }, meta = x.duration, text = x.description, ok = { nav.playExtra(t, x.url) }) }))
             val sim = Store.published().filter { o -> o.id != t.id && o.genres.any { it in t.genres } }.sortedByDescending { o -> o.genres.count { it in t.genres } }.take(14)
-            if (sim.isNotEmpty()) add(Shelf("sim", L("Parecidos", "More like this"), Kind.EP, sim.map { o -> Shot(o.id, o.wide, o, head = o.title, meta = metaPlain(o), text = o.description, ok = { nav.go(Screen.Detail(o.id)) }) }))
+            if (sim.isNotEmpty()) add(Shelf("sim", L("Sugeridos", "Suggested"), Kind.EP, sim.map { o -> Shot(o.id, o.wide, o, head = o.title, meta = metaPlain(o), text = o.description, ok = { nav.go(Screen.Detail(o.id)) }) }))
             if (t.cast.isNotEmpty()) add(Shelf("cast", L("Reparto", "Cast"), Kind.CAST, t.cast.mapIndexed { i, c -> Shot("c$i", c.photo, null, head = c.name, meta = c.role, ok = { nav.go(Screen.Person(c.name)) }) }))
         }
     }
