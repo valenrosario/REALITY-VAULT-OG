@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -47,13 +48,15 @@ class GlassBackdrop(val layer: GraphicsLayer) { var origin by mutableStateOf(Off
 fun rememberGlassBackdrop(): GlassBackdrop { val l = rememberGraphicsLayer(); return remember(l) { GlassBackdrop(l) } }
 
 /** Va en el contenido que tiene que verse a través del vidrio: lo graba (y lo dibuja normal). */
-fun Modifier.glassSource(b: GlassBackdrop): Modifier = this
+fun Modifier.glassSource(b: GlassBackdrop): Modifier = if (glassTest != null) this else this
     .onGloballyPositioned { b.origin = it.positionInRoot() }
     .drawWithContent {
         b.layer.record { this@drawWithContent.drawContent() }
         drawLayer(b.layer)
     }
 
+/** Solo para dibujar el vidrio en las pruebas de la compu, que no tienen placa de video. */
+internal var glassTest: ((android.graphics.Canvas, Map<String, FloatArray>, Offset, androidx.compose.ui.geometry.Size, Float) -> Unit)? = null
 private const val GLASS_SRC = """
 uniform shader content;
 uniform float4 bar;       // izquierda, arriba, derecha, abajo del vidrio (px)
@@ -143,30 +146,35 @@ fun LiquidGlass(
     // rectángulo del vidrio en dp dentro de este Box (si no se pasa: todo el Box menos el margen). En ese caso [thumb] también va en dp del Box.
     bar: (() -> Rect)? = null, scale: Float = 1f, thumbTint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent, blur: Dp = 4.dp
 ) {
-    val shader = remember { RuntimeShader(GLASS_SRC) }
+    val shader = remember { if (glassTest == null) RuntimeShader(GLASS_SRC) else null }
+    val u = remember { if (glassTest == null) null else HashMap<String, FloatArray>() }
     var pos by remember { mutableStateOf(Offset.Zero) }
+    fun uniforms(density: Float, size: androidx.compose.ui.geometry.Size) {
+        fun put(n: String, vararg v: Float) { if (u != null) u[n] = v else shader!!.setFloatUniform(n, v) }
+        val d = density; val m = margin.value * d; val t = thumb(); val b = bar?.invoke()
+        if (b == null) {
+            put("bar", m, m, size.width - m, size.height - m)
+            put("thumb", m + t.left * d, m + t.top * d, m + t.right * d, m + t.bottom * d)
+        } else {
+            put("bar", b.left * d, b.top * d, b.right * d, b.bottom * d)
+            put("thumb", t.left * d, t.top * d, t.right * d, t.bottom * d)
+        }
+        put("radius", radius.value * d)
+        put("thumbTint", thumbTint.red, thumbTint.green, thumbTint.blue, thumbTint.alpha)
+        put("sc", scale)
+        put("thumbRad", thumbRadius.value * d)
+        put("thumbA", thumbAlpha())
+        put("dp", d)
+    }
+    glassTest?.let { f -> Box(modifier.onGloballyPositioned { pos = it.positionInRoot() }.drawBehind { uniforms(density, size); f(drawContext.canvas.nativeCanvas, u!!, pos, size, blur.toPx()) }); return }
     Box(
         modifier
             .onGloballyPositioned { pos = it.positionInRoot() }
             .graphicsLayer {
-                val m = margin.toPx(); val t = thumb(); val d = density
-                val b = bar?.invoke()
-                if (b == null) {
-                    shader.setFloatUniform("bar", m, m, size.width - m, size.height - m)
-                    shader.setFloatUniform("thumb", m + t.left * d, m + t.top * d, m + t.right * d, m + t.bottom * d)
-                } else {
-                    shader.setFloatUniform("bar", b.left * d, b.top * d, b.right * d, b.bottom * d)
-                    shader.setFloatUniform("thumb", t.left * d, t.top * d, t.right * d, t.bottom * d)
-                }
-                shader.setFloatUniform("radius", radius.toPx())
-                shader.setFloatUniform("thumbTint", thumbTint.red, thumbTint.green, thumbTint.blue, thumbTint.alpha)
-                shader.setFloatUniform("sc", scale)
-                shader.setFloatUniform("thumbRad", thumbRadius.toPx())
-                shader.setFloatUniform("thumbA", thumbAlpha())
-                shader.setFloatUniform("dp", d)
+                uniforms(density, size)
                 val blurPx = blur.toPx()
                 renderEffect = RenderEffect.createChainEffect(
-                    RenderEffect.createRuntimeShaderEffect(shader, "content"),
+                    RenderEffect.createRuntimeShaderEffect(shader!!, "content"),
                     RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
                 ).asComposeRenderEffect()
             }

@@ -47,6 +47,45 @@ class PantallasTest {
             b.compress(Bitmap.CompressFormat.JPEG, 93, ff!!)
         }
     }
+    /** El vidrio: toma lo que ya está dibujado abajo, lo desenfoca y le pasa el mismo shader que usa la app. */
+    private fun vidrio(c: Canvas, u: Map<String, FloatArray>, p: androidx.compose.ui.geometry.Offset, s: androidx.compose.ui.geometry.Size, blur: Float) {
+        val b = buf!!; val w = s.width.toInt(); val h = s.height.toInt(); val x = p.x.toInt(); val y = p.y.toInt()
+        val a = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); Canvas(a).drawBitmap(b, -x.toFloat(), -y.toFloat(), null)
+        val q = blur.coerceAtLeast(2f) * .5f; val medio = Bitmap.createScaledBitmap(a, w / 2, h / 2, true)
+        val fondo = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(medio, (w / q).toInt(), (h / q).toInt(), true), w, h, true)
+        val src = IntArray(w * h); fondo.getPixels(src, 0, w, 0, 0, w, h); val o = IntArray(w * h); Vidrio.pintar(src, o, w, h, u)
+        val r = Bitmap.createBitmap(o, w, h, Bitmap.Config.ARGB_8888)
+        c.save(); val m = android.graphics.Matrix(); @Suppress("DEPRECATION") c.getMatrix(m); val inv = android.graphics.Matrix(); m.invert(inv); c.concat(inv); c.drawBitmap(r, x.toFloat(), y.toFloat(), null); c.restore()
+    }
+    private fun foto(n: String) { val b = Bitmap.createBitmap(824, 1784, Bitmap.Config.ARGB_8888); buf = b; rule.runOnUiThread { rule.activity.window.decorView.draw(Canvas(b)) }; File(out, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
+    private fun pasar(ms: Int) = repeat(ms / 33) { org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(33)); rule.mainClock.advanceTimeBy(33) }
+    /** Las cuatro opciones: inicio, un poco más abajo y la ficha. */
+    private fun opcion(n: Int) {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { OpcionApp(nav, n) } }
+        pasar(1800); foto("o$n-1")
+    }
+    @Test fun op1() = opcion(1)
+    @Test fun op2() = opcion(2)
+    @Test fun op3() = opcion(3)
+    @Test fun op4() = opcion(4)
+    private fun video(n: Int) {
+        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { OpcionApp(nav, n) } }
+        grabar("op$n") {
+            roll(1300)
+            when (n) { 1 -> { swipe(300, 330, 120, 332, 230, 900); swipe(320, 330, 110, 332, 200, 800); swipe(110, 330, 330, 332, 230, 800); swipe(110, 330, 330, 332, 230, 900) }
+                4 -> { swipe(330, 330, 80, 332, 230, 1200) }
+                else -> {} }
+            swipe(210, 600, 212, 230, 300, 900); swipe(210, 600, 212, 200, 280, 900); swipe(210, 600, 212, 200, 280, 1000); if (n == 3) { swipe(330, 420, 90, 422, 230, 800); swipe(210, 600, 212, 160, 280, 1000) }
+            repeat(if (n == 3) 6 else 4) { swipe(210, 240, 212, 720, 150, 260) }; roll(400)
+            if (n == 2) { rule.runOnUiThread { nav.go(Screen.Detail(Store.published().first { it.title == "The Simple Life" }.id)) }; roll(1900) } else toque(206, if (n == 1) 330 else 300, 1900)
+            swipe(210, 640, 212, 260, 330, 1000); swipe(210, 640, 212, 260, 330, 1000); swipe(210, 640, 212, 200, 300, 1100)
+        }
+    }
+    @Test fun vop1() = video(1)
+    @Test fun vop2() = video(2)
+    @Test fun vop3() = video(3)
+    @Test fun vop4() = video(4)
     private fun roll(ms: Int) = repeat(ms * 30 / 1000) { cuadro() }
     private var t0 = 0L
     private fun ev(a: Int, x: Float, y: Float) = rule.runOnUiThread { val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), a, x, y, 0); rule.activity.dispatchTouchEvent(e); e.recycle() }
@@ -70,6 +109,7 @@ class PantallasTest {
         val j = org.json.JSONObject(File(fotos, "catalog.json").readText()); val bs = j.getJSONArray("banners")
         for (i in 0 until bs.length()) { val b = bs.getJSONObject(i).let { it.optJSONObject("data") ?: it }; for (k in listOf("image", "imageMobile")) if (b.optString(k).startsWith("http")) b.put(k, "") }
         File(rule.activity.filesDir, "catalog.json").writeText(j.toString())
+        glassTest = ::vidrio
         val ctx = rule.activity
         Coil.setImageLoader(ImageLoader.Builder(ctx).allowHardware(false).interceptorDispatcher(Dispatchers.Main.immediate).fetcherDispatcher(Dispatchers.Unconfined).decoderDispatcher(Dispatchers.Unconfined).build())
         Store.init(ctx); I18n.en = false
