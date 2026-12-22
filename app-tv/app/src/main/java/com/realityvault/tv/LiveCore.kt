@@ -249,6 +249,15 @@ fun itemThumb(it: LiveItem): String {
     val ep = if (it.season > 0) t.seasons.firstOrNull { s -> s.number == it.season }?.episodes?.firstOrNull { e -> e.number == it.episode } else null
     return ep?.thumb?.ifBlank { null } ?: t.wide
 }
+/** Lo que se ve en el banner de un canal: la foto y el nombre de lo que está al aire. `plain` = no hay foto (la miniatura ya trae el logo). */
+class LiveCard(val ch: LiveChannel, val art: String, val prog: String, val plain: Boolean)
+fun liveCard(channelId: String): LiveCard? {
+    val ch = liveChannels().firstOrNull { it.id == channelId } ?: return null
+    val now = Clock.now()
+    val it = curOrNext(blocksBetween(buildSched(ch, Store.live?.ads ?: emptyList()), ch, now - 1000, now + 6 * 3_600_000L), now).first?.first?.item ?: ch.items.firstOrNull() ?: return null
+    val art = Store.byId(it.titleId)?.bg?.ifBlank { null } ?: itemThumb(it)
+    return LiveCard(ch, art.ifBlank { ch.guideImage }, listOf(itemTitle(it).takeIf { x -> x != ch.name }.orEmpty(), itemSub(it)).filter { x -> x.isNotBlank() }.joinToString(", "), art.isBlank())
+}
 fun hhmm(ms: Long): String { val c = Calendar.getInstance().apply { timeInMillis = ms }; return "%02d:%02d".format(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)) }
 
 /** El programa al aire; en la tanda entre programas, el que viene (segundo valor = true). */

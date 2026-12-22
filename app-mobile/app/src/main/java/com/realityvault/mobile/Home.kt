@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.sp
 import com.realityvault.tv.Banner
 import com.realityvault.tv.Coll
 import com.realityvault.tv.FeatItem
+import com.realityvault.tv.LiveCard
+import com.realityvault.tv.liveCard
 import com.realityvault.tv.Store
 import com.realityvault.tv.Title
 import kotlinx.coroutines.delay
@@ -85,12 +87,14 @@ import kotlinx.coroutines.launch
 
 /* ---------------- datos del inicio (mismo criterio que la TV y la web) ---------------- */
 
-data class Slide(val t: Title, val image: String, val headline: String, val text: String)
+data class Slide(val t: Title?, val image: String, val headline: String, val text: String, val live: LiveCard? = null)
 
-fun slides(match: (Title) -> Boolean = { true }): List<Slide> {
+fun slides(live: Boolean = true, match: (Title) -> Boolean = { true }): List<Slide> {
     // Mismo orden "al azar pero fijo durante la sesión" que usa el sitio web (ver Store.bannerSeed).
     val seededRandom = kotlin.random.Random(Store.bannerSeed)
     val fromBanners = Store.banners.shuffled(seededRandom).mapNotNull { b: Banner ->
+        // un canal en vivo: solo en "Para vos" (no es ni serie ni película)
+        if (b.channelId.isNotBlank()) return@mapNotNull if (!live) null else liveCard(b.channelId)?.let { c -> Slide(null, b.imageMobile.ifBlank { b.image.ifBlank { c.art } }, b.headline, b.text.ifBlank { L("Ahora: ", "Now: ") + c.prog }, c) }
         val t = Store.byId(b.titleId)?.takeIf { it.status != "borrador" && match(it) } ?: return@mapNotNull null
         // en el celular: primero la imagen vertical pensada para celular (como la web)
         val img = b.imageMobile.ifBlank { t.bannerMobile.ifBlank { b.image.ifBlank { t.bannerImage.ifBlank { t.backdrop.ifBlank { t.poster } } } } }
@@ -312,7 +316,11 @@ fun HomeScreen(nav: Nav) {
     if (!Store.loaded) { Loading(); return }
     val tabs = homeTabs()
     var tab by remember { mutableStateOf(nav.memory.text["homeTab"]?.takeIf { it in tabs } ?: L("Para vos", "For you")) }
-    val all = remember(tab, Store.titles, Store.banners) { slides(tabMatch(tab)) }
+    // con un canal en la portada, cada minuto se actualiza lo que está al aire
+    var tick by remember { mutableStateOf(0) }
+    val hasLive = Store.banners.any { it.channelId.isNotBlank() }
+    LaunchedEffect(hasLive) { while (hasLive) { delay(60_000); tick++ } }
+    val all = remember(tab, Store.titles, Store.banners, Store.live, tick) { slides(tab == L("Para vos", "For you"), tabMatch(tab)) }
     val rows = remember(tab, Store.titles, Store.myList, Store.progress, Store.colls, Store.top10, Store.featRows) { homeRows(tab) }
     if (Store.published().isEmpty()) { Empty(L("Todavía no hay títulos publicados.", "No titles published yet.")); return }
     val pillState = remember { TabsPill() }
@@ -348,6 +356,23 @@ fun HomeScreen(nav: Nav) {
     }
 }
 
+/** Un canal en vivo en la portada: la foto de lo que está al aire, la etiqueta EN VIVO y el logo del canal. */
+@Composable
+private fun LiveSlide(slide: Slide, c: LiveCard, nav: Nav, logoW: androidx.compose.ui.unit.Dp) {
+    val plain = c.plain && slide.image == c.ch.guideImage   // la miniatura ya trae el logo: se muestra entera
+    Box(Modifier.fillMaxSize().background(Color.Black).tap({ val to = Screen.LiveTv(c.ch.id); if (Store.session == null) nav.go(Screen.Login(to)) else nav.go(to) }, 1f)) {
+        if (plain) Img(slide.image, Modifier.align(androidx.compose.ui.BiasAlignment(0f, -.05f)).fillMaxWidth().aspectRatio(16f / 9f), crossfade = false)
+        else if (slide.image.isNotBlank()) Img(slide.image, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, crossfade = false)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = .55f), .2f to Color.Transparent, .5f to Color.Transparent, .74f to C.bg.copy(alpha = .55f), .9f to C.bg.copy(alpha = .94f), 1f to C.bg)))
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 26.dp, end = 26.dp, bottom = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(L("●  EN VIVO", "●  LIVE"), style = ts(12, FontWeight.Bold, Color.White), modifier = Modifier.padding(bottom = 14.dp).background(Color(0xFFFF2E93), RoundedCornerShape(99.dp)).padding(horizontal = 12.dp, vertical = 5.dp))
+            if (slide.headline.isNotBlank() || (!plain && c.ch.logo.isBlank())) Text(slide.headline.ifBlank { c.ch.name }, style = ts(34, FontWeight.Bold, Color.White).copy(textAlign = TextAlign.Center, lineHeight = 36.sp), maxLines = 2)
+            else if (!plain) Img(c.ch.logo, Modifier.width(logoW).height(104.dp), scale = androidx.compose.ui.layout.ContentScale.Fit, alignment = Alignment.BottomCenter)
+            if (slide.text.isNotBlank()) Text(slide.text, style = ts(16, color = Color.White.copy(alpha = .93f)).copy(textAlign = TextAlign.Center, lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 14.dp))
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Hero(all: List<Slide>, nav: Nav) {
@@ -360,8 +385,9 @@ private fun Hero(all: List<Slide>, nav: Nav) {
     }
     Box(Modifier.fillMaxWidth().height(h)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }) { i ->
-            val slide = all[i]
-            val t = slide.t
+            val slide = all.getOrNull(i) ?: return@HorizontalPager
+            slide.live?.let { c -> LiveSlide(slide, c, nav, (cfg.screenWidthDp * .74f).dp); return@HorizontalPager }
+            val t = slide.t ?: return@HorizontalPager
             Box(Modifier.fillMaxSize().tap({ nav.go(Screen.Detail(t.id)) }, 1f)) {
                 if (slide.image.isNotBlank()) Img(slide.image, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, crossfade = false) else Placeholder(t, Modifier.fillMaxSize(), big = true)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(

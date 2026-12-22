@@ -116,12 +116,13 @@ fun rememberTint(url: String): Color {
 
 /* ---------------- inicio ---------------- */
 
-data class Slide(val t: Title, val image: String, val headline: String, val text: String)
+data class Slide(val t: Title?, val image: String, val headline: String, val text: String, val live: LiveCard? = null)
 
 fun slides(): List<Slide> {
     // Mismo orden "al azar pero fijo durante la sesión" que usa el sitio web (ver Store.bannerSeed).
     val seededRandom = kotlin.random.Random(Store.bannerSeed)
     val fromBanners = Store.banners.shuffled(seededRandom).mapNotNull { b ->
+        if (b.channelId.isNotBlank()) return@mapNotNull liveCard(b.channelId)?.let { c -> Slide(null, b.image.ifBlank { c.art }, b.headline.ifBlank { c.ch.name }, b.text.ifBlank { L("Ahora: ", "Now: ") + c.prog }, c) }
         val t = Store.byId(b.titleId)?.takeIf { it.status != "borrador" } ?: return@mapNotNull null
         Slide(t, t.bannerTv.ifBlank { t.backdropTv.ifBlank { t.backdrop.ifBlank { b.image.ifBlank { t.tvHero } } } }, b.headline, b.text.ifBlank { t.tagline.ifBlank { t.description } })
     }

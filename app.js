@@ -441,42 +441,52 @@ function heroSlides(){
   const act = S.banners.filter(b => b.active !== false);
   const pinned = act.filter(b => b.pinned).sort((a,b)=>(a.order||0)-(b.order||0));
   let slides = [...pinned, ...shuffled(act.filter(b => !b.pinned), 'banners')]
-    .map(b => ({ b, t: byId(b.titleId) })).filter(x => !x.b.titleId || (x.t && x.t.status!=='borrador'));
+    .map(b => ({ b, t: b.channelId ? null : byId(b.titleId) })).filter(x => x.b.channelId ? lvWebChannels().some(c => c.id === x.b.channelId) : !x.b.titleId || (x.t && x.t.status!=='borrador'));   // un canal apagado o sin programas no sale
   if (!slides.length) slides = shuffled(pub.filter(t=>t.featured), 'featban').slice(0,5).map(t => ({ b:{}, t }));
   return slides;
 }
 /* El encuadre del destacado (se arma en Panel → Banners → "Encuadrar"): la foto queda quieta y se ve igual en cualquier pantalla. */
 // 0 es un valor válido (foto pegada al borde): no se puede usar "|| 50"
 const frN = (v, d) => (v === null || v === undefined || v === '' || !isFinite(+v)) ? d : +v;
-const bLogo = (b, t) => b.logoOff ? '' : (safeUrl(b.logo || '') || (!b.headline ? (t?.logo || '') : ''));
-function heroBgHtml(b, t, img, imgM){
+const bLogo = (b, t) => b.logoOff ? '' : (safeUrl(b.logo || '') || (!b.headline ? (heroChan(b)?.logo || t?.logo || '') : ''));
+/* Banner de un canal en vivo: se vincula al canal en vez de a un título. De fondo va la foto de lo que está al aire. */
+const heroChan = b => b && b.channelId ? (S.live?.channels || []).find(c => c.id === b.channelId) || null : null;
+function heroChanNow(ch){
+  const it = liveNow(ch)?.b?.it || null, t = it && byId(it.titleId);
+  const img = t?.backdrop || t?.bannerImage || (it && (it.thumb || lvThumb(it))) || '';
+  // sin foto (videos sueltos): la miniatura del canal, desenfocada, porque ya trae el logo dibujado
+  return { it, img: img || ch.guideImage || '', imgM: t?.bannerImageMobile || t?.backdropMobile || '', blur: !img && !!ch.guideImage, now: it ? [lvName(it) === ch.name ? '' : lvName(it), lvSub(it)].filter(Boolean).join(' · ') : '' };
+}
+function heroBgHtml(b, t, img, imgM, blur){
   const fr = b.frame;
   if (fr && +fr.ar > 0 && img) return `<div class="hero-bg framed ${t?'':'wide'}" style="--fx:${frN(fr.x, 50)};--fy:${frN(fr.y, 50)};--fz:${+fr.z||1};--far:${+fr.ar}"><span class="hero-img" data-src="${esc(img)}" ${imgM?`data-src-m="${esc(imgM)}"`:''}></span>${t?genBlock(t):''}</div>`;
-  return `<div class="hero-bg ${t?'':'wide'}" ${img||imgM?`data-src="${esc(img||imgM)}"`:''} ${imgM?`data-src-m="${esc(imgM)}"`:''}>${t?genBlock(t):''}</div>`;
+  return `<div class="hero-bg ${t?'':'wide'} ${blur?'blur':''}" ${img||imgM?`data-src="${esc(img||imgM)}"`:''} ${imgM?`data-src-m="${esc(imgM)}"`:''}>${t?genBlock(t):''}</div>`;
 }
 function heroSlideHtml(b, t, i, n){
-      const img = b.image || t?.bannerImage || t?.backdrop || t?.poster;
-      const imgM = b.imageMobile || t?.bannerImageMobile || '';
-      const headline = b.headline || t?.title || '';
-      const text = b.text || t?.description || '';
+      const ch = heroChan(b), cn = ch && heroChanNow(ch);
+      const img = b.image || cn?.img || t?.bannerImage || t?.backdrop || t?.poster;
+      const imgM = b.imageMobile || (!b.image && cn?.imgM) || t?.bannerImageMobile || '';
+      const headline = b.headline || ch?.name || t?.title || '';
+      const text = b.text || (cn?.now ? 'Ahora: ' + cn.now : '') || t?.description || '';
       const tag = t?.tagline || '';
       const target = t ? playTarget(t) : null;
       const link = t ? (target ? target.url : '') : safeUrl(b.link);
       const vid = safeUrl(b.video || t?.previewVideo || ''), vidM = safeUrl(b.videoMobile || t?.previewVideoMobile || '');
       const fr = b.frame || null;
       return `<div class="hero-slide ${i===S.heroIdx?'on':''} ${fr ? 'framed' : ''}" ${fr ? `style="--ls:${+fr.ls||1};--lx:${+fr.lx||0};--ly:${+fr.ly||0}"` : ''} data-slide="${i}" ${vid?`data-video="${esc(vid)}"`:''} ${vidM?`data-video-m="${esc(vidM)}"`:''} ${i===S.heroIdx?'':'aria-hidden="true"'}>
-        ${heroBgHtml(b, t, img, imgM)}
-        ${t ? `<button class="hero-tap" data-open="${esc(t.id)}" aria-label="Ver ${esc(t.title)}"></button>` : ''}
+        ${heroBgHtml(b, t, img, imgM, cn?.blur && !b.image)}
+        ${t ? `<button class="hero-tap" data-open="${esc(t.id)}" aria-label="Ver ${esc(t.title)}"></button>` : ch ? `<button class="hero-tap" data-lvw-watch="${esc(ch.id)}" aria-label="Ver ${esc(ch.name)}"></button>` : ''}
         
         <div class="hero-copy">
+          ${ch ? '<span class="hero-live"><i></i><b>EN VIVO</b></span>' : ''}
           ${b.eyebrow ? `<span class="eyebrow">${esc(b.eyebrow)}</span>` : ''}
-          ${bLogo(b, t) ? `<img class="hero-logo" alt="${esc(t?.title || headline)}" data-img="${esc(bLogo(b, t))}" hidden><h1 class="logo-fallback" hidden>${esc(headline)}</h1>` : `<h1>${esc(headline)}</h1>`}
+          ${bLogo(b, t) ? `<img class="hero-logo" alt="${esc(ch?.name || t?.title || headline)}" data-img="${esc(bLogo(b, t))}" hidden><h1 class="logo-fallback" hidden>${esc(headline)}</h1>` : `<h1>${esc(headline)}</h1>`}
           ${tag ? `<div class="hero-tag">${esc(tag)}</div>` : ''}
-          ${t ? `<div class="hero-m-info"><span class="g">${esc((t.genres||[]).slice(0,2).join(', '))}</span><span class="cnt">${i+1} <i>·</i> ${n}</span></div>` : ''}
+          ${t ? `<div class="hero-m-info"><span class="g">${esc((t.genres||[]).slice(0,2).join(', '))}</span><span class="cnt">${i+1} <i>·</i> ${n}</span></div>` : ch ? `<div class="hero-m-info"><span class="g">${esc(text)}</span><span class="cnt">${i+1} <i>·</i> ${n}</span></div>` : ''}
           ${t ? `<div class="meta fx-eye">${fxEye(t)}</div><div class="meta-m">${t.rating ? `<span class="rating">${esc(t.rating)}</span>` : ''}${esc([t.year, (t.genres||[])[0]].filter(Boolean).join(' • '))}${fmtBadges(t).join('')}</div>` : ''}
           ${text ? `<p>${esc(text.length>220 ? text.slice(0,217)+'…' : text)}</p>` : ''}
           <div class="hero-actions">
-            ${t && isSoon(t) ? `<span class="btn btn-soon">${esc(soonLabel(t))}</span>` : link ? `<a class="btn btn-primary hero-play" ${t ? watchAttrs(t, target?.season, target?.episode) : 'data-watch'} href="${esc(t ? watchHref(t, target?.season, target?.episode) : link)}" ${t ? '' : 'target="_blank" rel="noopener"'}><span class="lbl-d">▶ ${esc(target?.cont ? target.label : (b.cta || 'Ver ahora'))}</span><span class="lbl-m">${ICONS.play} ${target?.cont ? 'Continuar' : 'Reproducir'}</span></a>` : ''}
+            ${ch ? `<button class="btn btn-primary hero-play" data-lvw-watch="${esc(ch.id)}"><span class="lbl-d">▶ ${esc(b.cta || 'Ver en vivo')}</span><span class="lbl-m">${ICONS.play} Ver en vivo</span></button>` : t && isSoon(t) ? `<span class="btn btn-soon">${esc(soonLabel(t))}</span>` : link ? `<a class="btn btn-primary hero-play" ${t ? watchAttrs(t, target?.season, target?.episode) : 'data-watch'} href="${esc(t ? watchHref(t, target?.season, target?.episode) : link)}" ${t ? '' : 'target="_blank" rel="noopener"'}><span class="lbl-d">▶ ${esc(target?.cont ? target.label : (b.cta || 'Ver ahora'))}</span><span class="lbl-m">${ICONS.play} ${target?.cont ? 'Continuar' : 'Reproducir'}</span></a>` : ''}
             ${t ? `<div class="fx-grp">${listBtn(t.id,'fx-ib')}<i class="fx-dv"></i><button class="fx-ib" data-open="${esc(t.id)}" aria-label="Más información" title="Más información">${FX_INFO}</button></div>${listWide(t.id)}` : ''}
           </div>
         </div></div>`;
@@ -1860,18 +1870,19 @@ function renderSeasonsEd(E){
 }
 function renderBanners(){
   const bs = S.banners.slice().sort((a,b)=>(a.order||0)-(b.order||0));
-  const opts = sel => `<option value="">— Sin título vinculado —</option>` + S.titles.map(t=>`<option value="${esc(t.id)}" ${sel===t.id?'selected':''}>${esc(t.title||'Sin título')}</option>`).join('');
+  const chs = (S.live?.channels || []).slice().sort((a, c) => (a.number||0) - (c.number||0));
+  const opts = (sel, ch) => `<option value="">— Sin título vinculado —</option>` + (chs.length ? `<optgroup label="Canales en vivo">${chs.map(c => `<option value="ch:${esc(c.id)}" ${ch===c.id?'selected':''}>● ${esc(c.name||'Canal')}${c.active===false?' (apagado)':''}</option>`).join('')}</optgroup>` : '') + `<optgroup label="Series y películas">${S.titles.map(t=>`<option value="${esc(t.id)}" ${!ch && sel===t.id?'selected':''}>${esc(t.title||'Sin título')}</option>`).join('')}</optgroup>`;
   return `<div class="panel-head"><h1>Banners</h1><button class="btn btn-primary" data-banner-add>+ Nuevo banner</button></div>
     <p style="margin:0;color:var(--muted);max-width:65ch">Los banners activos aparecen en orden aleatorio en cada visita. Los que marques como <b>Fijar primero</b> salen siempre al principio (en este orden) y después rotan los demás. Si un campo queda vacío se usa la información del título vinculado. Sin banners activos, la portada muestra los títulos destacados.</p>
-    <div class="banner-list">${bs.map((b,i)=>{ const t = byId(b.titleId); const img = b.image || t?.bannerImage || t?.backdrop;
+    <div class="banner-list">${bs.map((b,i)=>{ const ch = heroChan(b), t = b.channelId ? null : byId(b.titleId); const img = b.image || (ch && heroChanNow(ch).img) || t?.bannerImage || t?.backdrop;
       const prev = `<div class="bprev-wrap">
           <div class="bprev" role="button" tabindex="0" data-be="${esc(b.id)}" aria-label="Encuadrar foto y logo del banner ${i+1}">
             ${img ? `<span class="bprev-stage"><section class="hero">${heroSlideHtml(b, t, 0, 1).replace('class="hero-slide', 'class="hero-slide on')}</section></span><span class="bprev-hint"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2.5"/></svg>Encuadrar foto y logo</span>` : '<span class="bprev-empty">Subí una imagen o vinculá un título para ver cómo queda</span>'}
           </div>
           <div class="bprev-side">
             <span class="bprev-n">Banner #${i+1}</span>
-            <b class="bprev-t">${esc(b.headline || t?.title || 'Sin título')}</b>
-            <div class="bprev-tags"><span class="${b.active!==false?'on':''}">${b.active!==false?'Activo':'Apagado'}</span>${b.pinned?'<span class="on">Fijado primero</span>':''}${b.frame?'<span class="on">Encuadre propio</span>':''}${b.video||t?.previewVideo?'<span>Con video</span>':''}</div>
+            <b class="bprev-t">${esc(b.headline || ch?.name || t?.title || 'Sin título')}</b>
+            <div class="bprev-tags">${b.channelId ? `<span class="on">Canal en vivo${ch && ch.active === false ? ' · apagado: no se muestra' : !ch ? ' · ya no existe' : ''}</span>` : ''}<span class="${b.active!==false?'on':''}">${b.active!==false?'Activo':'Apagado'}</span>${b.pinned?'<span class="on">Fijado primero</span>':''}${b.frame?'<span class="on">Encuadre propio</span>':''}${b.video||t?.previewVideo?'<span>Con video</span>':''}</div>
             <p>Así se ve en tu pantalla. Tocá la vista previa para cambiar la imagen o el logo, mover la foto, hacer zoom y agrandar o mover el logo.</p>
             ${img ? `<button class="btn btn-primary bprev-btn" data-be="${esc(b.id)}">Editar imagen, logo y encuadre</button>` : ''}
             ${b.frame ? `<button class="btn btn-sm btn-line" data-be-clear="${esc(b.id)}">Quitar encuadre</button>` : ''}
@@ -1882,19 +1893,19 @@ function renderBanners(){
           <span style="font-size:12.5px;font-weight:700;color:var(--muted);margin-top:6px">Versión celular (opcional)</span>
           ${slot('mobilebanner','bannerm:'+b.id, b.imageMobile || t?.bannerImageMobile, 'r916', 'Subir imagen para celular')}
           <span class="hint"><b>1080 × 1920 px</b> (vertical 9:16, como la app del celular). El logo y los botones van encima, abajo al centro: dejá libre esa parte. Si no la cargás, se usa la del título o un recorte de la de escritorio.</span>
-          <span class="hint">${b.image ? 'Imagen propia de este banner.' : t?.bannerImage ? 'Usando la imagen de banner del título. Tocá para cambiarla.' : t?.backdrop ? 'Usando el fondo de la ficha. Cargá una imagen de banner en el título o tocá acá.' : 'Sin imagen todavía.'}</span>
+          <span class="hint">${b.image ? 'Imagen propia de este banner.' : ch ? 'Usando la foto de lo que está al aire en el canal. Tocá para poner una fija.' : t?.bannerImage ? 'Usando la imagen de banner del título. Tocá para cambiarla.' : t?.backdrop ? 'Usando el fondo de la ficha. Cargá una imagen de banner en el título o tocá acá.' : 'Sin imagen todavía.'}</span>
           <div class="order"><span class="code">#${i+1}</span>
             <button class="iconbtn" data-bmove="${esc(b.id)}" data-d="-1" aria-label="Subir" ${i===0?'disabled':''}>↑</button>
             <button class="iconbtn" data-bmove="${esc(b.id)}" data-d="1" aria-label="Bajar" ${i===bs.length-1?'disabled':''}>↓</button>
             <label class="check" style="margin-left:auto"><input type="checkbox" id="b-pin-${esc(b.id)}" data-bf="pinned" ${b.pinned?'checked':''}> Fijar primero</label>
             <label class="check"><input type="checkbox" id="b-act-${esc(b.id)}" data-bf="active" ${b.active!==false?'checked':''}> Activo</label></div></div>
         <div class="fgrid">
-          <label class="field span2"><span>Título vinculado</span><select class="select" id="b-t-${esc(b.id)}" data-bf="titleId">${opts(b.titleId)}</select></label>
+          <label class="field span2"><span>Título o canal en vivo</span><select class="select" id="b-t-${esc(b.id)}" data-bf="titleId">${opts(b.titleId, b.channelId)}</select>${ch ? '<span class="hint">El banner lleva la etiqueta EN VIVO, el logo del canal y lo que están pasando ahora. Al tocarlo se abre el canal.</span>' : ''}</label>
           <label class="field"><span>Antetítulo</span><input class="input" id="b-e-${esc(b.id)}" data-bf="eyebrow" value="${esc(b.eyebrow)}" placeholder="Estreno · Nueva temporada"></label>
-          <label class="field"><span>Texto del botón</span><input class="input" id="b-c-${esc(b.id)}" data-bf="cta" value="${esc(b.cta)}" placeholder="Ver ahora"></label>
-          <label class="field span2"><span>Título del banner</span><input class="input" id="b-h-${esc(b.id)}" data-bf="headline" value="${esc(b.headline)}" placeholder="${esc(t?.title || 'Título grande')}"></label>
-          <label class="field span2"><span>Texto</span><textarea class="textarea" style="min-height:70px" id="b-x-${esc(b.id)}" data-bf="text" placeholder="${esc(t?.tagline || '')}">${esc(b.text)}</textarea></label>
-          ${!b.titleId?`<label class="field span2"><span>Enlace del botón</span><input class="input" id="b-l-${esc(b.id)}" data-bf="link" value="${esc(b.link)}" placeholder="https://…"></label>`:''}
+          <label class="field"><span>Texto del botón</span><input class="input" id="b-c-${esc(b.id)}" data-bf="cta" value="${esc(b.cta)}" placeholder="${ch ? 'Ver en vivo' : 'Ver ahora'}"></label>
+          <label class="field span2"><span>Título del banner</span><input class="input" id="b-h-${esc(b.id)}" data-bf="headline" value="${esc(b.headline)}" placeholder="${esc(ch?.name || t?.title || 'Título grande')}"></label>
+          <label class="field span2"><span>Texto</span><textarea class="textarea" style="min-height:70px" id="b-x-${esc(b.id)}" data-bf="text" placeholder="${esc(ch ? 'Si lo dejás vacío: lo que está al aire ahora' : t?.tagline || '')}">${esc(b.text)}</textarea></label>
+          ${!b.titleId && !b.channelId?`<label class="field span2"><span>Enlace del botón</span><input class="input" id="b-l-${esc(b.id)}" data-bf="link" value="${esc(b.link)}" placeholder="https://…"></label>`:''}
           <div class="span2" data-row="b-${esc(b.id)}"><button class="btn btn-danger btn-sm" data-bdel="${esc(b.id)}">Eliminar banner</button></div>
         </div></div>`; }).join('') || '<p class="empty-note" style="padding:12px 0">Todavía no hay banners.</p>'}</div>`;
 }
@@ -1924,10 +1935,10 @@ document.addEventListener('click', async e => {
   const c = e.target.closest('[data-be-clear]'); if (!c || !S.owner) return;
   try { await S.db.doc('banners/' + c.dataset.beClear).update({ frame: null }); toast('Encuadre quitado'); } catch { toast('No se pudo quitar', true); }
 });
-const beImg = st => st.p.image !== undefined ? st.p.image : (st.b.image || st.t?.bannerImage || st.t?.backdrop || st.t?.poster || '');
+const beImg = st => st.p.image !== undefined ? st.p.image : (st.b.image || (heroChan(st.b) && heroChanNow(heroChan(st.b)).img) || st.t?.bannerImage || st.t?.backdrop || st.t?.poster || '');
 function beOpen(id){
   const b = S.banners.find(x => x.id === id); if (!b) return;
-  const t = byId(b.titleId);
+  const t = b.channelId ? null : byId(b.titleId);
   const f0 = b.frame || {};
   const { W, H } = beDims();
   beSt = { id, b, t, W, H, p: {}, f: { x: frN(f0.x, 50), y: frN(f0.y, 50), z: +f0.z || 1, ar: +f0.ar || 0, ls: +f0.ls || 1, lx: +f0.lx || 0, ly: +f0.ly || 0 }, sel: 'img' };
@@ -2615,7 +2626,7 @@ function renderLiveList(){
     <p class="lv-intro">Canales que se emiten todo el tiempo en la app de la tele, como la tele de antes: no se pausan ni se adelantan y todas las teles ven lo mismo al mismo tiempo.</p>
     ${L.channels.length ? `<div class="lv-cards">${L.channels.slice().sort((a,b) => (a.number||0)-(b.number||0)).map(ch => { const nw = liveNow(ch, L);
       return `<button class="lv-card" data-lv-open="${esc(ch.id)}">
-        ${lvTvHtml(ch, { small: 1 })}
+        ${ch.guideImage ? `<span class="lv-tv lv-card-th" style="background-image:url('${esc(ch.guideImage)}')"></span>` : lvTvHtml(ch, { small: 1 })}
         <span class="lv-card-b">
           <span class="lv-card-t"><b>${esc(ch.name || 'Sin nombre')}</b><i class="lv-pill ${ch.active !== false && nw ? 'on' : ''}">${ch.active === false ? 'Apagado' : nw ? '● Al aire' : 'Sin programas'}</i></span>
           <span class="lv-card-m">Canal ${esc(ch.number||1)} · ${(ch.items||[]).length} programas${nw ? ' · ciclo de ' + hm(nw.sc.cycle) : ''}</span>
@@ -4572,7 +4583,8 @@ app.addEventListener('change', async e => {
   if (el.dataset.bf){
     const id = el.closest('[data-banner]').dataset.banner;
     const val = el.type==='checkbox' ? el.checked : el.value;
-    try { await S.db.doc('banners/'+id).update({ [el.dataset.bf]: val }); if (el.dataset.bf==='titleId'||el.dataset.bf==='active'||el.dataset.bf==='pinned') toast('Banner actualizado'); }
+    const up = el.dataset.bf !== 'titleId' ? { [el.dataset.bf]: val } : val.startsWith('ch:') ? { channelId: val.slice(3), titleId: '' } : { titleId: val, channelId: '' };   // un banner es de un título o de un canal, no de los dos
+    try { await S.db.doc('banners/'+id).update(up); if (el.dataset.bf==='titleId'||el.dataset.bf==='active'||el.dataset.bf==='pinned') toast('Banner actualizado'); }
     catch(err){ toast('No se pudo guardar el banner', true); }
   }
 });
@@ -8125,7 +8137,10 @@ async function checkOwner(){
     else if (S.route === 'home' && S.loaded.t){ const y = window.scrollY; render(); window.scrollTo(0, y); }
   }, () => {});
   db.doc('site/live').onSnapshot(snap => {
-    RAW.live = snap.exists ? snap.data() : { ads: [], channels: [] }; S.live = LC(RAW.live);
+    const first = !RAW.live; RAW.live = snap.exists ? snap.data() : { ads: [], channels: [] }; S.live = LC(RAW.live);
+    // los banners de canales aparecen cuando llegan los canales
+    if (first && S.route === 'home' && S.loaded.t && S.banners.some(b => b.active !== false && b.channelId)){ const y = window.scrollY; render(); window.scrollTo(0, y); }
+    if (S.route === 'admin' && S.owner && S.adminTab === 'banners' && first) rerenderPanel();
     // con un canal abierto en el editor no se toca nada (se trabaja sobre el borrador hasta "Guardar")
     if (S.route === 'admin' && S.owner && S.adminTab === 'canales' && !S.lvEd) rerenderPanel();
   }, () => {});

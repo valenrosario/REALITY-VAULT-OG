@@ -753,7 +753,7 @@ private fun AdminBanners(nav: Nav) {
                 }
                 Column(Modifier.padding(start = 14.dp).weight(1f)) {
                     Text("#${i + 1}", style = ts(12, FontWeight.Bold, C.accent))
-                    Text(b.optString("headline").ifBlank { t?.optString("title") ?: "Sin título vinculado" }, style = ts(16, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(b.optString("headline").ifBlank { t?.optString("title") ?: if (b.optString("channelId").isNotBlank()) "● Canal en vivo" else "Sin título vinculado" }, style = ts(16, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ABadge(if (b.optBoolean("active", true)) "Activo" else "Pausado", if (b.optBoolean("active", true)) Color(0xFF7BE0A4) else Color(0xFF9A9A9A))
                         if (b.optBoolean("pinned")) ABadge("Fijado", Color.White)
@@ -785,7 +785,7 @@ private fun AdminBanner(id: String, nav: Nav) {
     val t = AdminData.titleById(doc.str("titleId"))
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(bottom = bottomPad + 110.dp)) {
-            item { AdminTop("Banner", t?.optString("title") ?: "Sin título vinculado", nav, onBack = { if (doc.dirty) askLeave = true else nav.back() }) }
+            item { AdminTop("Banner", t?.optString("title") ?: if (doc.str("channelId").isNotBlank()) "Canal en vivo (se elige en la web)" else "Sin título vinculado", nav, onBack = { if (doc.dirty) askLeave = true else nav.back() }) }
             item {
                 ACard("Así se ve en el celular", "Se actualiza mientras editás.") {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -840,7 +840,7 @@ private fun AdminBanner(id: String, nav: Nav) {
             saving = true
             scope.launch { runCatching { AdminData.saveBanner(b) }.onSuccess { doc.dirty = false; AdminToast.show("Banner guardado") }.onFailure { AdminToast.show(it.message ?: "No se pudo guardar", true) }; saving = false }
         }
-        if (picking) TitlePickerSheet({ doc.set("titleId", it); picking = false }, { picking = false })
+        if (picking) TitlePickerSheet({ doc.set("titleId", it); doc.set("channelId", ""); picking = false }, { picking = false })
         if (askLeave) AConfirm("¿Salir sin guardar?", null, "Salir", { askLeave = false; doc.dirty = false; nav.back() }, { askLeave = false })
         if (askDel) AConfirm("¿Eliminar este banner?", null, "Eliminar", {
             askDel = false; scope.launch { runCatching { AdminData.deleteBanner(id) }.onSuccess { AdminToast.show("Banner eliminado"); nav.back() }.onFailure { AdminToast.show("No se pudo eliminar", true) } }

@@ -90,7 +90,7 @@ class PantallasTest {
     @Test fun videoVivo() = grabar("envivo") { nav.section(Screen.Live); roll(1500); press('R', 1300); press('R', 1300); press('R', 1300); press('L', 1000) }
     @Test fun video2() = grabar("ficha") {
         Assume.assumeTrue(real)
-        val k = slides().map { it.t.title }.distinct().indexOf("The Simple Life")
+        val k = slides().mapNotNull { it.t?.title }.distinct().indexOf("The Simple Life")
         roll(500); repeat(k) { press('R', if (it == k - 1) 1300 else 230) }; press('O', 200); roll(2200); press('R', 500); press('R', 500); press('L', 400); press('L', 600); press('D', 1500); press('R', 450); press('R', 450); press('R', 1300); press('D', 1300); press('R', 1100); press('U', 700); press('U', 900); press('O', 2600)
         press('R', 260); press('R', 260); press('R', 900); press('O', 2300); press('O', 900); press('D', 900); press('R', 500); press('D', 900); press('R', 500); press('R', 1200); press('B', 1200)
     }
@@ -136,7 +136,7 @@ class PantallasTest {
         } else prueba()
         Store.loaded = true; Store.askProfile = false
         LiveUi.signal = false
-        if (real) (1L..400L).first { Store.bannerSeed = it; slides().map { x -> x.t.title }.distinct().let { l -> l.getOrNull(1) == "The Simple Life" && !slides()[0].t.isSoon } }
+        if (real) (1L..400L).first { Store.bannerSeed = it; slides().mapNotNull { x -> x.t?.title }.distinct().let { l -> l.getOrNull(1) == "The Simple Life" && slides()[0].t?.isSoon != true } }
         nav = Nav(); nav.section(Screen.Home); Intro.open = 1f; Intro.done = true
         rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { key(vuelta) { CompositionLocalProvider(LocalStage provides remember { StageCtl() }) { if (video && nav.top is Screen.Player) DemoPlayer(nav.top as Screen.Player, nav) else App(nav) {} } } } }
         tick(1200)
@@ -203,6 +203,14 @@ class PantallasTest {
         nav.go(Screen.Detail(serie.id)); go("", "ficha"); go("D", "episodios"); go("RR", "episodios3"); go("D", "ficha-2"); go("D", "ficha-3"); go("D", "ficha-4"); go("B", "ficha-atras"); go("B", "ficha-atras2")
         nav.go(Screen.Person(serie.cast.first().name)); go("", "persona"); go("B")
         Store.colls.firstOrNull()?.let { nav.go(Screen.Collection(it.id)); go("", "coleccion") }
+    }
+    /** Un canal en vivo como banner: primero en la fila de la portada, con su etiqueta, y al entrar abre el canal. */
+    @Test fun bannerEnVivo() {
+        val ch = liveChannels().first()
+        Store.banners = listOf(Banner("bv", "", "", "", "", true, 0, "", ch.id)); tick(600)
+        go("", "banner-en-vivo")
+        rule.runOnUiThread { rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, codes['O']!!)) }
+        org.junit.Assert.assertEquals(Screen.LiveTv(ch.id), nav.top)
     }
     @Test fun envivo() { nav.section(Screen.Live); go("", "envivo"); go("R", "envivo2"); go("RR", "envivo4") }
     @Test fun reproductor() {

@@ -119,10 +119,11 @@ enum class Kind(val fw: Dp, val fh: Dp, val r: Float, val gap: Dp, val lead: Dp 
 
 class Shot(
     val id: String, val img: String, val t: Title? = null, val rank: Int = 0, val badge: String = "", val frac: Float? = null,
-    val head: String = "", val meta: String = "", val text: String = "", val color: Color? = null, val logo: String = "", val on: Boolean = true, val art: String = "", val ok: () -> Unit = {}
+    val head: String = "", val meta: String = "", val text: String = "", val color: Color? = null, val logo: String = "", val on: Boolean = true, val art: String = "", val live: Boolean = false, val mark: String = "", val ok: () -> Unit = {}
 )
 class Shelf(val key: String, val title: String, val kind: Kind, val shots: List<Shot>)
 
+private val LivePink = Color(0xFFFF2E93)
 private val LabelH = 30.dp
 private val Shelf.h get() = kind.fh + LabelH
 
@@ -210,7 +211,7 @@ private fun ShotCard(c: Shot, k: Kind, e: () -> Float, m: Modifier) {
         else Placeholder(c.t, Modifier.fillMaxSize())
         // las que no están elegidas quedan un paso atrás
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - e() }.background(Color.Black.copy(alpha = if (c.on) .22f else .5f)))
-        if (c.badge.isNotBlank()) Text(c.badge, style = ts(14, FontWeight.Bold, Color.White), modifier = Modifier.align(Alignment.TopStart).padding(9.dp).background(Color.Black.copy(alpha = .62f), RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+        if (c.badge.isNotBlank()) Text(c.badge, style = ts(14, FontWeight.Bold, Color.White), modifier = Modifier.align(Alignment.TopStart).padding(9.dp).background(if (c.live) LivePink else Color.Black.copy(alpha = .62f), RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
         if (c.frac != null) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(5.dp).background(Color.Black.copy(alpha = .45f))) {
             Box(Modifier.fillMaxWidth(c.frac.coerceIn(.02f, 1f)).fillMaxHeight().background(C.accent))
         }
@@ -238,11 +239,15 @@ private fun <S> AnimatedContentTransitionScope<S>.swap() = (fadeIn(tween(340, 70
 
 private fun Title.shot(nav: Nav, rank: Int = 0) = Shot(id, if (rank > 0) poster.ifBlank { wide } else wide, this, rank, if (isSoon) L("Próximamente", "Coming soon") else "", ok = { nav.go(Screen.Detail(id)) })
 
+/** Un canal en vivo en la portada: con su miniatura en la fila y lo que está al aire de fondo. */
+private fun Slide.liveShot(c: LiveCard, nav: Nav) = Shot("live-" + c.ch.id, c.ch.guideImage.ifBlank { image }, null, badge = L("EN VIVO", "LIVE"), head = headline, text = text, art = image, live = true, mark = if (c.plain || headline != c.ch.name) "" else c.ch.logo,
+    ok = { val to = Screen.LiveTv(c.ch.id); if (Store.session == null) nav.go(Screen.Login(to)) else nav.go(to) })
+
 private fun shelvesFor(sec: Screen, nav: Nav): List<Shelf> {
     val pub = Store.published()
     if (sec == Screen.Home) {
         val sl = slides()
-        val first = if (sl.isEmpty()) emptyList() else listOf(Shelf("hoy", L("Para ver hoy", "Watch today"), Kind.WIDE, sl.map { it.t }.distinctBy { it.id }.map { it.shot(nav) }))
+        val first = if (sl.isEmpty()) emptyList() else listOf(Shelf("hoy", L("Para ver hoy", "Watch today"), Kind.WIDE, sl.mapNotNull { s -> s.t?.shot(nav) ?: s.live?.let { c -> s.liveShot(c, nav) } }.distinctBy { it.id }))
         val rows = homeRows().mapNotNull { r ->
             when (r.kind) {
                 "cont" -> Shelf(r.key, r.title, Kind.WIDE, r.titles.map { t ->
@@ -304,7 +309,11 @@ private val Key.isOk get() = this == Key.DirectionCenter || this == Key.Enter ||
 fun EscenarioScreen(sec: Screen, nav: Nav) {
     val stage = LocalStage.current
     if (!Store.loaded) { Loading(); return }
-    val shelves = remember(sec, Store.titles, Store.progress, Store.myList, Store.top10, Store.banners, Store.colls) { shelvesFor(sec, nav) }
+    // con un canal en la portada, cada minuto se actualiza lo que está al aire
+    var tick by remember { mutableIntStateOf(0) }
+    val hasLive = sec == Screen.Home && Store.banners.any { it.channelId.isNotBlank() }
+    LaunchedEffect(hasLive) { while (hasLive) { delay(60_000); tick++ } }
+    val shelves = remember(sec, Store.titles, Store.progress, Store.myList, Store.top10, Store.banners, Store.colls, Store.live, tick) { shelvesFor(sec, nav) }
     val mem = nav.memory.focus; val mk = "esc-$sec"
     val menu = remember { mutableStateOf(false) }
     var row by remember(sec) { mutableIntStateOf(mem["$mk-r"]?.toIntOrNull() ?: 0) }
@@ -355,8 +364,10 @@ private fun BoxScope.InfoBlock(shown: Shot?, y: () -> Dp, open: () -> Float) {
             val t = s?.t
             if (t != null && s.head.isBlank()) Marquee(t, if (s.rank > 0) L("N.º ${s.rank} de la semana", "No. ${s.rank} this week") else s.meta)
             else if (s != null) Column(Modifier.width(450.dp)) {
+                if (s.live) Text(L("●  EN VIVO", "●  LIVE"), style = ts(13.5f, FontWeight.Bold, Color.White), modifier = Modifier.padding(bottom = 10.dp).background(LivePink, RoundedCornerShape(99.dp)).padding(horizontal = 12.dp, vertical = 5.dp))
                 if (s.meta.isNotBlank()) Text(s.meta, style = ts(15, FontWeight.Bold, C.accent), maxLines = 1, modifier = Modifier.padding(bottom = 8.dp))
-                Text(s.head, style = td(40), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (s.mark.isNotBlank()) Img(s.mark, Modifier.width(290.dp).height(104.dp), scale = ContentScale.Fit, alignment = Alignment.BottomStart, crossfade = false)
+                else Text(s.head, style = td(40), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (s.text.isNotBlank()) Text(s.text, style = ts(16, color = Color.White).copy(lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
             }
         }

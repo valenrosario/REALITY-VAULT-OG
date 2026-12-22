@@ -119,6 +119,9 @@ h1,h2,h3{text-wrap:balance;margin:0}
 .hero .meta{font-size:13px}
 .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent-strong)}
 .hero h1{font-family:var(--display);font-weight:700;font-size:clamp(36px,5vw,72px);line-height:.95;letter-spacing:-.01em}
+.hero-live{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;padding:6px 12px;border-radius:99px;background:#ff2e93;color:#fff;font-family:var(--display);font-size:12.5px;font-weight:700;letter-spacing:.08em;line-height:1}
+.hero-live i{width:8px;height:8px;border-radius:50%;background:#fff;animation:lvxp 1.4s infinite}
+.hero-bg.blur{filter:blur(38px) brightness(.8);transform:scale(1.2)}
 .hero-logo{display:block;width:auto;height:auto;max-width:min(380px,62vw);max-height:clamp(64px,8vw,116px);margin-bottom:10px;object-fit:contain;object-position:left bottom;filter:drop-shadow(0 4px 18px rgba(var(--shadow-rgb),.25))}
 .sheet-title .hero-logo{max-width:min(280px,58%);max-height:96px}
 .brand-logo{height:34px;width:auto;max-width:180px;object-fit:contain;display:block}
@@ -1358,7 +1361,7 @@ a.cast-card:hover strong{color:var(--accent-2)}
 .lv-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px}
 .lv-card{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.06),0 8px 28px rgba(20,10,30,.06);transition:transform .2s,box-shadow .2s}
 .lv-card:hover,.lv-card:focus-visible{transform:translateY(-3px);box-shadow:0 2px 4px rgba(0,0,0,.08),0 18px 40px rgba(20,10,30,.12)}
-.lv-card .lv-tv{border-radius:0}
+.lv-card .lv-tv{border-radius:0}.lv-card .lv-card-th{background:#000 center/cover}
 .lv-card-b{display:flex;flex-direction:column;gap:4px;padding:14px 16px 16px}
 .lv-card-t{display:flex;align-items:center;gap:10px}.lv-card-t b{font-family:var(--display);font-size:18px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lv-card-m{font-size:13px;color:var(--muted)}.lv-card-n{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

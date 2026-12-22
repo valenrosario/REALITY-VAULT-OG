@@ -103,7 +103,9 @@ data class Title(
 
 data class Banner(
     val id: String, val titleId: String, val image: String, val headline: String,
-    val text: String, val active: Boolean, val order: Int, val imageMobile: String = ""
+    val text: String, val active: Boolean, val order: Int, val imageMobile: String = "",
+    /** Banner de un canal en vivo (en vez de un título). */
+    val channelId: String = ""
 )
 
 data class FeatItem(val titleId: String, val label: String, val image: String)
@@ -455,7 +457,7 @@ object Store {
         banners = (0 until bs.length()).mapNotNull { k ->
             val d = bs.optJSONObject(k)?.optJSONObject("data") ?: return@mapNotNull null
             Banner(d.s("id").ifBlank { bs.optJSONObject(k)?.s("id") ?: "" }, d.s("titleId"), d.s("image"), d.s("headline"), d.s("text"),
-                d.opt("active") != false, d.i("order"), d.s("imageMobile"))
+                d.opt("active") != false, d.i("order"), d.s("imageMobile"), d.s("channelId"))
         }.filter { it.active }.sortedBy { it.order }
         val site = j.optJSONArray("site") ?: JSONArray()
         var rows = emptyList<FeatRow>()
