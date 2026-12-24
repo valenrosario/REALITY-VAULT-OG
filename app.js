@@ -430,12 +430,6 @@ function byTaste(list, key, prof = tasteProfile()){
   const r = rng(key); const max = Math.max(1, ...[...prof.values()]);
   return list.map(t => ({ t, s: tasteScore(t, prof) / max + r() * .6 })).sort((a, b) => b.s - a.s).map(x => x.t);
 }
-function recommendedRow(){
-  const prof = tasteProfile(); if (!prof.size) return '';
-  const seen = new Set([...S.progress.keys(), ...recentOpened().slice(0, 3)]);
-  const list = byTaste(published().filter(t => t.poster && !seen.has(t.id) && tasteScore(t, prof) > 0), 'rec', prof).slice(0, 20);
-  return list.length >= 3 ? row(S.profile && pfList().length > 1 ? `Recomendado para ${S.profile.name}` : 'Recomendado para vos', list) : '';
-}
 function heroSlides(){
   const pub = published();
   const act = S.banners.filter(b => b.active !== false);
@@ -710,11 +704,6 @@ function logoFallbacks(root){
   });
 }
 
-function mobileChips(active){
-  const items = [['home','/','Todo'],['series','/series','Series'],['peliculas','/peliculas','Películas'],['proximamente','/proximamente','Próximamente'],['mi-lista','/mi-lista','Mi lista']];
-  // categorías con óvalo deslizante ("Tabs sliding" de transitions.dev); el movimiento lo hace slideChips() después de dibujar
-  return `<nav class="m-chips" aria-label="Secciones"><div class="t-tabs">${pillMarkup('t-tabs-pill')}${items.map(([k,h,l]) => `<a href="${h}" class="t-tab m-chip ${k===active?'on':''}" ${k===active?'aria-current="page"':''}>${l}</a>`).join('')}</div></nav>`;
-}
 let chipPrev = null;
 // movimiento tipo Apple: los dos bordes del óvalo son resortes separados. El borde que va adelante
 // es más firme y sale primero; el de atrás lo sigue más blando, así el óvalo se estira en el camino,
@@ -784,61 +773,7 @@ document.addEventListener('click', e => {
 }, true);
 // reparte las filas destacadas y las colecciones entre las filas comunes, en lugares al azar (fijos durante
 // la visita): cada una va después de una fila común distinta, así nunca quedan dos especiales seguidas
-function mixColls(rows, specials){
-  if (!specials.length) return rows.join('');
-  const sp = shuffled(specials, 'mix-order');
-  const slots = shuffled(rows.map((_, i) => i), 'mix-slots').slice(0, sp.length).sort((x, y) => x - y);
-  const at = new Map(slots.map((s, i) => [s, sp[i]]));
-  const out = [];
-  rows.forEach((row, i) => { out.push(row); if (at.has(i)) out.push(at.get(i)); });
-  sp.slice(slots.length).forEach(x => out.push(x));   // solo si hay más especiales que filas comunes
-  return out.join('');
-}
-function tvStrip(){
-  try { if (localStorage.getItem('rv-tvstrip') === '0') return ''; } catch {}
-  const tiles = shuffled(published().filter(t => t.poster), 'tvpromo').slice(0, 5);
-  if (tiles.length < 3) return '';
-  return `<section class="tvpromo" aria-label="App para la tele">
-    <div class="tvp-t"><small>APP PARA ANDROID TV</small><h3>Mirá Reality Vault<br>en tu tele</h3>
-      <p>Instalala, entrá con tu misma cuenta y seguí donde lo dejaste. Mi lista y tu progreso viajan con vos.</p>
-      <a class="tvp-btn" href="/tv">Descargar para TV</a></div>
-    <div class="tvp-tv" aria-hidden="true"><div class="tvp-scr"><i class="tvp-top"></i><div class="tvp-hero"></div><div class="tvp-row">${tiles.map(t => `<i style="background-image:url('${esc(t.poster)}')"></i>`).join('')}</div></div><b class="tvp-stand"></b></div>
-    <button class="tvs-x" data-tvs-close aria-label="Cerrar este aviso">✕</button></section>`;
-}
 document.addEventListener('click', e => { const x = e.target.closest('[data-tvs-close]'); if (!x) return; try { localStorage.setItem('rv-tvstrip', '0'); } catch {} x.closest('.tvstrip, .tvpromo')?.remove(); });
-function renderHome(){
-  const pub = published();
-  const newest = [...pub].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,20);
-  const series = pub.filter(t=>t.type==='serie');
-  const movies = pub.filter(t=>t.type!=='serie');
-  const feat = pub.filter(t=>t.featured);
-  const genres = {};
-  pub.forEach(t => (t.genres||[]).forEach(g => (genres[g] ||= []).push(t)));
-  // solo algunos géneros, que van rotando (con más chance los que le gustan)
-  const prof = tasteProfile(), rg = rng('genres'), maxP = Math.max(1, ...[...prof.values()]);
-  const genreRows = Object.entries(genres).filter(([, l]) => l.length >= 3)
-    .map(([g, l]) => ({ g, l, s: (prof.get(g) || 0) / maxP + rg() * 1.2 })).sort((a, b) => b.s - a.s).slice(0, 3);
-  if (Array.isArray(S.site.homeOrder)){
-    const R = { cont: continueRow, top10: top10Row, rec: recommendedRow, list: listRow, feat: () => row('Destacados', byTaste(feat, 'feat', prof)), new: () => row('Novedades', newest), series: () => row('Series', byTaste(series, 'series', prof), '/series'), movies: () => row('Películas', byTaste(movies, 'movies', prof), '/peliculas'), genres: () => genreRows.map(({ g, l }) => row(g, byTaste(l, 'g-' + g, prof))).join('') };
-    const secs = homeSecs().filter(x => !x.off), one = id => id.startsWith('f:') ? featRow(S.frows.find(f => 'f:' + f.id === id)) : id.startsWith('c:') ? collBanner(S.colls.find(c => 'c:' + c.id === id)) : R[id]?.();
-    const hero = secs.some(x => x.id === 'hero');
-    return mobileChips('home') + `<div class="home-bgfx" aria-hidden="true"></div>` + (hero ? renderHero() : '') + `<main class="home-main${hero ? '' : ' no-hero'}">${secs.filter(x => x.id !== 'hero').map(x => one(x.id) || '').join('')}${tvStrip()}</main>`;
-  }
-  return mobileChips('home') + `<div class="home-bgfx" aria-hidden="true"></div>` + renderHero() + `<main class="home-main">
-    ${continueRow()}
-    ${top10Row()}
-    ${recommendedRow()}
-    ${listRow()}
-    ${mixColls([
-      row('Destacados', byTaste(feat, 'feat', prof)),
-      row('Novedades', newest),
-      row('Series', byTaste(series, 'series', prof), '/series'),
-      row('Películas', byTaste(movies, 'movies', prof), '/peliculas'),
-      ...genreRows.map(({ g, l }) => row(g, byTaste(l, 'g-' + g, prof)))
-    ].filter(Boolean), [...(S.frows||[]).map(featRow), ...(S.colls||[]).map(c => collBanner(c))].filter(Boolean))}
-    ${tvStrip()}
-  </main>`;
-}
 S.br = { q: '', genre: '', dec: '', sort: '' };
 const BR_SORTS = [['', 'Al azar'], ['new', 'Más nuevas'], ['old', 'Más viejas'], ['az', 'De la A a la Z']];
 function brBase(kind){ return shuffled(published().filter(t => kind==='series' ? t.type==='serie' : t.type!=='serie'), 'browse-' + kind); }
@@ -852,29 +787,13 @@ function brList(kind){
 }
 function brGrid(kind){
   const list = brList(kind);
-  return list.length ? list.map(card).join('') : `<p class="empty-note br-empty">${S.br.q || S.br.genre || S.br.dec ? 'No hay títulos con esos filtros.' : `Todavía no hay ${kind==='series'?'series':'películas'} publicadas.`}</p>`;
+  return list.length ? nOrden(list).map(nAfiche).join('') : `<p class="np-n">${S.br.q || S.br.genre || S.br.dec ? 'No hay títulos con esos filtros.' : `Todavía no hay ${kind==='series'?'series':'películas'} publicadas.`}</p>`;
 }
 const DD_CARET = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 function ddMenu(key, cur, opts){
   const lab = (opts.find(o => o[0] === cur) || opts[0])[1];
   return `<div class="dd"><button class="dd-btn ${cur ? 'set' : ''}" data-dd aria-haspopup="listbox" aria-expanded="false">${cur ? '<i class="dd-dot"></i>' : ''}<span>${esc(lab)}</span>${DD_CARET}</button>
     <div class="dd-menu" role="listbox">${opts.map(([v, l]) => `<button role="option" data-ddv="${esc(key)}" data-v="${esc(v)}" aria-selected="${v === cur}" class="${v === cur ? 'on' : ''}"><span class="fx-ck">${v === cur ? '✓' : ''}</span>${esc(l)}</button>`).join('')}</div></div>`;
-}
-function renderBrowse(kind){
-  const base = brBase(kind), mov = kind !== 'series';
-  const genres = [...new Set(base.flatMap(t=>t.genres||[]))].sort((a,b)=>a.localeCompare(b,'es'));
-  const decs = [...new Set(base.map(t => +t.year).filter(Boolean).map(y => String(Math.floor(y/10)*10)))].sort((a,b)=>b-a);
-  const srch = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
-  const dice = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>';
-  return mobileChips(kind) + `<main class="br">
-    <div class="br-head"><div><h1>${mov ? 'Películas' : 'Series'}</h1><p>Descubrí ${mov ? 'películas' : 'series'} para ver</p></div>
-      <div class="br-tools"><label class="br-q">${srch}<input id="brq" data-kind="${kind}" type="search" value="${esc(S.br.q)}" placeholder="Buscar ${mov ? 'películas' : 'series'}…" autocomplete="off" aria-label="Buscar ${mov ? 'películas' : 'series'}"></label>
-        <div class="br-f"><button class="br-rnd" data-br-rnd="${kind}" aria-label="Elegir uno al azar" title="Elegir uno al azar">${dice}</button>
-          ${genres.length ? ddMenu('genre', S.br.genre, [['', 'Todos los géneros'], ...genres.map(g => [g, g])]) : ''}
-          ${decs.length > 1 ? ddMenu('dec', S.br.dec, [['', 'Todos los años'], ...decs.map(d => [d, `Años ${d}`])]) : ''}
-          ${ddMenu('sort', S.br.sort, BR_SORTS)}</div></div></div>
-    <div class="br-grid" id="brGrid">${brGrid(kind)}</div>
-  </main>`;
 }
 /* ---------- búsqueda: sin acentos, tolera errores de tipeo y ordena por relevancia ---------- */
 const srchNorm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -933,10 +852,6 @@ function renderSearch(){
 }
 
 /* ---------- búsqueda (como Peacock): página propia con el texto grande ---------- */
-function srTile(t){
-  const bg = t.backdrop || t.bannerImage || t.thumbWide || t.poster || '';
-  return `<a class="sr-t" href="${esc(titlePath(t))}" aria-label="${esc(t.title)}"><span class="sr-bg" data-src="${esc(bg)}"></span><span class="sr-sh"></span>${t.logo ? `<img class="sr-logo" alt="${esc(t.title)}" data-img="${esc(t.logo)}" hidden><strong class="sr-name logo-fallback" hidden>${esc(t.title)}</strong>` : `<strong class="sr-name">${esc(t.title)}</strong>`}</a>`;
-}
 function srPopular(){
   const pub = published(), seen = new Set(), out = [];
   const add = t => { if (t && !seen.has(t.id) && t.status !== 'borrador' && out.length < 12){ seen.add(t.id); out.push(t); } };
@@ -947,15 +862,10 @@ function srPopular(){
 }
 function srResults(){
   const q = S.q.trim();
-  if (!q) return `<h2 class="sr-h">Búsquedas populares</h2><div class="sr-grid">${srPopular().map(srTile).join('')}</div>`;
+  if (!q) return `<h2 class="sr-h">Búsquedas populares</h2>${nBusca(nOrden(srPopular()))}`;
   const list = searchTitles(q);
-  return `<h2 class="sr-h y">Resultados</h2>${list.length ? `<div class="sr-grid">${list.map(srTile).join('')}</div>`
+  return `<h2 class="sr-h y">Resultados</h2>${list.length ? `${nBusca(list)}`
     : `<p class="sr-empty">No encontramos nada con “${esc(q)}”. Probá con otra palabra, el nombre de un participante o un género.</p>`}${pedirHint()}`;
-}
-function renderSearchPage(){
-  return `<main class="sr"><div class="sr-bar"><input id="sq" type="search" value="${esc(S.q)}" placeholder="Buscá por título, participante o género" autocomplete="off" spellcheck="false" aria-label="Buscar">
-    <button class="sr-x" data-sr-clear aria-label="Borrar la búsqueda" ${S.q ? '' : 'hidden'}><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
-    <div id="srRes">${srResults()}</div><div id="srFr">${frHtml()}</div></main>`;
 }
 function srRefresh(){
   const r = document.getElementById('srRes'); if (!r) return;
@@ -1245,7 +1155,7 @@ function renderCatalogApple(ser, mov, nEps){
 }
 function slot(kind, path, value, cls, label){
   return `<div class="slot ${cls} ${value?'filled':''}" role="button" tabindex="0" data-slot="${kind}" data-path="${esc(path)}" ${value?`data-src="${esc(value)}"`:''} aria-label="${esc(label)}">
-    <span class="slot-empty">${esc(label)}</span><button type="button" class="slot-x" data-clear="${esc(path)}" aria-label="Quitar imagen">✕</button><button type="button" class="slot-url" data-slot-url="${esc(path)}" aria-label="Usar un enlace de imagen" title="Pegar enlace de imagen">🔗</button>${CROP_SPECS[kind] ? `<button type="button" class="slot-crop" data-slot-crop="${esc(path)}" data-slot-kind="${esc(kind)}" aria-label="Encuadrar la imagen" title="Mover y recortar la imagen">✂</button>` : ''}></div>`;
+    <span class="slot-empty">${esc(label)}</span><button type="button" class="slot-x" data-clear="${esc(path)}" aria-label="Quitar imagen">✕</button><button type="button" class="slot-url" data-slot-url="${esc(path)}" aria-label="Usar un enlace de imagen" title="Pegar enlace de imagen">🔗</button>${CROP_SPECS[kind] ? `<button type="button" class="slot-crop" data-slot-crop="${esc(path)}" data-slot-kind="${esc(kind)}" aria-label="Encuadrar la imagen" title="Mover y recortar la imagen">✂</button>` : ''}</div>`;
 }
 function chipField(key, label, list, suggest){
   const sugg = (suggest||[]).filter(x=>!list.includes(x)).slice(0,14);
@@ -1306,7 +1216,7 @@ function renderEditor(){
       <h3 style="margin-top:8px">Versión celular</h3>
       <div class="imgs imgs-m">
         <div class="field"><span>Banner principal · celular</span>${slot('mobilebanner','bannerImageMobile',E.bannerImageMobile,'r916','Subir banner para celular')}<span class="hint"><b>1080 × 1920 px</b> (vertical 9:16, como la portada de la app del celular). El logo, el texto y los botones van encima, abajo; el logo y los botones van abajo al centro.</span></div>
-        <div class="field"><span>Fondo de la ficha · celular</span>${slot('mobile','backdropMobile',E.backdropMobile,'r910','Subir fondo para celular')}<span class="hint"><b>1080 × 1200 px</b> (casi cuadrada, 9:10, como la ficha de la app del celular). Se muestra arriba al abrir el título; el logo va encima, abajo.</span></div>
+        <div class="field"><span>Fondo de la ficha · celular</span>${slot('mobile','backdropMobile',E.backdropMobile,'r910','Subir fondo para celular')}<span class="hint"><b>1080 × 1200 px</b> (casi cuadrada, 9:10, como la ficha de la app del celular). Se muestra arriba al abrir el título; el logo va encima, abajo.</span>${E.backdropMobile ? '' : nFocoCtl('t', E.backdrop, E.foco, .765)}</div>
       </div>
       <h3 style="margin-top:8px">Versión TV <small>solo para la app de la tele</small></h3>
       <div class="imgs imgs-m">
@@ -2036,22 +1946,22 @@ function renderBanners(){
     <div class="banner-list">${bs.map((b,i)=>{ const ch = heroChan(b), t = b.channelId ? null : byId(b.titleId); const img = b.image || (ch && heroChanNow(ch).img) || t?.bannerImage || t?.backdrop;
       const prev = `<div class="bprev-wrap">
           <div class="bprev" role="button" tabindex="0" data-be="${esc(b.id)}" aria-label="Encuadrar foto y logo del banner ${i+1}">
-            ${img ? `<span class="bprev-stage"><section class="hero">${heroSlideHtml(b, t, 0, 1).replace('class="hero-slide', 'class="hero-slide on')}</section></span><span class="bprev-hint"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2.5"/></svg>Encuadrar foto y logo</span>` : '<span class="bprev-empty">Subí una imagen o vinculá un título para ver cómo queda</span>'}
+            ${img ? `<span class="bprev-stage nv-v">${banFija(b, t)}</span><span class="bprev-hint"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2.5"/></svg>Encuadrar foto y logo</span>` : '<span class="bprev-empty">Subí una imagen o vinculá un título para ver cómo queda</span>'}
           </div>
           <div class="bprev-side">
             <span class="bprev-n">Banner #${i+1}</span>
             <b class="bprev-t">${esc(b.headline || ch?.name || t?.title || 'Sin título')}</b>
             <div class="bprev-tags">${b.channelId ? `<span class="on">Canal en vivo${ch && ch.active === false ? ' · apagado: no se muestra' : !ch ? ' · ya no existe' : ''}</span>` : ''}<span class="${b.active!==false?'on':''}">${b.active!==false?'Activo':'Apagado'}</span>${b.pinned?'<span class="on">Fijado primero</span>':''}${b.frame?'<span class="on">Encuadre propio</span>':''}${b.video||t?.previewVideo?'<span>Con video</span>':''}</div>
-            <p>Así se ve en tu pantalla. Tocá la vista previa para cambiar la imagen o el logo, mover la foto, hacer zoom y agrandar o mover el logo.</p>
+            <p>Así se ve en tu pantalla. Tocá la vista previa para cambiar la imagen o el logo, mover la foto, hacer zoom y agrandar el logo.</p>
             ${img ? `<button class="btn btn-primary bprev-btn" data-be="${esc(b.id)}">Editar imagen, logo y encuadre</button>` : ''}
             ${b.frame ? `<button class="btn btn-sm btn-line" data-be-clear="${esc(b.id)}">Quitar encuadre</button>` : ''}
           </div></div>`;
       return `<div class="bcard" data-banner="${esc(b.id)}">${prev}
         <div class="field">${slot('banner','banner:'+b.id, img, 'r31', 'Subir imagen del banner')}
-          <span class="hint"><b>2400 × 800 px</b> (3:1). Lo importante en el centro y la derecha.</span>
+          <span class="hint"><b>1920 × 1080 px</b> o más (16:9). Lo importante a la derecha: a la izquierda va el texto.</span>
           <span style="font-size:12.5px;font-weight:700;color:var(--muted);margin-top:6px">Versión celular (opcional)</span>
           ${slot('mobilebanner','bannerm:'+b.id, b.imageMobile || t?.bannerImageMobile, 'r916', 'Subir imagen para celular')}
-          <span class="hint"><b>1080 × 1920 px</b> (vertical 9:16, como la app del celular). El logo y los botones van encima, abajo al centro: dejá libre esa parte. Si no la cargás, se usa la del título o un recorte de la de escritorio.</span>
+          <span class="hint"><b>1080 × 1920 px</b> (vertical 9:16, como la app del celular). El logo y los botones van encima, abajo al centro: dejá libre esa parte. Si no la cargás, se usa la del título o un recorte de la de escritorio.</span>${b.imageMobile || t?.bannerImageMobile || t?.backdropMobile ? '' : nFocoCtl(b.id, img, b.focoM, .625)}
           <span class="hint">${b.image ? 'Imagen propia de este banner.' : ch ? 'Usando la foto de lo que está al aire en el canal. Tocá para poner una fija.' : t?.bannerImage ? 'Usando la imagen de banner del título. Tocá para cambiarla.' : t?.backdrop ? 'Usando el fondo de la ficha. Cargá una imagen de banner en el título o tocá acá.' : 'Sin imagen todavía.'}</span>
           <div class="order"><span class="code">#${i+1}</span>
             <button class="iconbtn" data-bmove="${esc(b.id)}" data-d="-1" aria-label="Subir" ${i===0?'disabled':''}>↑</button>
@@ -2075,7 +1985,7 @@ const setVw = () => document.documentElement.style.setProperty('--vw', (document
 addEventListener('resize', setVw); setVw();
 function beDims(){
   const W = Math.max(1100, document.documentElement.clientWidth || innerWidth);
-  const H = Math.round(Math.max(560, Math.min(innerHeight * .92, 880)));
+  const H = Math.max(560, innerHeight);
   return { W, H };
 }
 let beSt = null;
@@ -2084,8 +1994,7 @@ function bpFit(){
   document.querySelectorAll('.bprev').forEach(el => {
     el.style.aspectRatio = `${W}/${H}`;
     const st = el.querySelector('.bprev-stage'); if (!st) return;
-    st.style.width = W + 'px'; st.style.height = H + 'px'; st.style.setProperty('--vw', W + 'px'); st.style.setProperty('--gutter', Math.max(16, Math.min(56, W * .04)) + 'px');
-    const hero = st.querySelector('.hero'); if (hero) hero.style.height = H + 'px';
+    st.style.width = W + 'px'; st.style.height = H + 'px'; const hero = st.querySelector('.ba'); if (hero) hero.style.height = H + 'px';
     st.style.transform = `scale(${el.clientWidth / W})`;
   });
 }
@@ -2100,11 +2009,11 @@ function beOpen(id){
   const t = b.channelId ? null : byId(b.titleId);
   const f0 = b.frame || {};
   const { W, H } = beDims();
-  beSt = { id, b, t, W, H, p: {}, f: { x: frN(f0.x, 50), y: frN(f0.y, 50), z: +f0.z || 1, ar: +f0.ar || 0, ls: +f0.ls || 1, lx: +f0.lx || 0, ly: +f0.ly || 0 }, sel: 'img' };
+  beSt = { id, b, t, W, H, p: {}, f: { x: frN(f0.x, 50), y: frN(f0.y, 50), z: +f0.z || 1, ar: +f0.ar || 0, ls: f0.v === 2 ? +f0.ls || 1 : 1, auto: !(+f0.ar > 0) }, sel: 'img' };
   document.querySelector('.be-ov')?.remove();
   const ov = document.createElement('div'); ov.className = 'be-ov';
   ov.innerHTML = `<div class="be-box" role="dialog" aria-label="Encuadrar el banner">
-    <div class="be-top"><div><b>Encuadrar el banner</b><span>Así se ve en tu pantalla (${W} × ${H}). Arrastrá la foto para moverla; la ruedita del mouse hace zoom donde está el cursor. Tocá el logo para moverlo y agrandalo desde las esquinas. Al cerrar se guarda solo.</span></div>
+    <div class="be-top"><div><b>Encuadrar el banner</b><span>Así se ve en tu pantalla (${W} × ${H}). Arrastrá la foto para moverla; la ruedita del mouse hace zoom donde está el cursor. Tocá el logo para agrandarlo desde las esquinas. Al cerrar se guarda solo.</span></div>
       <button class="be-x" data-be-close aria-label="Cerrar">✕</button></div>
     <div class="be-main">
       <div class="be-wrap"><div class="be-stage"></div></div>
@@ -2124,7 +2033,7 @@ function beOpen(id){
       <div class="be-tabs"><button data-be-sel="img" class="on">Foto</button><button data-be-sel="logo">Logo</button></div>
       <label class="be-rng"><span>Zoom de la foto</span><input type="range" min="1" max="3" step=".01" data-be-r="z"><b data-be-v="z"></b></label>
       <label class="be-rng"><span>Tamaño del logo</span><input type="range" min=".4" max="2.6" step=".01" data-be-r="ls"><b data-be-v="ls"></b></label>
-      <div class="be-btns"><button class="btn btn-sm btn-line" data-be-act="center">Centrar foto</button><button class="btn btn-sm btn-line" data-be-act="logo">Logo a su lugar</button><button class="btn btn-sm btn-line" data-be-act="reset">Volver al original</button>
+      <div class="be-btns"><button class="btn btn-sm btn-line" data-be-act="center">Centrar foto</button><button class="btn btn-sm btn-line" data-be-act="logo">Logo al tamaño original</button><button class="btn btn-sm btn-line" data-be-act="reset">Volver al original</button>
         <span class="be-sp"></span><span class="be-busy" hidden>Subiendo…</span><button class="btn btn-sm btn-ghost" data-be-discard>Descartar cambios</button><button class="btn btn-sm btn-primary" data-be-act="save">Guardar</button></div></div></div>`;
   document.body.appendChild(ov);
   beBuild();
@@ -2133,57 +2042,11 @@ function beOpen(id){
   document.body.style.overflow = 'hidden';
 }
 // arma (o rearma) el banner dentro del editor con la imagen y el logo elegidos
-function beBuild(){
-  const st0 = beSt, stage = document.querySelector('.be-stage'); if (!st0 || !stage) return;
-  const img = beImg(st0);
-  const b = { ...st0.b, frame: null, image: img };
-  if (st0.p.logo !== undefined){ b.logo = st0.p.logo; b.logoOff = false; }
-  if (st0.p.logoOff !== undefined) b.logoOff = st0.p.logoOff;
-  const lg = bLogo(b, st0.t);
-  stage.style.cssText = `width:${st0.W}px;height:${st0.H}px;--vw:${st0.W}px;--gutter:${Math.max(16, Math.min(56, st0.W * .04))}px`;
-  stage.innerHTML = `<section class="hero be-hero" style="height:${st0.H}px">${heroSlideHtml(b, st0.t, 0, 1).replace('class="hero-slide', 'class="hero-slide on')}</section>
-    <div class="be-bar" aria-hidden="true"><span></span><i>Inicio</i><i>Películas</i><i>Series</i></div>
-    <div class="be-sel" hidden><span class="be-h h-tl" data-h="tl"></span><span class="be-h h-tr" data-h="tr"></span><span class="be-h h-bl" data-h="bl"></span><span class="be-h h-br" data-h="br"></span></div>`;
-  const bg = stage.querySelector('.hero-bg');
-  bg.removeAttribute('data-src'); bg.removeAttribute('data-src-m'); bg.classList.add('framed'); bg.style.backgroundImage = 'none';
-  if (img) bg.insertAdjacentHTML('afterbegin', `<span class="hero-img" style="background-image:url('${img.replace(/'/g, '%27')}')"></span>`);
-  stage.querySelectorAll('.hero-tap,.hero-mute').forEach(x => x.remove());
-  stage.querySelectorAll('a,button').forEach(x => { x.tabIndex = -1; });
-  hydrate(stage);
-  stage.querySelectorAll('.hero-logo').forEach(l => l.addEventListener('load', beApply));
-  if (img){ const im = new Image(); im.onload = () => { if (beSt === st0){ st0.f.ar = im.naturalWidth / im.naturalHeight; beApply(); } }; im.src = img; }
-  if (st0.fit) st0.fit();
-  // tarjetas de la derecha
-  const thI = document.querySelector('[data-be-th="img"]'), thL = document.querySelector('[data-be-th="logo"]');
-  if (thI) thI.style.backgroundImage = img ? `url("${img}")` : 'none';
-  if (thL) thL.innerHTML = lg ? `<img src="${esc(lg)}" alt="">` : '<em>Sin logo: se muestra el título en texto</em>';
-  const srcI = st0.p.image !== undefined ? 'Propia (sin guardar)' : st0.b.image ? 'Propia del banner' : 'Del título';
-  const srcL = (st0.p.logoOff ?? st0.b.logoOff) ? 'Texto' : st0.p.logo !== undefined ? 'Propio (sin guardar)' : st0.b.logo ? 'Propio del banner' : 'Del título';
-  const a = document.querySelector('[data-be-src="img"]'), c = document.querySelector('[data-be-src="logo"]'); if (a) a.textContent = srcI; if (c) c.textContent = srcL;
-  beApply();
-}
-function beLogo(){ return document.querySelector('.be-stage .hero-logo:not([hidden])') || document.querySelector('.be-stage .hero-copy h1:not([hidden])'); }
-function beApply(dirty){
-  if (!beSt) return; if (dirty === true) beSt.dirty = true; const f = beSt.f, stage = document.querySelector('.be-stage'); if (!stage) return;
-  const bg = stage.querySelector('.hero-bg'), slide = stage.querySelector('.hero-slide'); if (!bg || !slide) return;
-  if (f.ar){ bg.style.setProperty('--fx', f.x); bg.style.setProperty('--fy', f.y); bg.style.setProperty('--fz', f.z); bg.style.setProperty('--far', f.ar); }
-  slide.classList.add('framed'); slide.style.setProperty('--ls', f.ls); slide.style.setProperty('--lx', f.lx); slide.style.setProperty('--ly', f.ly);
-  document.querySelectorAll('[data-be-r]').forEach(r => { if (document.activeElement !== r) r.value = f[r.dataset.beR]; });
-  const vz = document.querySelector('[data-be-v="z"]'), vl = document.querySelector('[data-be-v="ls"]');
-  if (vz) vz.textContent = Math.round(f.z * 100) + '%'; if (vl) vl.textContent = Math.round(f.ls * 100) + '%';
-  document.querySelectorAll('[data-be-sel]').forEach(x => x.classList.toggle('on', x.dataset.beSel === beSt.sel));
-  stage.classList.toggle('sel-logo', beSt.sel === 'logo');
-  const lg = beLogo(), box = stage.querySelector('.be-sel');
-  if (lg && beSt.sel === 'logo'){
-    const sr = stage.getBoundingClientRect(), r = lg.getBoundingClientRect(), k = beSt.k || 1;
-    box.hidden = false; box.style.cssText = `left:${(r.left - sr.left) / k - 6}px;top:${(r.top - sr.top) / k - 6}px;width:${r.width / k + 12}px;height:${r.height / k + 12}px`;
-  } else if (box) box.hidden = true;
-}
 function beClose(){ document.querySelector('.be-ov')?.remove(); if (beSt?.fit) removeEventListener('resize', beSt.fit); beSt = null; document.body.style.overflow = ''; }
 const beClamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // zoom que deja quieto el punto que está debajo del cursor (o el centro, con la barra)
 function beZoom(nz, cx, cy){
-  const f = beSt.f, W = beSt.W, H = beSt.H; nz = beClamp(nz, 1, 3);
+  const f = beSt.f, W = beSt.W, H = beSt.H; nz = beClamp(nz, 1, 3); f.auto = false;
   if (!f.ar){ f.z = nz; return; }
   const geo = z => { const w = Math.max(W, H * f.ar) * z, h = w / f.ar; return { w, h }; };
   const g0 = geo(f.z), g1 = geo(nz);
@@ -2199,7 +2062,7 @@ document.addEventListener('pointerdown', e => {
   if (!beSt) return;
   const stage = e.target.closest('.be-stage'); if (!stage || e.button > 0) return;
   e.preventDefault();
-  const f = beSt.f, k = beSt.k || 1, W = beSt.W, H = beSt.H, h = e.target.closest('.be-h'), onLogo = !!h || !!e.target.closest('.hero-logo,.hero-copy h1,.be-sel');
+  const f = beSt.f, k = beSt.k || 1, W = beSt.W, H = beSt.H, h = e.target.closest('.be-h'), onLogo = !!h || !!e.target.closest('.n-logo,.ba-c h1,.be-sel');
   beSt.sel = onLogo ? 'logo' : 'img';
   const st = { x: e.clientX, y: e.clientY, f: { ...f }, h: h?.dataset.h };
   if (h){ const r = beLogo()?.getBoundingClientRect(); if (!r) return; st.cx = h.dataset.h.includes('l') ? r.right : r.left; st.cy = h.dataset.h.includes('t') ? r.bottom : r.top; st.d0 = Math.hypot(e.clientX - st.cx, e.clientY - st.cy) || 1; }
@@ -2207,8 +2070,8 @@ document.addEventListener('pointerdown', e => {
   const move = ev => {
     const dx = (ev.clientX - st.x) / k, dy = (ev.clientY - st.y) / k;
     if (st.h) f.ls = +beClamp(st.f.ls * Math.hypot(ev.clientX - st.cx, ev.clientY - st.cy) / st.d0, .4, 2.6).toFixed(3);
-    else if (beSt.sel === 'logo'){ f.lx = +(st.f.lx + dx / W).toFixed(4); f.ly = +(st.f.ly + dy / W).toFixed(4); }
-    else if (f.ar){
+    else if (beSt.sel !== 'logo' && f.ar && Math.hypot(dx, dy) > 3){
+      f.auto = false;
       const w = Math.max(W, H * f.ar) * f.z, hh = w / f.ar, ox = w - W, oy = hh - H;
       if (ox > .5) f.x = +beClamp(st.f.x - dx / ox * 100, 0, 100).toFixed(2);
       if (oy > .5) f.y = +beClamp(st.f.y - dy / oy * 100, 0, 100).toFixed(2);
@@ -2223,7 +2086,7 @@ document.addEventListener('wheel', e => {
   if (!beSt) return; const stage = e.target.closest('.be-stage'); if (!stage) return;
   e.preventDefault();
   const f = beSt.f, m = Math.exp(-e.deltaY * .0015);
-  if (e.target.closest('.hero-logo,.hero-copy h1,.be-sel')){ beSt.sel = 'logo'; f.ls = +beClamp(f.ls * m, .4, 2.6).toFixed(3); }
+  if (e.target.closest('.n-logo,.ba-c h1,.be-sel')){ beSt.sel = 'logo'; f.ls = +beClamp(f.ls * m, .4, 2.6).toFixed(3); }
   else { beSt.sel = 'img'; const [cx, cy] = beLocal(stage, e); beZoom(f.z * m, cx, cy); }
   beApply(true);
 }, { passive: false });
@@ -2238,8 +2101,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape'){ if (beSt.dirty) document.querySelector('[data-be-act="save"]')?.click(); else beClose(); return; }
   const a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!a || e.target.matches('input')) return;
   e.preventDefault(); const f = beSt.f, st = e.shiftKey ? 10 : 2;
-  if (beSt.sel === 'logo'){ f.lx = +(f.lx + a[0] * st / beSt.W).toFixed(4); f.ly = +(f.ly + a[1] * st / beSt.W).toFixed(4); }
-  else { f.x = beClamp(f.x - a[0] * st / 4, 0, 100); f.y = beClamp(f.y - a[1] * st / 4, 0, 100); }
+  if (beSt.sel === 'logo') f.ls = +beClamp(f.ls * (1 + (a[0] || -a[1]) * st / 200), .4, 2.6).toFixed(3);
+  else { f.auto = false; f.x = beClamp(f.x - a[0] * st / 4, 0, 100); f.y = beClamp(f.y - a[1] * st / 4, 0, 100); }
   beApply(true);
 });
 async function beSetMedia(kind, getUrl){
@@ -2247,7 +2110,7 @@ async function beSetMedia(kind, getUrl){
   try {
     if (busy) busy.hidden = false;
     const url = await getUrl(); if (!url || !beSt) return;
-    if (kind === 'img'){ beSt.p.image = url; beSt.p.imageFromTitle = false; Object.assign(beSt.f, { x: 50, y: 50, z: 1, ar: 0 }); }
+    if (kind === 'img'){ beSt.p.image = url; beSt.p.imageFromTitle = false; Object.assign(beSt.f, { x: 50, y: 50, z: 1, ar: 0, auto: true }); }
     else { beSt.p.logo = url; beSt.p.logoOff = false; }
     beSt.dirty = true; beBuild();
   } catch (err){ toast(err?.message || 'No se pudo subir', true); }
@@ -2264,18 +2127,17 @@ document.addEventListener('click', async e => {
   const ln = e.target.closest('[data-be-link]');
   if (ln){ const k = ln.dataset.beLink; const u = prompt(k === 'logo' ? 'Pegá el enlace del logo (PNG)' : 'Pegá el enlace de la imagen'); if (u && safeUrl(u.trim())) beSetMedia(k, async () => u.trim()); else if (u) toast('Ese enlace no es válido', true); return; }
   const df = e.target.closest('[data-be-def]');
-  if (df){ if (df.dataset.beDef === 'img'){ beSt.p.image = ''; beSt.p.imageDefault = true; Object.assign(beSt.f, { x: 50, y: 50, z: 1, ar: 0 }); } else { beSt.p.logo = ''; beSt.p.logoOff = false; } beSt.dirty = true; beBuildDefault(); return; }
+  if (df){ if (df.dataset.beDef === 'img'){ beSt.p.image = ''; beSt.p.imageDefault = true; Object.assign(beSt.f, { x: 50, y: 50, z: 1, ar: 0, auto: true }); } else { beSt.p.logo = ''; beSt.p.logoOff = false; } beSt.dirty = true; beBuildDefault(); return; }
   if (e.target.closest('[data-be-off]')){ beSt.p.logoOff = true; beSt.dirty = true; beBuild(); return; }
   const a = e.target.closest('[data-be-act]'); if (!a) return;
   const f = beSt.f, act = a.dataset.beAct;
   if (act !== 'save') beSt.dirty = true;
-  if (act === 'center'){ f.x = 50; f.y = 50; f.z = 1; beSt.sel = 'img'; }
-  else if (act === 'logo'){ f.ls = 1; f.lx = 0; f.ly = 0; beSt.sel = 'logo'; }
-  else if (act === 'reset'){ Object.assign(f, { x: 50, y: 50, z: 1, ls: 1, lx: 0, ly: 0 }); }
+  if (act === 'center'){ f.x = 50; f.y = 50; f.z = 1; f.auto = false; beSt.sel = 'img'; }
+  else if (act === 'logo'){ f.ls = 1; beSt.sel = 'logo'; }
+  else if (act === 'reset'){ Object.assign(f, { x: 50, y: 50, z: 1, ls: 1, auto: true }); }
   else if (act === 'save'){
     a.disabled = true;
-    const plain = f.x === 50 && f.y === 50 && f.z === 1 && f.ls === 1 && !f.lx && !f.ly;
-    const patch = { frame: plain ? null : { x: f.x, y: f.y, z: +(+f.z).toFixed(3), ar: +(+(f.ar || 1.7778)).toFixed(4), ls: +(+f.ls).toFixed(3), lx: f.lx, ly: f.ly } };
+    const ls = +(+f.ls).toFixed(3), patch = { frame: f.auto ? (ls === 1 ? null : { ls, v: 2 }) : { x: f.x, y: f.y, z: +(+f.z).toFixed(3), ar: +(+(f.ar || 1.7778)).toFixed(4), ls, v: 2 } };
     if (beSt.p.image !== undefined) patch.image = beSt.p.imageFromTitle ? '' : beSt.p.image;
     if (beSt.p.logo !== undefined) patch.logo = beSt.p.logo;
     if (beSt.p.logoOff !== undefined) patch.logoOff = beSt.p.logoOff;
@@ -2294,7 +2156,6 @@ function beBuildDefault(){
 S.frows = [];
 S.colls = [];
 const tintCache = new Map();
-function fallbackTint(t){ return `hsl(${hue(t.title||t.id)},55%,22%)`; }
 function computeTint(url){
   if (tintCache.has(url)) return tintCache.get(url);
   let saved = null; try { saved = JSON.parse(localStorage.getItem('rv-tints') || '{}')[url]; } catch {}
@@ -2332,67 +2193,14 @@ function applyTints(root){
 /* ---------- colecciones (estilo HBO Max) ---------- */
 const collSlug = c => slugify(c.name || '') || c.id;
 const collItems = c => (c.items || []).map(byId).filter(t => t && t.status !== 'borrador');
-function collArt(c, items){
-  if (c.image) return `<span class="coll-img" data-src="${esc(c.image)}"></span>`;
-  const ps = items.filter(t => t.poster);
-  if (!ps.length) return '';
-  // respeta el orden de la colección: la fila de arriba arranca con el primero, la de abajo sigue con los que vienen
-  const k = ps.length >= 4 ? Math.ceil(ps.length / 2) : ps.length;
-  const r1 = ps.slice(0, k), r2 = ps.length >= 4 ? ps.slice(k) : ps;
-  const fill = a => { const out = []; while (out.length < 8) out.push(...a); return out; };
-  const rowH = (a) => { const html = fill(a).map(t => `<span class="coll-p" data-src="${esc(t.poster)}"></span>`).join(''); return `<span class="coll-prow"><span class="coll-trk">${html}${html}</span></span>`; };
-  return `<span class="coll-wall">${rowH(r1)}${rowH(r2)}</span>`;
-}
 /* Colección "de borde a borde" (opcional, se elige en el panel): portada grande a todo el ancho,
    logo propio, color de fondo/difuminado y una fila con los títulos marcados (en el orden de la colección). */
 const hexOk = v => /^#[0-9a-f]{6}$/i.test(String(v || ''));
-function collRowItems(c){ const items = collItems(c); const pick = new Set(c.row || []); const l = pick.size ? items.filter(t => pick.has(t.id)) : items; return l.slice(0, 24); }
-function collFull(c){
-  const items = collItems(c); if (!items.length) return '';
-  const col = hexOk(c.color) ? c.color : '#3a1230';
-  const rgb = [1,3,5].map(i => parseInt(col.slice(i, i+2), 16)).join(',');
-  const href = '/coleccion/' + esc(collSlug(c));
-  return `<section class="cfull" style="--cf:${col};--cf-rgb:${rgb}">
-    ${c.image ? `<span class="cf-img" data-src="${esc(c.image)}"></span>` : ''}<span class="cf-glow"></span>
-    <a class="cf-txt" href="${href}" aria-label="Ver la colección ${esc(c.name || '')}"><span class="coll-k">Colección</span>
-      ${safeUrl(c.logo) ? `<img class="cf-logo" alt="${esc(c.name || '')}" data-img="${esc(c.logo)}" hidden><span class="cf-name logo-fallback" hidden>${esc(c.name || 'Colección')}</span>` : `<span class="cf-name">${esc(c.name || 'Colección')}</span>`}
-      ${c.tagline ? `<span class="cf-tag">${esc(c.tagline)}</span>` : ''}<span class="btn cf-btn">Ver colección</span></a>
-    <div class="cf-row row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anterior">‹</button><div class="rail">${collRowItems(c).map(t => `<div class="cf-it">${card(t)}<span class="cf-t">${esc(t.title || '')}</span></div>`).join('')}</div><button class="rail-btn r" data-scroll="1" aria-label="Siguiente">›</button></div>
-  </section>`;
-}
 // franja de colección: según el desplazamiento se muestran las flechas y el difuminado de cada lado
 document.addEventListener('scroll', e => {
   const r = e.target; if (!(r instanceof Element) || !r.matches('.cfull .rail')) return;
   const w = r.parentElement; w.classList.toggle('scrolled', r.scrollLeft > 8); w.classList.toggle('at-end', r.scrollLeft + r.clientWidth >= r.scrollWidth - 8);
 }, true);
-function collBanner(c, big){
-  if (!big && c.style === 'full') return collFull(c);
-  const items = collItems(c);
-  if (!items.length) return '';
-  const n = items.length;
-  const glow = c.image || (items.find(t => t.poster) || {}).poster || '';
-  const inner = `${glow ? `<span class="coll-blur" data-src="${esc(glow)}"></span>` : ''}<span class="coll-art">${collArt(c, items)}</span><span class="coll-fade"></span>
-    <span class="coll-txt"><span class="coll-k">Colección</span><span class="coll-name">${esc(c.name || 'Colección')}</span>${c.tagline ? `<span class="coll-tag">${esc(c.tagline)}</span>` : ''}
-    ${big ? `<span class="coll-n">${n} título${n === 1 ? '' : 's'}</span>` : `<span class="btn coll-btn">Ver colección</span>`}</span>`;
-  return big ? `<section class="coll big">${inner}</section>`
-    : `<section class="row coll-row"><a class="coll" href="/coleccion/${esc(collSlug(c))}" aria-label="Ver la colección ${esc(c.name || '')}">${inner}</a></section>`;
-}
-function renderCollection(slug){
-  const c = (S.colls || []).find(x => collSlug(x) === slug || x.id === slug);
-  const items = c ? collItems(c) : [];
-  if (!c || !items.length) return `<div class="lock"><h1>No encontramos esta colección</h1><p>Puede que ya no esté disponible.</p><a class="btn btn-line" href="/">Volver al inicio</a></div>`;
-  // portada grande (imagen de la colección + logo) y abajo una fila con los títulos, en el orden elegido
-  const art = c.image || (items.find(t => t.backdrop || t.bannerImage) || {}).backdrop || (items.find(t => t.bannerImage) || {}).bannerImage || (items.find(t => t.poster) || {}).poster || '';
-  const n = items.length;
-  return `<main class="coll-page cp2"><section class="cp-hero" style="${hexOk(c.color) ? `--cp:${esc(c.color)}` : ''}">
-      ${art ? `<span class="cp-bg" data-src="${esc(art)}"></span>` : ''}<span class="cp-sh"></span>
-      <div class="cp-ct"><span class="coll-k">Colección</span>
-        ${c.logo ? `<img class="cp-logo" alt="${esc(c.name || 'Colección')}" data-img="${esc(c.logo)}" hidden><h1 class="cp-name logo-fallback" hidden>${esc(c.name || 'Colección')}</h1>` : `<h1 class="cp-name">${esc(c.name || 'Colección')}</h1>`}
-        ${c.tagline ? `<p class="cp-tag">${esc(c.tagline)}</p>` : ''}<span class="cp-n">${n} título${n === 1 ? '' : 's'}</span></div></section>
-    <section class="row cp-row"><div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anterior">‹</button>
-      <div class="rail">${items.map(card).join('')}</div>
-      <button class="rail-btn r" data-scroll="1" aria-label="Siguiente">›</button></div></section></main>`;
-}
 let collSaveT = null;
 function saveColls(now){
   clearTimeout(collSaveT);
@@ -2438,7 +2246,7 @@ function renderCollsAdmin(){
               <button class="ctile-x" data-coll-rm="${esc(c.id)}" data-tid="${esc(t.id)}" aria-label="Quitar ${esc(t.title||'')} de la colección">✕</button></div>`).join('')}</div>` : '<p class="empty-note" style="padding:4px 0 8px">Todavía no tiene títulos. Buscalos acá abajo.</p>'}
             <div class="csearch"><input class="input" id="co-q-${esc(c.id)}" data-coll-search="${esc(c.id)}" autocomplete="off" placeholder="Buscar un título para agregar…" aria-label="Buscar un título para agregar"><div class="csearch-res" hidden></div></div>
           </div>
-          <div class="field"><span>Así se ve en el inicio</span><div class="coll-prev">${collBanner(c) || '<p class="empty-note" style="padding:8px 0">Agregá al menos un título publicado para verla.</p>'}</div></div>
+          <div class="field"><span>Así se ve en el celular</span><div class="coll-prev nv-v">${(collItems(c).length && nBanda({ col: c, l: nOrden(collItems(c)), href: '#' })) || '<p class="empty-note" style="padding:8px 0">Agregá al menos un título publicado para verla.</p>'}</div></div>
         </div>` : ''}
       </div>`; }).join('')}</div>` : '<p class="empty-note" style="padding:12px 0">Todavía no hay colecciones. Tocá “+ Nueva colección”.</p>'}`;
 }
@@ -2550,24 +2358,6 @@ function sortEnd(){
 }
 document.addEventListener('pointerup', sortEnd);
 document.addEventListener('pointercancel', sortEnd);
-function featRow(r){
-  const raw = (r.items || []).map(it => ({ it, t: byId(it.titleId) })).filter(x => x.t && x.t.status !== 'borrador');
-  if (!raw.length) return '';
-  // por defecto se respeta el orden que armaste en el panel; "Aleatorio" lo mezcla (según gustos) en cada visita
-  let items = raw;
-  if (r.order === 'random'){ const order = byTaste(raw.map(x => x.t), 'frow-' + r.id); items = raw.slice().sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t)); }
-  return `<section class="row frow"><div class="row-head"><h2>${esc(r.title || 'Destacados')}</h2></div>
-    <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anterior">‹</button>
-    <div class="rail rail-feat">${items.map(({ it, t }) => {
-      const img = it.image || t.backdrop || t.bannerImage || t.poster || '';
-      const meta = [t.year, (t.genres||[]).slice(0,2).join(', ')].filter(Boolean).join(' • ');
-      return `<button class="fc" data-open="${esc(t.id)}" aria-label="${esc(t.title)}" style="--tint:${fallbackTint(t)}" ${img ? `data-tint-src="${esc(img)}"` : ''}>
-        <span class="fc-bg" ${img ? `data-src="${esc(img)}"` : ''}>${genBlock(t, '', '')}</span><span class="fc-sh"></span>
-        <span class="fc-ct">${it.label ? `<span class="fc-chip">${esc(it.label)}</span>` : ''}
-          ${t.logo ? `<img class="fc-logo" alt="${esc(t.title)}" data-img="${esc(t.logo)}" hidden><b class="fc-title logo-fallback" hidden>${esc(t.title)}</b>` : `<b class="fc-title">${esc(t.title)}</b>`}
-          <span class="fc-meta">${t.rating ? `<i>${esc(t.rating)}</i>` : ''}${esc(meta)}</span></span></button>`; }).join('')}</div>
-    <button class="rail-btn r" data-scroll="1" aria-label="Siguiente">›</button></div></section>`;
-}
 let frowSaveT = null;
 function saveFrows(now){
   clearTimeout(frowSaveT);
@@ -3556,72 +3346,6 @@ function lvxPick(chans, t0, t1, now){
   }
   return first;
 }
-function lvxHero(sel, now){
-  if (!sel) return '';
-  const { ch, z } = sel; const it = z.b.it; const t = byId(it.titleId); const ep = lvEp(it);
-  const live = now >= z.s && now < z.e, soon = z.s > now;
-  const th = lvThumb(it) || ch.guideImage || '';
-  const pct = live ? Math.min(100, Math.max(0, (now - z.s) / (z.e - z.s) * 100)) : 0;
-  const grp = sel.cell && sel.cell.items;
-  const desc = grp ? '' : ((ep && (ep.description || ep.overview)) || t?.description || t?.tagline || '');
-  const when = live ? `Quedan ${Math.max(1, Math.ceil((z.e - now) / 60000))} min` : soon ? `Empieza a las ${clock(z.s)}` : `Terminó a las ${clock(z.e)}`;
-  return `<div class="lvx-hero">
-    <div class="lvx-pv" ${th ? `style="background-image:url('${esc(th)}')"` : ''}>
-      ${live ? '<span class="lvx-live"><i></i>EN VIVO</span>' : `<span class="lvx-live off">${soon ? 'MÁS TARDE' : 'EMITIDO'}</span>`}
-      ${ch.logo ? `<img class="lvx-chl" src="${esc(ch.logo)}" alt="">` : ''}
-      ${live ? `<span class="lvx-pbar"><b style="width:${pct.toFixed(1)}%"></b></span>` : ''}
-    </div>
-    <div class="lvx-info">
-      <div class="lvx-meta"><span>Canal ${esc(ch.number || '')}</span><span>·</span><span>${esc(sel.cell && sel.cell.cont ? sel.cell.title : ch.name || '')}</span></div>
-      <h2>${esc(lvName(it))}</h2>
-      <div class="lvx-sub">${esc(lvSub(it))}</div>
-      <div class="lvx-time"><b>${clock(z.s)} – ${clock(z.e)}</b><span>${when}</span></div>
-      ${desc ? `<p class="lvx-desc">${esc(desc)}</p>` : ''}
-      ${grp ? `<ol class="lvx-list"><li class="lvx-lh">${sel.cell.cont ? 'Ahora y a continuación' : `En este bloque · ${grp.length} videos`}</li>${grp.slice(sel.cell.cont ? Math.max(0, grp.indexOf(z)) : 0).slice(0, 6).map(q => `<li class="${q === z ? 'on' : ''}"><time>${clock(q.s)}</time><span>${esc(lvName(q.b.it))}${lvSub(q.b.it) ? ' · ' + esc(lvSub(q.b.it)) : ''}</span></li>`).join('')}${!sel.cell.cont && grp.length > 6 ? `<li class="lvx-lh">y ${grp.length - 6} más…</li>` : ''}</ol>` : ''}
-      <div class="lvx-btns"><button class="lvx-play" data-lvw-watch="${esc(ch.id)}">▶ ${live ? 'Ver en vivo' : 'Ver canal'}</button>${live ? '' : `<span class="lvx-note">Se emite a las ${clock(z.s)}. En vivo no se puede adelantar.</span>`}</div>
-    </div>
-  </div>`;
-}
-function renderLiveGuideWeb(){
-  const chans = lvWebChannels(); const now = lvNowMs();
-  const t0 = now - (now % (30 * 60000)), t1 = t0 + LVW_HOURS * 3600000;
-  const x = ms => (ms - t0) / 60000 * LVW_PX;
-  const W = LVW_HOURS * 60 * LVW_PX;
-  const ticks = []; for (let m = t0; m <= t1; m += 30 * 60000) ticks.push(`<span style="left:${x(m)}px">${clock(m)}</span>`);
-  const sel = chans.length ? lvxPick(chans, t0, t1, now) : null;
-  const bg = sel ? (lvThumb(sel.z.b.it) || sel.ch.guideImage || '') : '';
-  return `<section class="lvw lvx">
-    <div class="lvx-bg" ${bg ? `style="background-image:url('${esc(bg)}')"` : ''}></div>
-    ${chans.length ? lvxHero(sel, now) : ''}
-    <div class="lvx-bar"><h1>Guía <small>En vivo</small></h1>
-      <div class="lvx-ctl"><button data-lvx-now>Ahora</button><button data-lvx-go="-1" aria-label="Antes">‹</button><button data-lvx-go="1" aria-label="Después">›</button><span class="lvw-clock" data-lvw-clock>${clock(now)}</span></div></div>
-    ${chans.length ? `<div class="lvw-scroll" data-lvw-scroll><div class="lvw-in" style="--tl:${W}px;--nowx:${x(now)}px">
-      <div class="lvw-times"><span class="lvw-hoy">HOY</span><div class="lvw-tl">${ticks.join('')}</div></div>
-      ${chans.map(ch => { const sc = lvWebSched(ch); const bl = lvBlocksBetween(sc, ch, t0, t1); const cc = lvCurBlock(bl, now), cur = cc.z;
-        return `<div class="lvw-row">
-          <button class="lvw-ch" data-lvw-watch="${esc(ch.id)}" aria-label="Ver ${esc(ch.name)}">${ch.logo ? `<img src="${esc(ch.logo)}" alt="">` : `<b>${esc((ch.name||'').toUpperCase())}</b>`}<i>${esc(ch.number || '')}</i></button>
-          <div class="lvw-tl">${lvxCells(bl, ch, t0, t1).map(z => { const live = now >= z.s && now < z.e, next = z === cur && !live; const l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
-            const on = sel && sel.ch.id === ch.id && sel.cell && sel.cell.s === z.s;
-            const pct = live ? Math.min(100, (now - z.s) / (z.e - z.s) * 100) : 0;
-            const sub = lvxSub(z, now), grp = z.items;
-            return `<button class="lvw-b ${live ? 'now' : ''} ${on ? 'sel' : ''} ${grp ? 'grp' : ''} ${w < 70 ? 'tiny' : ''}" style="left:${l}px;width:${w}px" data-lvx-sel="${esc(ch.id)}|${z.s}" title="${esc(z.cont ? z.title : grp ? grp.map(q => lvName(q.b.it)).join(' / ') : lvLabel(z.b.it))}${z.cont ? '' : ` · ${clock(z.s)} – ${clock(z.e)}`}">
-              <small>${z.cont ? '<i class="lvx-dot"></i>EN VIVO · 24 HS' : live ? '<i class="lvx-dot"></i>EN VIVO' : next ? 'A CONTINUACIÓN' : `${clock(z.s)} – ${clock(z.e)}`}</small><b>${esc(z.cont ? z.title : lvName(sub.b.it))}</b><span>${z.cont ? `Ahora: ${esc(lvName(sub.b.it))}` : grp ? `+${grp.length - 1} videos más` : esc(lvSub(z.b.it))}</span>${live && !z.cont ? `<em class="lvx-prog"><u style="width:${pct.toFixed(1)}%"></u></em>` : ''}</button>`; }).join('')}</div>
-        </div>`; }).join('')}
-      <i class="lvw-now" style="left:calc(var(--lc) + var(--nowx))"><em>AHORA</em></i>
-    </div></div>` : `<p class="lvw-empty">Todavía no hay canales al aire.</p>`}
-  </section>`;
-}
-function lvxRefresh(){
-  const sec = app.querySelector('.lvw'); if (!sec) return;
-  const sc0 = sec.querySelector('[data-lvw-scroll]'); const sl = sc0 ? sc0.scrollLeft : 0, st = window.scrollY;
-  const tmp = document.createElement('div'); tmp.innerHTML = renderLiveGuideWeb(); sec.replaceWith(tmp.firstElementChild);
-  const ns = app.querySelector('[data-lvw-scroll]'); if (ns) ns.scrollLeft = sl; window.scrollTo(0, st);
-}
-function lvxInitScroll(){
-  const sc = app.querySelector('[data-lvw-scroll]'); if (!sc) return;
-  const inn = sc.querySelector('.lvw-in'); const nx = parseFloat(inn.style.getPropertyValue('--nowx')) || 0;
-  sc.scrollLeft = Math.max(0, nx - 120);
-}
 // la guía se actualiza sola (la línea de "ahora" avanza y cambian los programas)
 setInterval(() => { if (S.route !== 'en-vivo' || liveRoot) return; lvxRefresh(); }, 30000);
 document.addEventListener('click', e => {
@@ -3629,7 +3353,7 @@ document.addEventListener('click', e => {
   if (s){ const [id, st] = s.dataset.lvxSel.split('|'); const cur = S.lvSel;
     if (cur && cur.id === id && cur.s === +st && s.classList.contains('now')){ openLiveWeb(id); return; }
     S.lvSel = { id, s: +st }; lvxRefresh(); return; }
-  if (e.target.closest('[data-lvx-now]')){ const sc = app.querySelector('[data-lvw-scroll]'); const inn = sc?.querySelector('.lvw-in'); if (sc) sc.scrollTo({ left: Math.max(0, (parseFloat(inn.style.getPropertyValue('--nowx')) || 0) - 120), behavior: 'smooth' }); S.lvSel = null; lvxRefresh(); return; }
+  if (e.target.closest('[data-lvx-now]')){ const sc = app.querySelector('[data-lvw-scroll]'); if (sc) sc.scrollTo({ left: 0, behavior: 'smooth' }); S.lvSel = null; lvxRefresh(); return; }
   const g = e.target.closest('[data-lvx-go]'); if (g){ app.querySelector('[data-lvw-scroll]')?.scrollBy({ left: +g.dataset.lvxGo * 840, behavior: 'smooth' }); }
 });
 
@@ -4935,179 +4659,9 @@ function fxEye(t){
   return [t.rating ? `<span>${esc(t.rating)}</span>` : '', years ? `<span>${FX_CAL}${esc(years)}</span>` : '', !isSerie && t.duration ? `<span>${esc(t.duration)}</span>` : '', genre ? `<span class="fx-gen">${esc(genre)}</span>` : '', isSoon(t) ? '<span>Próximamente</span>' : '', ...fmtBadges(t)].filter(Boolean).join('<i class="fx-sep"></i>');
 }
 const FX_INFO = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.1"/></svg>';
-function renderTitlePage(id){
-  const t = byId(id);
-  if (!t || (t.status==='borrador' && !S.owner)) return `<div class="lock"><h1>No encontramos este título</h1><p>Puede que lo hayan quitado del catálogo.</p><a class="btn btn-line" href="/">Volver al inicio</a></div>`;
-  const isSerie = t.type==='serie';
-  const seasons = isSerie ? sortedSeasons(t) : [];
-  if (S.tpSeason >= seasons.length) S.tpSeason = 0;
-  const target = playTarget(t);
-  const link = target ? target.url : '';
-  const bg = t.backdrop || t.bannerImage || t.poster || t.backdropMobile || '';
-  const eye = fxEye(t);
-  const trailer = safeUrl(t.trailer) ? `<button class="fx-ib" data-trailer="${esc(t.id)}" aria-label="Ver tráiler" title="Tráiler"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4"/></svg></button>` : '';
-  const restart = link ? restartBtn(t, 'fx-ib').replace('class="round ', 'class="') : '';
-  const group = [restart, listBtn(t.id, 'fx-ib'), trailer].filter(Boolean).join('<i class="fx-dv"></i>');
-  return `<div class="fx" ${bg ? `style="--fx-bd:url('${esc(bg)}')"` : ''}>
-  <div class="fx-bgfx" aria-hidden="true"></div>
-  <section class="fx-hero">
-    <div class="fx-bg" ${bg ? `data-src="${esc(bg)}"` : ''} ${t.backdropMobile ? `data-src-m="${esc(t.backdropMobile)}"` : ''}>${genBlock(t)}</div>
-    <div class="fx-copy">
-      ${t.logo ? `<img class="fx-logo" alt="${esc(t.title)}" data-img="${esc(t.logo)}" hidden><h1 class="fx-ttl logo-fallback" hidden>${esc(t.title)}</h1>` : `<h1 class="fx-ttl">${esc(t.title)}</h1>`}
-      ${eye ? `<div class="fx-eye">${eye}</div>` : ''}
-      ${t.description || t.tagline ? `<p class="fx-syn">${esc(t.description || t.tagline)}</p>` : ''}
-      <div class="fx-ctas">
-        ${isSoon(t) ? `<span class="fx-play soon">${esc(soonLabel(t))}</span>` : link ? `<a class="fx-play" ${watchAttrs(t, target?.season, target?.episode)} href="${esc(watchHref(t, target?.season, target?.episode))}"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l15 8-15 8z"/></svg>${esc(target.label || 'Ver')}</a>` : ''}
-        ${link && !isSoon(t) && S.wpOn ? `<button class="fx-party" data-wp-new="${esc(t.id)}" title="Ver con amigos">${WPI.users}<span>Ver con amigos</span></button>` : ''}
-        <div class="fx-grp">${group}</div>
-      </div>
-    </div>
-  </section>
-  <div class="fx-wrap">
-    ${isSerie && seasons.length ? fxEpisodes(t, seasons) : ''}
-    ${!isSerie ? movieExtras(t) : ''}
-    ${fxCast(t)}
-    ${fxMore(t)}
-  </div></div>`;
-}
-function fxEpisodes(t, seasons){
-  const s = seasons[S.tpSeason] || seasons[0]; if (!s) return '';
-  const pad = n => String(n).padStart(2, '0');
-  const caret = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 9h12l-6 7z"/></svg>';
-  const picker = `<div class="fx-season ${seasons.length > 1 ? '' : 'one'}"><button data-fx-season aria-haspopup="listbox" aria-expanded="false"><small>TEMPORADA</small><b>${esc(pad(s.number))}</b>${seasons.length > 1 ? caret : ''}</button>
-    ${seasons.length > 1 ? `<div class="fx-menu" role="listbox">${seasons.map((x, i) => `<button role="option" data-fx-s="${i}" aria-selected="${i === S.tpSeason}" class="${i === S.tpSeason ? 'on' : ''}"><span class="fx-ck">${i === S.tpSeason ? '✓' : ''}</span>Temporada ${esc(x.number)}${x.title ? ' · ' + esc(x.title) : ''}<em>${(x.episodes || []).length} EP</em></button>`).join('')}</div>` : ''}</div>`;
-  const play = '<span class="fx-pl"><span><svg width="16" height="16" viewBox="0 0 24 24" fill="#111" aria-hidden="true"><path d="M7 4l14 8-14 8z"/></svg></span></span>';
-  const eps = s.episodes.map(e => {
-    const soon = itemSoon(t, s, e); const u = soon ? '' : safeUrl(e.url); const tag = u ? 'a' : 'div';
-    const seen = (S.progress.get(t.id)?.watched || []).includes(epKey(s.number, e.number)) && !posResumable(getPos(t.id, s.number, e.number));
-    const mins = (String(e.duration || '').match(/\d+/) || [''])[0];
-    return `<${tag} class="fx-ep ${seen ? 'seen' : ''} ${soon ? 'soon' : ''}" ${u ? `${watchAttrs(t, s.number, e.number)} href="${esc(watchHref(t, s.number, e.number))}"` : ''}>
-      <div class="fx-st" ${e.thumb ? `data-src="${esc(e.thumb)}"` : ''}>${genBlock({ title: e.title || 'Episodio ' + e.number, id: t.id }, 'T' + s.number + ' · E' + e.number, t.logo)}${seen ? '<span class="seen-tag">✓ Visto</span>' : soon ? '<span class="seen-tag soon-tag">Próximamente</span>' : ''}${mins && !soon ? `<span class="fx-rt">${esc(mins)}m</span>` : ''}${u ? play : ''}</div>
-      <div class="fx-me">Episodio ${esc(e.number)}${e.duration ? ' · ' + esc(e.duration) : ''}</div><h4>${esc(e.title || 'Episodio ' + e.number)}</h4></${tag}>`;
-  }).join('');
-  return `<section class="fx-sec"><div class="fx-sh"><h2>Episodios</h2>${picker}</div>
-    ${s.episodes.length ? `<div class="fx-eps">${eps}</div>` : '<p class="empty-note" style="padding:0">Esta temporada todavía no tiene episodios.</p>'}
-    ${extrasPanel(t, s)}</section>`;
-}
-function fxCast(t){
-  const crew = String(t.director||'').split(',').map(x=>x.trim()).filter(Boolean).map(name => ({ name, role: t.type==='serie' ? 'Creación' : 'Dirección', photo:'' }));
-  const people = [...(t.cast||[]).filter(c => c.name), ...crew];
-  if (!people.length) return '';
-  const initials = n => String(n||'?').split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
-  return `<section class="fx-sec"><div class="fx-sh"><h2>Reparto</h2></div>
-    <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anteriores">‹</button>
-    <div class="rail fx-cast">${people.map(c => `<a class="fx-person" href="/persona/${esc(slugify(c.name))}" aria-label="Ver títulos con ${esc(c.name)}">
-      <span class="fx-ph" ${c.photo?`data-src="${esc(c.photo)}"`:''}><span>${esc(initials(c.name))}</span></span>
-      <b>${esc(c.name)}</b>${c.role?`<small>${esc(c.role)}</small>`:''}</a>`).join('')}</div>
-    <button class="rail-btn r" data-scroll="1" aria-label="Siguientes">›</button></div></section>`;
-}
-function fxMore(t){
-  const pub = published().filter(x=>x.id!==t.id);
-  const tg = new Set((t.genres||[]).map(g=>String(g).toLowerCase())), tt = new Set((t.tags||[]).map(g=>String(g).toLowerCase()));
-  const score = x => (x.genres||[]).filter(g=>tg.has(String(g).toLowerCase())).length*3 + (x.tags||[]).filter(g=>tt.has(String(g).toLowerCase())).length + (x.type===t.type?1:0);
-  let list = pub.map(x=>[x,score(x)]).filter(r=>r[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,16).map(r=>r[0]);
-  if (list.length < 4) list = [...list, ...pub.filter(x=>!list.includes(x)).slice(0, 4-list.length)];
-  if (!list.length) return '';
-  return `<section class="fx-sec"><div class="fx-sh"><h2>Más como esto</h2></div>
-    <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anteriores">‹</button>
-    <div class="rail fx-more">${list.map(card).join('')}</div>
-    <button class="rail-btn r" data-scroll="1" aria-label="Siguientes">›</button></div></section>`;
-}
 const XSTAR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.7 7-6.3-3.8-6.3 3.8 1.7-7L2 9.2l7.1-.6z"/></svg>';
 const extrasOf = s => (s.extras || []).map((x, xi) => ({ ...x, xi })).filter(x => safeUrl(x.url));
-function extrasPanel(t, s){
-  const xs = extrasOf(s); if (!xs.length) return '';
-  const f = xs[0], mins = xs.reduce((a, x) => a + (parseInt(x.duration) || 0), 0);
-  const attrs = x => `data-watch data-x="${esc(t.id)}:${esc(s.number)}:${x.xi}" href="${esc(watchHref(t, null, null, { s: s.number, i: x.xi }))}"`;
-  const cut = (txt, n) => txt && txt.length > n ? txt.slice(0, n - 1) + '…' : (txt || '');
-  const movie = t.type !== 'serie';
-  return `<section class="xv" aria-label="${movie ? 'Extras de la película' : `Extras de la temporada ${esc(s.number)}`}">
-    ${f.thumb ? `<span class="xv-bg" data-src="${esc(f.thumb)}"></span>` : ''}
-    <div class="xv-in">
-      <div class="xv-main"><div class="xv-k">${XSTAR} CONTENIDO EXTRA</div><h3 class="xv-h">${movie ? 'Más de la película' : `Más de la temporada ${esc(s.number)}`}</h3>
-        <a class="xv-f" ${attrs(f)}><span class="xv-fi" ${f.thumb ? `data-src="${esc(f.thumb)}"` : ''}></span>
-          <span class="xv-ft"><span class="xpill">${XSTAR} EXTRA</span><b>${esc(f.title || 'Extra')}</b>${f.description ? `<span class="xv-fd">${esc(cut(f.description, 200))}</span>` : ''}
-          <span class="xv-act"><span class="xv-btn">${ICONS.play} Ver extra</span>${f.duration ? `<span class="xv-dur">${esc(f.duration)}</span>` : ''}</span></span></a></div>
-      ${xs.length > 1 ? `<div class="xv-list"><div class="xv-lh"><b>Todos los extras</b><span>${xs.length} videos${mins ? ' · ' + mins + ' min' : ''}</span></div>
-        ${xs.map(x => `<a class="xv-i" ${attrs(x)}><span class="xv-t" ${x.thumb ? `data-src="${esc(x.thumb)}"` : ''}>${x.duration ? `<i>${esc(x.duration)}</i>` : ''}</span><span class="xv-it"><b>${esc(x.title || 'Extra')}</b>${x.description ? `<span>${esc(cut(x.description, 70))}</span>` : ''}</span></a>`).join('')}</div>` : ''}
-    </div></section>`;
-}
 /** Extras de una película: una fila simple de tarjetas (como los tráilers de Apple TV). */
-function movieExtras(t){
-  const xs = extrasOf({ extras: t.extras }); if (!xs.length) return '';
-  const play = '<svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l14 8-14 8z"/></svg>';
-  return `<section class="fx-sec"><div class="fx-sh"><h2>Extras</h2></div>
-    <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anteriores">‹</button>
-    <div class="rail mx-rail">${xs.map(x => `<a class="mx-card" data-watch data-x="${esc(t.id)}:0:${x.xi}" href="${esc(watchHref(t, null, null, { s: 0, i: x.xi }))}">
-      <span class="mx-img" ${(x.thumb || t.backdrop) ? `data-src="${esc(x.thumb || t.backdrop)}"` : ''}></span>
-      <span class="mx-txt"><b>${esc(x.title || 'Extra')}</b>${x.duration ? `<small>${play} ${esc(x.duration)}</small>` : ''}</span></a>`).join('')}</div>
-    <button class="rail-btn r" data-scroll="1" aria-label="Siguientes">›</button></div></section>`;
-}
-function renderEpisodesTab(t, seasons){
-  const s = seasons[S.tpSeason] || seasons[0]; if (!s) return '';
-  return `${seasons.length>1 ? `<select class="pill-select" id="tpSeason" aria-label="Temporada">${seasons.map((x,i)=>`<option value="${i}" ${i===S.tpSeason?'selected':''}>Temporada ${esc(x.number)}${x.title?' · '+esc(x.title):''}</option>`).join('')}</select>` : `<span class="pill-select" style="background-image:none;padding-right:16px">Temporada ${esc(s.number)}</span>`}
-    ${s.episodes.length ? `<div class="row-wrap ep-row"><button class="rail-btn l" data-scroll="-1" aria-label="Anteriores">‹</button><div class="rail rail-eps">${s.episodes.map(e => {
-      const soon = itemSoon(t, s, e); const u = soon ? '' : safeUrl(e.url); const tag = u ? 'a' : 'div';
-      const seen = (S.progress.get(t.id)?.watched || []).includes(epKey(s.number, e.number)) && !posResumable(getPos(t.id, s.number, e.number));
-      return `<${tag} class="ep-card ${seen?'seen':''} ${soon?'ep-soon':''}" ${u?`${watchAttrs(t, s.number, e.number)} href="${esc(watchHref(t, s.number, e.number))}"`:''}>
-        <div class="ep-thumb" ${e.thumb?`data-src="${esc(e.thumb)}"`:''}>${genBlock({title:e.title||'Episodio '+e.number,id:t.id}, 'T'+s.number+' · E'+e.number, t.logo)}${seen?'<span class="seen-tag">✓ Visto</span>':soon?'<span class="seen-tag soon-tag">Próximamente</span>':''}</div>
-        <div class="ep-meta"><span class="ep-label">Episodio ${esc(e.number)}</span><strong>${esc(e.title || 'Episodio '+e.number)}</strong></div>
-        ${e.description?`<p>${esc(e.description)}</p>`:''}
-        ${!soon && e.duration?`<div class="ep-d">${esc(e.duration)}</div>`:''}</${tag}>`; }).join('')}</div><button class="rail-btn r" data-scroll="1" aria-label="Siguientes">›</button></div>` : '<p class="empty-note" style="padding:0">Esta temporada todavía no tiene episodios.</p>'}
-    ${extrasPanel(t, s)}`;
-}
-function renderSuggTab(t){
-  const pub = published().filter(x=>x.id!==t.id);
-  const tg = new Set((t.genres||[]).map(g=>String(g).toLowerCase())), tt = new Set((t.tags||[]).map(g=>String(g).toLowerCase()));
-  const score = x => (x.genres||[]).filter(g=>tg.has(String(g).toLowerCase())).length*3 + (x.tags||[]).filter(g=>tt.has(String(g).toLowerCase())).length + (x.type===t.type?1:0);
-  // solo los más parecidos (máx. 16), del más al menos afín
-  let list = pub.map(x=>[x,score(x)]).filter(r=>r[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,16).map(r=>r[0]);
-  if (list.length < 4) list = [...list, ...pub.filter(x=>!list.includes(x)).slice(0, 4-list.length)];
-  return list.length ? `<div class="sugg">${list.map(card).join('')}</div>` : '<p class="empty-note" style="padding:0">Todavía no hay otros títulos para sugerir.</p>';
-}
-function renderDetailsTab(t, seasons){
-  const isSerie = t.type==='serie';
-  const rows = [
-    isSerie ? ['Temporadas', seasons.length ? `${seasons.length} · ${epCount(t)} episodios` : ''] : ['Duración', t.duration],
-    ['Estreno', t.yearEnd ? `${t.year}-${t.yearEnd}` : t.year],
-    ['Género', (t.genres||[]).join(', ')],
-    ['Clasificación', t.rating],
-    [isSerie ? 'Creación' : 'Dirección', t.director],
-    ['Etiquetas', (t.tags||[]).join(', ')]
-  ].filter(r => r[1]);
-  const crew = String(t.director||'').split(',').map(x=>x.trim()).filter(Boolean).map(name => ({ name, role: isSerie ? 'Creación' : 'Dirección', photo:'' }));
-  const people = [...(t.cast||[]).filter(c => c.name), ...crew];
-  const initials = n => String(n||'?').split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
-  const castRail = people.length ? `<section class="cast-sec"><h2 class="section-h">Reparto y equipo</h2>
-    <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anteriores">‹</button>
-    <div class="rail rail-cast">${people.map(c => `<a class="cast-card" href="/persona/${esc(slugify(c.name))}" aria-label="Ver títulos con ${esc(c.name)}">
-      <div class="cast-photo" ${c.photo?`data-src="${esc(c.photo)}"`:''}><span>${esc(initials(c.name))}</span></div>
-      <strong>${esc(c.name)}</strong>${c.role?`<small>${esc(c.role)}</small>`:''}</a>`).join('')}</div>
-    <button class="rail-btn r" data-scroll="1" aria-label="Siguientes">›</button></div></section>` : '';
-  return castRail + `<div class="det"><div><h2>${esc(t.title)}</h2>${t.tagline?`<p style="font-weight:700;margin-bottom:10px">${esc(t.tagline)}</p>`:''}${t.description?`<p>${esc(t.description)}</p>`:''}</div>
-    <dl>${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl></div>`;
-}
-function renderPerson(slug){
-  let name = '', photo = '';
-  const credits = [];
-  published().forEach(t => {
-    const roles = [];
-    (t.cast||[]).forEach(c => { if (c.name && slugify(c.name) === slug){ name = name || c.name; photo = photo || c.photo; if (c.role) roles.push(c.role); else roles.push('Reparto'); } });
-    String(t.director||'').split(',').map(x=>x.trim()).filter(Boolean).forEach(d => { if (slugify(d) === slug){ name = name || d; roles.push(t.type === 'serie' ? 'Creación' : 'Dirección'); } });
-    if (roles.length) credits.push({ t, roles:[...new Set(roles)] });
-  });
-  if (!credits.length) return `<div class="lock"><h1>No encontramos a esta persona</h1><p>Puede que ya no tenga títulos en el catálogo.</p><a class="btn btn-line" href="/">Volver al inicio</a></div>`;
-  credits.sort((a,b) => (+b.t.year||0) - (+a.t.year||0));
-  const initials = String(name).split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();
-  const series = credits.filter(c => c.t.type === 'serie').length, movies = credits.length - series;
-  const count = [series ? `${series} serie${series>1?'s':''}` : '', movies ? `${movies} película${movies>1?'s':''}` : ''].filter(Boolean).join(' · ');
-  return `<main><section class="person-head">
-      <div class="cast-photo person-photo" ${photo?`data-src="${esc(photo)}"`:''}><span>${esc(initials)}</span></div>
-      <div><span class="eyebrow">Reparto y equipo</span><h1>${esc(name)}</h1><p>${esc(count)} en REALITY VAULT</p></div>
-    </section>
-    <div class="grid person-grid">${credits.map(({ t, roles }) => `<div class="person-credit">${card(t)}<span class="credit-role">${esc(roles.join(' · '))}</span></div>`).join('')}</div>
-  </main>`;
-}
 const DMCA_DEFAULT = "DMCA / Aviso legal y derechos de autor\nReality Vault es un catálogo de series y películas de reality. La información de cada título (descripciones, imágenes, reparto) proviene de TMDb y de fuentes públicas, y se usa solo con fines informativos.\nReality Vault no almacena archivos de video en sus propios servidores. Los videos que se reproducen en el sitio están alojados en servicios de terceros.\nRespetamos los derechos de autor. Si sos titular de derechos, o representás a quien lo es, y considerás que algún contenido accesible desde este sitio infringe tus derechos, escribinos al email de contacto que figura abajo con: tu nombre y datos de contacto, el título y el enlace exacto de la página del sitio donde aparece el contenido, una descripción de la obra protegida y una declaración de que la información es correcta y de que sos titular o estás autorizado a actuar en su nombre.\nAl recibir un reclamo completo, retiraremos el enlace o el contenido señalado del sitio en un plazo de hasta 72 horas y te responderemos por el mismo medio. También podés dirigir tu reclamo al servicio que aloja el video.\nLa inclusión de enlaces de terceros no implica que Reality Vault sea propietario de ese contenido. Las marcas, logos e imágenes pertenecen a sus respectivos dueños.\nEste aviso no excluye ni limita ninguna obligación legal que corresponda conforme a la legislación aplicable.\n© 2026 Reality Vault. Todos los derechos reservados.";
 const DMCA_EN = "DMCA / Legal notice and copyright\nReality Vault is a catalog of reality series and movies. The information on each title (descriptions, images, cast) comes from TMDb and public sources, and is used for informational purposes only.\nReality Vault does not store video files on its own servers. The videos played on the site are hosted by third-party services.\nWe respect copyright. If you are a rights holder, or represent one, and believe that any content accessible from this site infringes your rights, write to us at the contact email below with: your name and contact details, the title and exact link of the page on the site where the content appears, a description of the protected work, and a statement that the information is accurate and that you are the rights holder or are authorized to act on their behalf.\nOnce we receive a complete claim, we will remove the link or the content from the site within 72 hours and reply to you through the same channel. You can also send your claim to the service hosting the video.\nThe inclusion of third-party links does not imply that Reality Vault owns that content. Trademarks, logos and images belong to their respective owners.\nThis notice does not exclude or limit any legal obligation that applies under the relevant legislation.\n© 2026 Reality Vault. All rights reserved.";
 const DMCA_EMAIL_DEFAULT = 'valenrosario6@gmail.com';
@@ -5301,23 +4855,6 @@ async function removeProgress(tid){
   toast('Quitado de Seguir viendo');
 }
 // Horizontal artwork for Mi lista / Seguir viendo: the "Miniatura horizontal" or the backdrop with the logo on top.
-function wideArt(t, extra){
-  const img = t.thumbWide || t.backdrop || t.bannerImage || t.poster;
-  return `<div class="wide-art" ${img ? `data-src="${esc(img)}"` : ''}>${genBlock(t)}${extra||''}</div>`;
-}
-function listRow(){
-  if (!S.session) return '';
-  const list = shuffled([...S.myList].map(byId).filter(t => t && t.status !== 'borrador'), 'list');
-  if (!list.length) return '';
-  return `<section class="row"><div class="row-head"><h2 class="h-heart">${ICON_HEART_FILL} Mi lista</h2><span class="count">${list.length}</span><a class="see-all" href="/mi-lista">Ver todo ›</a></div>
-    <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anterior">‹</button>
-    <div class="rail rail-wide">${list.map(wideCard).join('')}</div>
-    <button class="rail-btn r" data-scroll="1" aria-label="Siguiente">›</button></div></section>`;
-}
-function wideCard(t){
-  return `<div class="wide-card"><button class="wide-main" data-open="${esc(t.id)}" aria-label="${esc(t.title)}">${wideArt(t)}</button>
-    <button class="wa-heart" data-mylist="${esc(t.id)}" data-heart="1" aria-label="Quitar de Mi lista" title="Quitar de Mi lista">${ICON_HEART_FILL}</button></div>`;
-}
 /* --- Top 10 de la semana --- */
 S.top10 = [];
 async function loadTop10(){
@@ -5342,41 +4879,6 @@ function trackView(tid){
   if (Date.now() - last < 600e3) return;
   try { localStorage.setItem(key, String(Date.now())); } catch {}
   S.sb.from('title_views').insert({ title_id: tid, viewer: viewerId() }).then(({ error }) => { if (!error) setTimeout(loadTop10, 600); });
-}
-function top10Row(){
-  const list = S.top10.map(byId).filter(t => t && t.status !== 'borrador').slice(0, 10);
-  if (!list.length) return '';
-  return `<section class="row top10"><div class="row-head"><h2>Top 10 de la semana</h2></div>
-    <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anterior">‹</button>
-    <div class="rail rail-top">${list.map((t, i) => `<button class="t10" data-open="${esc(t.id)}" aria-label="${i+1}. ${esc(t.title)}">
-      <span class="t10-num ${i===9?'ten':''}" aria-hidden="true">${i+1}</span>
-      <span class="poster" ${t.poster?`data-src="${esc(t.poster)}"`:''}>${genBlock(t)}</span></button>`).join('')}</div>
-    <button class="rail-btn r" data-scroll="1" aria-label="Siguiente">›</button></div></section>`;
-}
-function continueRow(){
-  if (!S.session) return '';
-  const items = shuffled([...S.progress.values()].map(p => ({ p, t: byId(p.title_id) })).filter(x => x.t && x.t.status !== 'borrador'), 'cont').slice(0, 20);
-  if (!items.length) return '';
-  return `<section class="row"><div class="row-head"><h2>Seguir viendo</h2><span class="count">${items.length}</span></div>
-    <div class="row-wrap"><button class="rail-btn l" data-scroll="-1" aria-label="Anterior">‹</button>
-    <div class="rail rail-wide">${items.map(({ p, t }) => {
-      const target = playTarget(t);
-      const total = t.type === 'serie' ? flatEpisodes(t).length : 1;
-      const seen = t.type === 'serie' ? Math.min((p.watched||[]).length, total) : 1;
-      const lp = getPos(t.id, t.type === 'serie' ? p.last_season : null, t.type === 'serie' ? p.last_episode : null);
-      const pct = posResumable(lp) ? Math.max(4, Math.round(lp.t / lp.d * 100)) : total ? Math.max(6, Math.round(seen / total * 100)) : 0;
-
-      const sub = t.type === 'serie' ? (target ? (target.cont ? 'Sigue ' : '') + `T${target.season}:E${target.episode}${target.ep?.title ? ' · ' + target.ep.title : ''}` : `${seen} de ${total} episodios`) : 'Película';
-      const left = posResumable(lp) ? Math.max(1, Math.round((lp.d - lp.t) / 60)) : 0;
-      const leftTxt = left ? (left >= 60 ? `${Math.floor(left / 60)} h ${left % 60} min restantes` : `${left} min restantes`) : '';
-      const lbl = t.type === 'serie' && target ? `T${target.season} · E${target.episode}${target.ep?.title ? ' - ' + target.ep.title : ''}` : '';
-      const inner = wideArt(t, `${t.thumbWide ? '' : t.logo ? `<img class="cw-logo" alt="" data-img="${esc(t.logo)}" hidden>` : `<b class="cw-name">${esc(t.title)}</b>`}<span class="cw-lbl"><b>${esc(lbl)}</b>${leftTxt ? `<em>${esc(leftTxt)}</em>` : ''}</span><span class="cw-play">${ICONS.play}</span><span class="cw-bar"><i style="width:${pct}%"></i></span>`);
-      return `<div class="cw-card">
-        ${target ? `<a class="cw-main" ${watchAttrs(t, target.season, target.episode)} href="${esc(watchHref(t, target.season, target.episode))}" aria-label="${esc(target.label + ' · ' + t.title)}">${inner}</a>` : `<button class="cw-main" data-open="${esc(t.id)}">${inner}</button>`}
-        <div class="cw-info"><button class="cw-title" data-open="${esc(t.id)}">${esc(t.title)}</button><span class="cw-sub">${esc(sub)}</span></div>
-        <button class="cw-x" data-cw-remove="${esc(t.id)}" aria-label="Quitar de Seguir viendo" title="Quitar">✕</button>
-      </div>`; }).join('')}</div>
-    <button class="rail-btn r" data-scroll="1" aria-label="Siguiente">›</button></div></section>`;
 }
 
 
@@ -5632,12 +5134,6 @@ function refreshListButtons(){
       return;
     }
     const tmp = document.createElement('div'); tmp.innerHTML = b.dataset.wide ? listWide(b.dataset.mylist) : listBtn(b.dataset.mylist, 'round'); b.replaceWith(tmp.firstElementChild); });
-}
-function renderMyList(){
-  if (!S.session) return `<div class="lock"><h1>Mi lista</h1><p>Creá una cuenta gratis para guardar tus series y películas.</p><button class="btn btn-primary" data-auth="signup">Crear cuenta</button><button class="btn btn-line" data-auth="login">Ya tengo cuenta</button></div>`;
-  const list = shuffled([...S.myList].map(byId).filter(t => t && t.status !== 'borrador'), 'list');
-  return mobileChips('mi-lista') + `<main><div class="page-head"><h1 class="h-heart">${ICON_HEART_FILL} Mi lista</h1><p>${list.length} título${list.length===1?'':'s'}</p></div>
-    ${list.length ? `<div class="grid grid-wide">${list.map(wideCard).join('')}</div>` : '<p class="empty-note">Todavía no agregaste nada. Tocá el botón + en cualquier serie o película para guardarla acá.</p>'}</main>`;
 }
 function userHue(){
   const id = S.session?.user?.id || S.session?.user?.email || 'x';
@@ -7615,7 +7111,8 @@ function onRoute(){
   render(); window.scrollTo(0,0);
 }
 function navigate(path){
-  if (path === location.pathname && !location.hash) { window.scrollTo(0,0); return; }
+  if (path === '/') ESC.r = -1;
+  if (path === location.pathname && !location.hash) { window.scrollTo(0,0); if (S.route === 'home') escIr(-1); return; }
   history.pushState(null, '', path); onRoute();
 }
 document.addEventListener('click', e => {
@@ -7656,23 +7153,6 @@ function avBtn(id, big){
   if (!S.av.on) return '';
   const on = S.av.mine.has(id);
   return `<button class="px-b${big ? ' big' : ''}${on ? ' on' : ''}" data-avisame="${esc(id)}" aria-pressed="${on}">${on ? 'Te avisamos' : big ? 'Avisame cuando salga' : 'Avisame'}</button>`;
-}
-function renderSoonPage(){
-  const list = published().filter(isSoon), hoy = hoyAr();
-  const dated = list.map(t => ({ t, d: fechaDe(t) })).filter(x => x.d && x.d >= hoy).sort((a, b) => a.d < b.d ? -1 : 1);
-  const head = dated.find(x => x.t.backdrop || x.t.bannerImage || x.t.thumbWide), ids = new Set(dated.map(x => x.t.id));
-  const free = list.filter(t => !ids.has(t.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-  const tile = (t, sub) => { const img = t.thumbWide || t.backdrop || t.bannerImage || t.poster || '';
-    return `<div class="px-t"><a href="${esc(titlePath(t))}" aria-label="${esc(t.title)}"><span class="px-i" ${img ? `data-src="${esc(img)}"` : ''}></span></a><div class="px-r"><span class="px-n"><b>${esc(t.title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${avBtn(t.id)}</div></div>`; };
-  const rest = dated.filter(x => x !== head);
-  return mobileChips('proximamente') + `<main class="px">
-    ${head ? `<section class="px-hero"><span class="px-bg" data-src="${esc(head.t.backdrop || head.t.bannerImage || head.t.thumbWide)}"></span><span class="px-sh"></span>
-      <div class="px-ct">${head.t.logo ? `<a href="${esc(titlePath(head.t))}"><img class="px-logo" alt="${esc(head.t.title)}" data-img="${esc(head.t.logo)}" hidden><strong class="logo-fallback" hidden>${esc(head.t.title)}</strong></a>` : `<a class="px-name" href="${esc(titlePath(head.t))}">${esc(head.t.title)}</a>`}
-        <h1>${head.d === hoy ? 'Hoy' : esc(fechaLarga(head.d, true))}</h1>${head.t.description ? `<p>${esc(head.t.description)}</p>` : ''}${avBtn(head.t.id, true)}</div></section>` : '<div class="px-solo"><h1>Próximamente</h1></div>'}
-    ${rest.length ? `<section class="px-s"><h2>Con fecha</h2><div class="px-g">${rest.map(x => tile(x.t, x.d === hoy ? 'Hoy' : fechaLarga(x.d))).join('')}</div></section>` : ''}
-    ${free.length ? `<section class="px-s"><h2>Todavía sin fecha</h2><div class="px-g">${free.map(t => tile(t)).join('')}</div></section>` : ''}
-    ${!list.length ? '<p class="empty-note" style="padding:0 var(--gutter)">Por ahora no hay estrenos anunciados.</p>' : ''}
-  </main>`;
 }
 
 /* ---------- avisos de cada cuenta (tablas rv_* · supabase/13-pedidos-y-reportes.sql) ---------- */
@@ -8066,8 +7546,537 @@ function renderClosed(){
     <h1>No disponible por ahora</h1><p>${esc(msg)}</p>
     ${S.session ? `<button class="btn btn-line btn-sm" data-closed-out>Cerrar sesión</button>` : ''}</div>`;
 }
+/* >>> web nueva >>> */
+const nCompu = () => matchMedia('(min-width:761px) and (hover:hover)').matches;
+const nTope = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* --- datos --- */
+/* en inglés, los renglones armados con varios datos se traducen por partes */
+const nT = s => window.RVI18N ? RVI18N.tr(s) : s, nTE = (s, e) => `${window.RVI18N && RVI18N.en ? 'S' : 'T'}${s}:E${e}`;
+const nFoto = t => t.backdrop || t.bannerImage || t.thumbWide || t.poster || '';
+const nAnios = t => t.yearEnd && t.yearEnd !== t.year ? `${t.year} – ${t.yearEnd}` : t.year;
+function nDatos(t){ const n = (t.seasons || []).length; return [t.rating, nAnios(t), t.type === 'serie' ? (n ? nT(`${n} temporada${n > 1 ? 's' : ''}`) : '') : t.duration, nT((t.genres || [])[0])].filter(Boolean).join(', '); }
+const nMin = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
+/** Lo que falta de lo que venís mirando: porcentaje y texto. */
+function nQueda(t){
+  const p = S.progress.get(t.id); if (!p) return null; const tg = playTarget(t); if (!tg) return null;
+  const s = t.type === 'serie', lp = getPos(t.id, s ? tg.season : null, s ? tg.episode : null); if (!posResumable(lp)) return s && tg.cont ? { pct: 0, txt: nTE(tg.season, tg.episode) } : null;
+  return { pct: nTope(lp.t / lp.d * 100, 3, 100), txt: (s ? nTE(tg.season, tg.episode) + '. ' : '') + nT(`Quedan ${nMin(Math.max(1, Math.round((lp.d - lp.t) / 60)))}`) };
+}
+const nOrden = l => [...l.filter(t => !isSoon(t)), ...l.filter(isSoon)];       // primero lo que ya se puede ver
+/** Las filas del inicio como datos. Cada una arranca con títulos que no estén ya al principio de las de arriba. */
+function nFilas(){
+  const pub = published(), prof = tasteProfile(), vistos = new Set(), out = [];
+  const add = (k, n, l, x = {}) => {
+    l = [...new Set(l)].filter(Boolean); if (!l.length) return;
+    if (!x.fijo) l = [0, 1, 2, 3].flatMap(g => l.filter(t => (isSoon(t) ? 2 : 0) + (vistos.has(t.id) ? 1 : 0) === g));
+    if (!x.canales) l.slice(0, 5).forEach(t => vistos.add(t.id));
+    out.push({ k, n, l, ...x });
+  };
+  const R = {
+    cont: () => add('cont', 'Seguir viendo', [...S.progress.values()].map(p => byId(p.title_id)).filter(t => t && t.status !== 'borrador' && playTarget(t)).slice(0, 20), { fijo: true }),
+    top10: () => add('top', 'Top 10 de la semana', S.top10.map(byId).filter(t => t && t.status !== 'borrador').slice(0, 10), { fijo: true }),
+    rec: () => { if (!prof.size) return; const ya = new Set([...S.progress.keys(), ...recentOpened().slice(0, 3)]); const l = byTaste(pub.filter(t => t.poster && !ya.has(t.id) && !isSoon(t) && tasteScore(t, prof) > 0), 'rec', prof).slice(0, 20); if (l.length >= 3) add('rec', 'Recomendado para vos', l); },
+    list: () => add('list', 'Mi lista', nOrden([...S.myList].map(byId).filter(t => t && t.status !== 'borrador')), { fijo: true }),
+    vivo: () => { const l = lvWebChannels(); if (l.length) add('vivo', 'En vivo ahora', l, { canales: true, fijo: true }); },
+    feat: () => add('feat', 'Destacados', nOrden(byTaste(pub.filter(t => t.featured), 'feat', prof))),
+    new: () => add('new', 'Novedades', [...pub].filter(t => !isSoon(t)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20)),
+    series: () => add('series', 'Series', nOrden(byTaste(pub.filter(t => t.type === 'serie'), 'series', prof)), { href: '/series' }),
+    movies: () => add('movies', 'Películas', nOrden(byTaste(pub.filter(t => t.type !== 'serie'), 'movies', prof)), { href: '/peliculas' }),
+    soon: () => { const l = pub.filter(isSoon), f = l.filter(t => fechaDe(t)); add('soon', 'Próximamente', [...f.sort((a, b) => fechaDe(a) < fechaDe(b) ? -1 : 1), ...l.filter(t => !fechaDe(t))].slice(0, 20), { href: '/proximamente', fijo: true }); },
+    genres: () => { const g = {}; pub.forEach(t => (t.genres || []).forEach(x => (g[x] ||= []).push(t))); const rg = rng('genres'), mx = Math.max(1, ...prof.values());
+      Object.entries(g).filter(([, l]) => l.length >= 6).map(([x, l]) => ({ x, l, s: (prof.get(x) || 0) / mx + rg() * 1.2 })).sort((a, b) => b.s - a.s).slice(0, 3).forEach(({ x, l }) => add('g-' + x, x, nOrden(byTaste(l, 'g-' + x, prof)))); }
+  };
+  const frow = r => add('f-' + r.id, r.title || 'Destacados', (r.items || []).map(i => byId(i.titleId)).filter(t => t && t.status !== 'borrador'), { fijo: true });
+  const coll = c => { const l = collItems(c); if (l.length) add('c-' + c.id, c.name || 'Colección', nOrden(l), { col: c, href: '/coleccion/' + collSlug(c), fijo: true }); };
+  if (Array.isArray(S.site.homeOrder)) homeSecs().filter(x => !x.off && x.id !== 'hero').forEach(x => { if (x.id.startsWith('f:')) { const r = S.frows.find(f => 'f:' + f.id === x.id); if (r) frow(r); } else if (x.id.startsWith('c:')) { const c = S.colls.find(c => 'c:' + c.id === x.id); if (c) coll(c); } else R[x.id]?.(); });
+  else { R.cont(); R.rec(); R.top10(); R.vivo(); R.list(); R.new(); (S.frows || []).forEach(frow); (S.colls || []).forEach(coll); R.series(); R.movies(); R.feat(); R.genres(); R.soon(); }
+  return out;
+}
+/** Un canal, visto como algo que se puede poner en pantalla: lo que está al aire ahora. */
+function nCanal(ch){
+  const n = liveNow(ch), it = n?.b?.it, t = it && byId(it.titleId), fin = n?.next?.[0]?.e, ep = it && lvEp(it), pct = n && n.b ? nTope((n.t - n.b.start) / (n.b.end - n.b.start) * 100, 2, 100) : 0;
+  const que = !it ? '' : +it.season > 0 ? `${lvName(it)}, ${nTE(it.season, it.episode)}${ep?.title ? ' ' + ep.title : ''}` : lvName(it);
+  return { it, t, que, pct, fin: fin ? clock(fin) : '', foto: (it && (lvEp(it)?.thumb || lvThumb(it))) || ch.guideImage || '', grande: (t && nFoto(t)) || (it && lvThumb(it)) || ch.guideImage || '' };
+}
+
+/* --- piezas --- */
+const N_I = {
+  play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.2c0-.9 1-1.5 1.8-1L20.300 10.900c.8.5.8 1.700 0 2.200L8.800 20.800c-.8.500-1.800-.1-1.800-1z"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.700v.1"/></svg>',
+  trailer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3.500 10h17v9a1.500 1.500 0 0 1-1.500 1.500H5A1.500 1.500 0 0 1 3.500 19z"/><path d="m3.500 10-.7-3 16.200-3.900.7 2.900z"/><path d="m8 5.800 2.300 3M13 4.600l2.300 3"/></svg>',
+  otra: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.600-5.900L4 8.500"/><path d="M4 4v4.500h4.500"/></svg>',
+  izq: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>',
+  der: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>',
+  casa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.500 12 4l8 6.500V20h-5.500v-5.500h-5V20H4z"/></svg>',
+  lupa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.800" cy="10.800" r="6.800"/><path d="m16 16 4.500 4.500"/></svg>',
+  tele: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7.500" width="18" height="12.500" rx="1.500"/><path d="m8 3 4 4.500L16 3"/></svg>'
+};
+const nTitulo = (t, cls = '') => t.logo ? `<img class="n-logo ${cls}" alt="${esc(t.title)}" data-nl="${esc(t.logo)}">` : `<h1 class="n-tit ${cls}">${esc(t.title)}</h1>`;
+/** Todos los logos pesan lo mismo a la vista: se iguala la superficie, no el ancho. */
+const nMedidas = new Map();
+function nLogos(root){
+  root.querySelectorAll('img[data-nl]').forEach(im => {
+    const u = im.dataset.nl; im.removeAttribute('data-nl'); const k = +im.dataset.k || 1;
+    const pone = () => {
+      const w = im.naturalWidth || nMedidas.get(u)?.[0] || 300, h = im.naturalHeight || nMedidas.get(u)?.[1] || 150, a = w / h, fija = im.closest('.ba-fija'), cel = !fija && !nCompu(), ba = !cel && im.closest('.ba'), e = cel ? nTope(innerWidth / 1000, .62, .9) : nTope(innerWidth / 1440, .78, 1.5); nMedidas.set(u, [w, h]);
+      let W = Math.sqrt((ba ? 47000 : 33000) * a) * e * k, H = W / a; const mw = (ba ? 540 : 440) * e * Math.max(1, k); let mh = (ba ? Math.min(210, innerHeight - 470) : im.closest('.esc') ? 150 : 176) * e * Math.max(1, k); const ec = im.closest('.esc-copia'); if (ec){ const e2 = im.closest('.esc-in'); mh = Math.min(mh, Math.max(58, ec.offsetTop + ec.offsetHeight - 100 - (e2.offsetHeight - im.offsetHeight))); } if (W > mw){ H *= mw / W; W = mw; } if (H > mh){ W *= mh / H; H = mh; }
+      im.style.width = W.toFixed(1) + 'px'; im.style.height = H.toFixed(1) + 'px'; im.classList.add('ok');
+    };
+    im.onload = pone; if (nMedidas.has(u)){ im.classList.add('ya'); pone(); }
+    im.onerror = () => { const h = document.createElement('h1'); h.className = 'n-tit'; h.textContent = im.alt; im.replaceWith(h); };
+    im.src = u;
+  });
+}
+const nPronto = t => { const d = fechaDe(t), h = hoyAr(); return d && d >= h ? (d === h ? 'Se estrena hoy' : `Se estrena el ${fechaLarga(d)}`) : 'Próximamente'; };
+const nRot = tg => { const m = /^(\D+?) T(\d+):E(\d+)$/.exec(tg.label || 'Ver'); return m ? `${nT(m[1])} ${nTE(m[2], m[3])}` : tg.label || 'Ver'; };
+function nBotones(t, ficha, cta){
+  const tg = playTarget(t), rs = ficha ? restartTarget(t) : null, on = S.myList.has(t.id);
+  const ver = isSoon(t) ? `<span class="n-b quieto">${esc(nPronto(t))}</span>` : tg ? `<a class="n-b" ${watchAttrs(t, tg.season, tg.episode)} href="${esc(watchHref(t, tg.season, tg.episode))}">${N_I.play}<span>${esc((!tg.cont && cta) || nRot(tg))}</span></a>` : '';
+  return ver + `<button class="n-b s i list-btn ${on ? 'on' : ''}" data-mylist="${esc(t.id)}" aria-pressed="${on}" aria-label="${on ? 'Quitar de Mi lista' : 'Agregar a Mi lista'}" title="${on ? 'Quitar de Mi lista' : 'Agregar a Mi lista'}">${ICON_LIST_HEART(on)}<em>Mi lista</em></button>`
+    + (ficha ? (rs ? `<a class="n-b s i" data-restart ${watchAttrs(t, rs.season, rs.episode)} href="${esc(watchHref(t, rs.season, rs.episode))}" aria-label="Desde el principio" title="Desde el principio">${N_I.otra}<em>De cero</em></a>` : '')
+      + (safeUrl(t.trailer) ? `<button class="n-b s" data-trailer="${esc(t.id)}">${N_I.trailer}<span>Tráiler</span></button>` : '')
+      + (tg && !isSoon(t) && S.wpOn ? `<button class="n-b s" data-wp-new="${esc(t.id)}">${WPI.users}<span>Ver con amigos</span></button>` : '')
+      : `<button class="n-b s i" data-open="${esc(t.id)}" aria-label="Más información" title="Más información">${N_I.info}<em>Más info</em></button>`);
+}
+const nBadges = t => { const b = fmtBadges(t); return b.length ? `<span class="n-fmt">${b.join('')}</span>` : ''; };
+/** Miniatura apaisada. Si el título no tiene una propia, va su foto con el logo encima. */
+function nMini(t){
+  const u = t.thumbWide || '';
+  return `<img class="n-im" src="${esc(u || nFoto(t))}" alt="" loading="lazy" decoding="async" draggable="false">${u ? '' : t.logo ? `<span class="n-vel"></span><img class="n-lch" src="${esc(t.logo)}" alt="" loading="lazy" draggable="false">` : `<span class="n-vel"></span><b class="n-nch">${esc(t.title)}</b>`}`;
+}
+document.addEventListener('error', e => { const i = e.target; if (i.matches?.('.nv .n-im') && !i.dataset.u && !i.classList.contains('falta')){ i.classList.add('falta'); const n = i.closest('[aria-label]')?.getAttribute('aria-label')?.replace(/^(Ver|Continuar T\d+:E\d+) /, '') || ''; if (n && !i.parentElement.querySelector('.n-nch')) i.insertAdjacentHTML('afterend', `<b class="n-sin" style="--h:${hue(n)}">${esc(n)}</b>`); } }, true);
+const nBarra = q => q && q.pct ? `<span class="n-pb"><i style="width:${q.pct.toFixed(1)}%"></i></span>` : '';
+
+/* --- color y fondo --- */
+async function nTinte(us){ for (const u of us){ if (!u) continue; const c = await heroColor(u); if (c === 'gris') return '#0c0c0e'; const m = c && /hsl\((\d+),(\d+)%/.exec(c); if (m) return `hsl(${m[1]},${Math.min(58, +m[2])}%,8.500%)`; } return '#0b0b0d'; }
+/** Cambia la foto de fondo con un fundido; el color de base sale de la misma foto. */
+const nTintes = new Map();   // fotos que ya se mostraron, con su color: si la página se vuelve a dibujar no parpadea
+async function nFondo(caja, foto, otras = []){
+  if (!caja || caja.dataset.u === foto) return; caja.dataset.u = foto; const pinta = c => { if (!caja.closest('.en-ban')) caja.closest('.n-raiz')?.style.setProperty('--tinte', c); if (caja.closest('.nf')) document.body.style.setProperty('--barra', c); };
+  if (!caja.childElementCount && nTintes.has(foto)){ const c = nTintes.get(foto); caja.innerHTML = `<div class="n-f on ya" style="--tinte:${c}"><img src="${esc(foto)}" alt="" draggable="false"></div>`; pinta(c); return; }
+  const l = document.createElement('div'), im = new Image(); l.className = 'n-f'; im.alt = ''; im.draggable = false; im.src = foto;
+  const [c] = await Promise.all([nTinte([foto, ...otras]), im.decode().catch(() => {})]);
+  if (!caja.isConnected || caja.dataset.u !== foto) return;
+  nTintes.set(foto, c); l.style.setProperty('--tinte', c); l.appendChild(im); caja.appendChild(l); pinta(c);
+  requestAnimationFrame(() => requestAnimationFrame(() => l.classList.add('on')));
+  setTimeout(() => { while (l.previousElementSibling) l.previousElementSibling.remove(); }, 1100);
+}
+
+/* --- vidrio: en Chrome y Edge el borde dobla lo que pasa por detrás; en los demás queda esmerilado --- */
+const nCromo = (navigator.userAgentData?.brands || []).some(b => /Chromium/.test(b.brand));
+let nvN = 0;
+function nVidrio(el){
+  if (!nCromo){ document.documentElement.classList.add('sin-lente'); return; } if (!el) return; const w = Math.round(el.offsetWidth), h = Math.round(el.offsetHeight), k = w + 'x' + h; if (w < 8 || h < 8 || el.dataset.vg === k) return; el.dataset.vg = k;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), d = g.createImageData(w, h), R = Math.min(h, w) / 2, B = Math.min(24, R * .86), M = 30;
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4){
+    const px = x + .5 - w / 2, py = y + .5 - h / 2, qx = Math.abs(px) - (w / 2 - R), qy = Math.abs(py) - (h / 2 - R), ax = Math.max(qx, 0), ay = Math.max(qy, 0), L = Math.hypot(ax, ay), dd = L + Math.min(Math.max(qx, qy), 0) - R;
+    let nx = 0, ny = 0; if (dd > -B){ if (L > 0){ nx = ax / L * Math.sign(px); ny = ay / L * Math.sign(py); } else if (qx > qy) nx = Math.sign(px); else ny = Math.sign(py); const u = nTope(1 + dd / B, 0, 1), m = 1 - Math.sqrt(1 - u * u); nx *= m; ny *= m; }
+    d.data[i] = 127.5 - nx * 127.5; d.data[i + 1] = 127.5 - ny * 127.5; d.data[i + 2] = 128; d.data[i + 3] = 255;
+  }
+  g.putImageData(d, 0, 0);
+  let sv = document.getElementById('nVidrios'); if (!sv){ document.body.insertAdjacentHTML('beforeend', '<svg id="nVidrios" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>'); sv = document.getElementById('nVidrios'); }
+  const id = el.dataset.vid || (el.dataset.vid = 'nvd' + (++nvN)); document.getElementById(id)?.remove();
+  sv.insertAdjacentHTML('beforeend', `<filter id="${id}" filterUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h}" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="3.200" result="b"/><feImage href="${c.toDataURL()}" x="0" y="0" width="${w}" height="${h}" result="m"/><feDisplacementMap in="b" in2="m" scale="${M * 2}" xChannelSelector="R" yChannelSelector="G"/></filter>`);
+  el.style.setProperty('--vg', `url(#${id}) saturate(1.500)`);
+}
+const nVidrios = () => { if (S.route === 'admin') return; document.querySelectorAll('.top .nav,.top .top-right,.n-abajo').forEach(e => { e.classList.add('n-vidrio'); nVidrio(e); }); };
+new ResizeObserver(nVidrios).observe(document.querySelector('.top .nav'));
+
+/** Dónde está lo interesante de una foto, de 0 a 1 a lo ancho: pesa la piel y el detalle (o sea, las caras). */
+const nFocos = new Map();
+const nPunto = t => !t ? .5 : t.foco ?? nFoco(nFoto(t));
+/* puntos ya revisados para las fotos cargadas hasta ahora; las nuevas se calculan solas */
+const FOCOS = {"1x4a0ts":0.46,"i48pix":0.546,"1eitrjw":0.483,"7k2ldp":0.557,"grms2f":0.677,"nghjfj":0.62,"k581dy":0.392,"1rpomi3":0.557,"177b7g7":0.568,"1ciw4wj":0.495,"1ulngcv":0.66,"16w4u4w":0.33,"1qu5j7o":0.511,"151n6u1":0.648,"1jjsjh7":0.762,"11kaao":0.5,"1s3mie2":0.44,"1qnq76p":0.483,"cz5pes":0.574,"kho6ro":0.534,"13fdyxf":0.728,"vhx8hg":0.68,"1u0rfra":0.52,"12j37h2":0.574,"3rytai":0.5,"k00q":0.454,"1j64tjz":0.6,"chzb55":0.506,"1fln7qa":0.45,"9voadt":0.84,"rpdf8l":0.68,"macwb9":0.603,"1vba0rb":0.705,"1em2hs":0.55,"43ugsh":0.785,"1ht4y8m":0.45,"9ezdws":0.682,"1srgp9t":0.5,"vdycdi":0.569,"1wsc3y6":0.295,"poo6ct":0.483,"gq9xo":0.78,"10jzvym":0.688,"phi9wq":0.534,"1l2gwk7":0.5,"2afc52":0.728,"430ok1":0.397,"16htkfm":0.471,"ju95ck":0.4,"1tw0xwz":0.58,"ylp1t5":0.5,"q5e623":0.55,"1q6z0mx":0.5,"18w67zd":0.705,"1vog5hp":0.757,"1fc8uel":0.648,"1nl177i":0.5,"1nqqr37":0.546,"zka3n5":0.747,"16f381m":0.74,"nhv7rn":0.389,"a9u8aj":0.215,"i6ujmb":0.5,"1f7swle":0.45,"1hjhe1f":0.494,"1bjheys":0.215,"bz0855":0.5,"q3w4rs":0.5,"r3nwzc":0.45,"1y5pmex":0.472,"1q9c0z7":0.5,"jealsj":0.76,"1ulkduh":0.785,"mppszz":0.757,"atvtg8":0.5,"yuy6oc":0.397,"1pf6yqi":0.5,"paslku":0.5,"18k8sl0":0.5,"xsanir":0.468,"1emwx4q":0.722,"h3fvh4":0.677};
+const nClave = u => { let h = 5381; for (let i = 0; i < u.length; i++) h = (h * 33 ^ u.charCodeAt(i)) >>> 0; return h.toString(36); };
+function nFoco(url){
+  const ya = FOCOS[nClave(url)]; if (ya != null) return ya;
+  const u = url.replace('/t/p/original/', '/t/p/w300/'); if (nFocos.has(u)) return nFocos.get(u);
+  const p = new Promise(ok => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onerror = () => ok(.5); im.onload = () => { try {
+    const W = 96, H = 54, k = document.createElement('canvas'); k.width = W; k.height = H; const g = k.getContext('2d'); g.drawImage(im, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data, col = new Float32Array(W);
+    for (let y = 2; y < H * .78; y++) for (let x = 1; x < W - 1; x++){ const i = (y * W + x) * 4, r = d[i], v = d[i + 1], b = d[i + 2], mx = Math.max(r, v, b), mn = Math.min(r, v, b), s = mx ? (mx - mn) / mx : 0;
+      const piel = r > 90 && r > v && v >= b * .9 && s > .14 && s < .62 && r - v > 8 && r - v < 95 ? 1 : 0, l = q => d[q] * .3 + d[q + 1] * .59 + d[q + 2] * .11, bor = Math.min(1, (Math.abs(l(i + 4) - l(i - 4)) + Math.abs(l(i + W * 4) - l(i - W * 4))) / 150);
+      col[x] += piel * (.55 + bor) + bor * .16; }
+    let mej = -1, en = W / 2; const n = 6; for (let x = n; x < W - n; x++){ let t = 0; for (let j = -n; j <= n; j++) t += col[x + j] * (1 - Math.abs(j) / (n + 2)); t *= 1 - Math.abs(x / W - .5) * .35; if (t > mej){ mej = t; en = x; } }
+    ok((en + .5) / W); } catch (_) { ok(.5); } }; im.src = u; });
+  nFocos.set(u, p); return p;
+}
+/* ---------- ficha ---------- */
+S.nTab = '';
+function nEpisodios(t, ss){
+  const s = ss[S.tpSeason] || ss[0]; if (!s) return '';
+  return `${ss.length > 1 ? `<div class="nf-ts" role="tablist" aria-label="Temporadas">${ss.map((x, i) => `<button role="tab" data-nf-s="${i}" aria-selected="${i === S.tpSeason}">Temporada ${esc(x.number)}</button>`).join('')}</div>` : ''}
+    <div class="nf-eps">${s.episodes.map(e => { const pr = itemSoon(t, s, e), u = pr ? '' : safeUrl(e.url), tag = u ? 'a' : 'div', ps = getPos(t.id, s.number, e.number), va = posResumable(ps), visto = (S.progress.get(t.id)?.watched || []).includes(epKey(s.number, e.number)) && !va;
+      return `<${tag} class="nf-ep" ${u ? `${watchAttrs(t, s.number, e.number)} href="${esc(watchHref(t, s.number, e.number))}"` : ''}><span class="nf-et">${e.thumb ? `<img class="n-im" src="${esc(e.thumb)}" alt="" loading="lazy" decoding="async">` : `<img class="n-im tenue" src="${esc(nFoto(t))}" alt="" loading="lazy">`}${u ? `<i class="nf-pl">${N_I.play}</i>` : ''}${va ? nBarra({ pct: ps.t / ps.d * 100 }) : ''}</span>
+        <b>${esc(e.number)}. ${esc(e.title || 'Episodio ' + e.number)}</b><small>${esc([pr ? 'Próximamente' : e.duration, va ? `quedan ${nMin(Math.max(1, Math.round((ps.d - ps.t) / 60)))}` : visto ? 'visto' : ''].filter(Boolean).join(', '))}</small>${e.description ? `<p>${esc(e.description)}</p>` : ''}</${tag}>`; }).join('')}</div>`;
+}
+function nExtras(t, l){ return `<div class="nf-eps">${l.map(({ x, n }) => `<a class="nf-ep" data-watch data-x="${esc(t.id)}:${n}:${x.xi}" href="${esc(watchHref(t, null, null, { s: n, i: x.xi }))}"><span class="nf-et"><img class="n-im" src="${esc(x.thumb || nFoto(t))}" alt="" loading="lazy" decoding="async"><i class="nf-pl">${N_I.play}</i></span><b>${esc(x.title || 'Extra')}</b><small>${esc(x.duration || '')}</small>${x.description ? `<p>${esc(x.description)}</p>` : ''}</a>`).join('')}</div>`; }
+function nReparto(t){
+  const g = [...(t.cast || []).filter(c => c.name), ...String(t.director || '').split(',').map(x => x.trim()).filter(Boolean).map(name => ({ name, role: t.type === 'serie' ? 'Creación' : 'Dirección', photo: '' }))];
+  return `<div class="nf-gente">${g.map(c => `<a href="/persona/${esc(slugify(c.name))}"><span class="nf-cara">${c.photo ? `<img src="${esc(c.photo)}" alt="" loading="lazy">` : `<b>${esc(c.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase())}</b>`}</span><b>${esc(c.name)}</b>${c.role ? `<small>${esc(c.role === 'Self' ? 'Como sí mismo/a' : c.role)}</small>` : ''}</a>`).join('')}</div>`;
+}
+function nSugeridos(t){
+  const g = new Set((t.genres || []).map(x => x.toLowerCase())), tt = new Set((t.tags || []).map(x => String(x).toLowerCase())), gente = new Set((t.cast || []).map(c => c.name));
+  return nOrden(published().filter(x => x.id !== t.id && x.poster).map(x => [x, (x.genres || []).filter(y => g.has(y.toLowerCase())).length * 3 + (x.tags || []).filter(y => tt.has(String(y).toLowerCase())).length + (x.cast || []).filter(c => gente.has(c.name)).length * 4 + (x.type === t.type ? 1 : 0)]).filter(r => r[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 18).map(r => r[0]));
+}
+const nAfiche = t => `<button class="n-af" data-open="${esc(t.id)}" aria-label="${esc(t.title)}"><img class="n-im" src="${esc(t.poster || nFoto(t))}" alt="" loading="lazy" decoding="async" draggable="false">${isSoon(t) ? '<span class="n-pro">Próximamente</span>' : ''}</button>`;
+function nSecciones(t){
+  const se = t.type === 'serie', ss = se ? sortedSeasons(t) : [], ex = se ? ss.flatMap(s => extrasOf(s).map(x => ({ x, n: s.number }))) : extrasOf({ extras: t.extras }).map(x => ({ x, n: 0 })), su = nSugeridos(t), re = (t.cast || []).some(c => c.name) || t.director;
+  return [ss.length && ['ep', 'Episodios', () => nEpisodios(t, ss)], ex.length && ['ex', 'Extras', () => nExtras(t, ex)], su.length && ['su', 'Sugeridos', () => `<div class="nf-afs">${su.map(nAfiche).join('')}</div>`], re && ['re', 'Reparto', () => nReparto(t)]].filter(Boolean);
+}
+function renderFichaN(id){
+  const t = byId(id); if (!t || (t.status === 'borrador' && !S.owner)) return `<div class="lock"><h1>No encontramos este título</h1><p>Puede que lo hayan quitado del catálogo.</p><a class="btn btn-line" href="/">Volver al inicio</a></div>`;
+  if (S.nPara !== t.id){ S.nPara = t.id; S.nTab = ''; const tg = playTarget(t); S.tpSeason = Math.max(0, sortedSeasons(t).findIndex(s => tg && +s.number === +tg.season)); }
+  if (!(S.tpSeason < (t.seasons || []).length)) S.tpSeason = 0;
+  const sec = nSecciones(t); if (!sec.some(x => x[0] === S.nTab)) S.nTab = sec[0]?.[0] || ''; const q = nQueda(t);
+  return `<div class="nf n-raiz" data-nf="${esc(t.id)}"><div class="n-fondo" aria-hidden="true"></div>
+    <section class="nf-arr"><div class="nf-copia">${nTitulo(t)}<p class="n-datos">${esc(nDatos(t))}${nBadges(t)}</p>${t.description || t.tagline ? `<p class="n-desc">${esc(t.description || t.tagline)}</p>` : ''}
+      <div class="n-bs">${nBotones(t, true)}</div>${q && q.pct ? `<div class="nf-va">${nBarra(q)}<span>${esc(q.txt)}</span></div>` : ''}</div></section>
+    ${sec.length ? `<nav class="nf-tabs" role="tablist">${sec.map(x => `<button role="tab" data-nf-t="${x[0]}" aria-selected="${x[0] === S.nTab}">${x[1]}</button>`).join('')}</nav><section class="nf-sec">${sec.find(x => x[0] === S.nTab)[2]()}</section>` : ''}</div>`;
+}
+/** En el celular la foto se recorta angosta: la deja centrada en lo importante. */
+function nCorte(caja, p){ const v = caja.clientWidth / caja.clientHeight / 1.7778; caja.parentElement.style.setProperty('--fo', `${(nTope((p - v / 2) / (1 - v), 0, 1) * 100).toFixed(1)}%`); }
+function nFichaArranca(){
+  const f = app.querySelector('.nf:not(.nv-p)'); if (!f) return; const caja = f.querySelector('.n-fondo'), t = byId(f.dataset.nf), foto = f.dataset.foto || (!nCompu() && t.backdropMobile) || nFoto(t);
+  if (!nCompu()) Promise.resolve(foto === t?.backdropMobile ? .5 : t ? nPunto(t) : nFoco(foto)).then(p => { nCorte(caja, p); });
+  nFondo(caja, foto, t ? [nFoto(t), t.poster] : []);
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-nf-t],[data-nf-s]'); if (!b) return; const f = b.closest('.nf'), t = byId(f.dataset.nf); if (b.dataset.nfT) S.nTab = b.dataset.nfT; else S.tpSeason = +b.dataset.nfS;
+  f.querySelectorAll('[data-nf-t]').forEach(x => x.setAttribute('aria-selected', x.dataset.nfT === S.nTab)); const s = f.querySelector('.nf-sec'); s.innerHTML = nSecciones(t).find(x => x[0] === S.nTab)[2](); s.classList.remove('entra'); void s.offsetWidth; s.classList.add('entra');
+});
+/* ---------- filas y tarjetas ---------- */
+/** Afiche que al pasar el mouse se abre a lo ancho: la foto, el logo y los datos. */
+const nAbre = t => `<div class="nx" data-nx="${esc(t.id)}"><button class="nx-c" data-open="${esc(t.id)}" aria-label="${esc(t.title)}"><img class="n-im" src="${esc(t.poster || nFoto(t))}" alt="" loading="lazy" decoding="async" draggable="false">${isSoon(t) ? '<span class="n-pro">Próximamente</span>' : ''}
+  <span class="nx-a" aria-hidden="true"><img class="n-im" alt="" data-u="${esc(nFoto(t))}" draggable="false"><span class="n-vel"></span><span class="nx-t">${t.logo ? `<img alt="" data-u="${esc(t.logo)}" draggable="false">` : `<b>${esc(t.title)}</b>`}<small>${esc(isSoon(t) ? nPronto(t) : nDatos(t))}</small></span></span></button></div>`;
+const nApaisada = (t, sub, q, quita) => `<div class="nr-c"><button class="nr-i" data-open="${esc(t.id)}" aria-label="${esc(t.title)}">${nMini(t)}${isSoon(t) ? '<span class="n-pro">Próximamente</span>' : ''}${nBarra(q)}</button>${quita ? `<button class="nr-x" data-mylist="${esc(t.id)}" data-heart="1" aria-label="Quitar de Mi lista" title="Quitar de Mi lista">${ICON_HEART_FILL}</button>` : ''}<b>${esc(t.title)}</b><small>${esc(sub)}</small></div>`;
+const nSigue = t => { const q = nQueda(t), tg = playTarget(t); return `<div class="nr-c"><a class="nr-i" ${watchAttrs(t, tg.season, tg.episode)} href="${esc(watchHref(t, tg.season, tg.episode))}" aria-label="${esc((tg.label || 'Ver') + ' ' + t.title)}">${nMini(t)}<i class="nf-pl">${N_I.play}</i>${nBarra(q)}</a><button class="nr-n" data-open="${esc(t.id)}">${esc(t.title)}</button><small>${esc(q ? q.txt : nDatos(t))}</small></div>`; };
+const nCanalC = c => { const n = nCanal(c); return `<div class="nr-c"><button class="nr-i" data-lvw-watch="${esc(c.id)}" aria-label="Ver ${esc(c.name)}"><img class="n-im" src="${esc(n.foto)}" alt="" loading="lazy" draggable="false"><span class="n-vivo">EN VIVO</span><i class="nf-pl">${N_I.play}</i>${nBarra({ pct: n.pct })}</button><b>${esc(c.name)}</b><small>${esc([n.que, n.fin && nT(`Termina a las ${n.fin}`)].filter(Boolean).join('. '))}</small></div>`; };
+function nBanda(f){
+  const c = f.col, foto = c.image || nFoto(f.l.find(t => t.backdrop && t.thumbWide) || f.l[0]);
+  return `<section class="nb"><div class="nb-f" aria-hidden="true"><img src="${esc(foto)}" alt="" loading="lazy" draggable="false"></div><div class="nb-t">${safeUrl(c.logo) ? `<img class="nb-l" src="${esc(c.logo)}" alt="${esc(c.name)}">` : `<h2>${esc(c.name)}</h2>`}${c.tagline ? `<p>${esc(c.tagline)}</p>` : ''}<a class="n-b" href="${esc(f.href)}">Ver los ${f.l.length} títulos</a></div>
+    <div class="nr-r">${f.l.map(nAbre).join('')}</div></section>`;
+}
+function nFila(f){
+  if (f.col) return nBanda(f);
+  const g = f.k === 'cont' ? ['nr-tseg', f.l.map(nSigue)] : f.k === 'top' ? ['nr-ttop', f.l.map((t, i) => `<div class="nr-10"><i aria-hidden="true">${i + 1}</i>${nAfiche(t)}</div>`)] : f.canales ? ['nr-tviv', f.l.map(nCanalC)] : f.k === 'soon' ? ['nr-tpro', f.l.map(t => nApaisada(t, fechaDe(t) ? nPronto(t) : 'Todavía sin fecha'))] : f.k === 'new' || f.k === 'list' || f.k === 'feat' ? ['nr-tmini', f.l.map(t => nApaisada(t, isSoon(t) ? nPronto(t) : nDatos(t)))] : ['nr-taf', f.l.map(nAbre)];
+  return `<section class="nr ${g[0]}"><div class="nr-h"><h2>${esc(f.n)}</h2>${f.href ? `<a href="${esc(f.href)}">Ver todo</a>` : ''}</div><div class="nr-w"><div class="nr-r">${g[1].join('')}</div><button class="nr-f l" data-nr="-1" aria-label="Anteriores" hidden>${N_I.izq}</button><button class="nr-f r" data-nr="1" aria-label="Siguientes">${N_I.der}</button></div></section>`;
+}
+/** Accesos con foto: series, películas, colecciones y géneros. */
+function nAccesos(){
+  const pub = published().filter(t => !isSoon(t)), usadas = new Set(), foto = l => { const t = l.find(t => t.backdrop && !usadas.has(t.id)) || l[0]; if (t) usadas.add(t.id); return t ? nFoto(t) : ''; };
+  const g = {}; pub.forEach(t => (t.genres || []).forEach(x => (g[x] ||= []).push(t)));
+  const l = [['Series', '/series', foto(pub.filter(t => t.type === 'serie'))], ['Películas', '/peliculas', foto(pub.filter(t => t.type !== 'serie'))], ...(S.colls || []).map(c => [c.name, '/coleccion/' + collSlug(c), c.image || foto(collItems(c))]), ...Object.entries(g).filter(x => x[1].length > 2).sort((a, b) => b[1].length - a[1].length).slice(0, 6).map(([x, t]) => [x, '', foto(t)])];
+  return `<nav class="na" aria-label="Explorar">${l.map(([n, h, f]) => `<a ${h ? `href="${esc(h)}"` : `href="/peliculas" data-n-gen="${esc(n)}"`}><img class="n-im" src="${esc(f)}" alt="" loading="lazy" draggable="false"><b>${esc(n)}</b></a>`).join('')}</nav>`;
+}
+const nApps = () => `<section class="n-apps"><h2>Reality Vault también está en la tele y en el celular</h2><div class="n-bs"><a class="n-b s" href="/tv">App para la tele</a><a class="n-b s" href="/app">App para Android</a></div></section>`;
+document.addEventListener('click', e => {
+  const f = e.target.closest?.('[data-nr]'); if (f){ const r = f.parentElement.querySelector('.nr-r'); r.scrollBy({ left: +f.dataset.nr * r.clientWidth * .82, behavior: 'smooth' }); return; }
+  const g = e.target.closest?.('[data-n-gen]'); if (g){ e.preventDefault(); e.stopPropagation(); const n = g.dataset.nGen, l = published().filter(t => (t.genres || []).includes(n)); navigate(l.filter(t => t.type === 'serie').length * 2 > l.length ? '/series' : '/peliculas'); S.br.genre = n; render(); }
+}, true);
+document.addEventListener('scroll', e => { const r = e.target; if (!(r instanceof Element) || !r.matches('.nr-r')) return; const w = r.parentElement, a = w.querySelector('.nr-f.l'), b = w.querySelector('.nr-f.r'); if (a) a.hidden = r.scrollLeft < 8; if (b) b.hidden = r.scrollLeft + r.clientWidth > r.scrollWidth - 8; }, true);
+(function nxAbre(){
+  if (!matchMedia('(hover:hover) and (pointer:fine)').matches) return; let cur = null, ta = 0, tc = 0;
+  const corre = (r, i) => [...r.children].forEach((x, j) => x.classList.toggle('nx-s', i >= 0 && j > i));
+  const cierra = () => { if (!cur) return; cur.classList.remove('nx-o'); corre(cur.parentElement, -1); cur = null; };
+  const abre = c => { clearTimeout(tc); const r = c.parentElement; if (cur && cur !== c){ cur.classList.remove('nx-o'); if (cur.parentElement !== r) corre(cur.parentElement, -1); } cur = c; corre(r, [...r.children].indexOf(c)); c.classList.add('nx-o');
+    const p = r.children[0], falta = p.getBoundingClientRect().left + c.offsetLeft - p.offsetLeft + c.offsetWidth * 2.667 + 24 - innerWidth; if (falta > 0) r.scrollBy({ left: falta, behavior: 'smooth' }); };
+  app.addEventListener('mouseover', e => { const c = e.target.closest('.nx'); if (!c) return; c.querySelectorAll('img[data-u]').forEach(i => { i.src = i.dataset.u; i.removeAttribute('data-u'); }); clearTimeout(tc); if (c === cur) return; clearTimeout(ta); ta = setTimeout(() => abre(c), cur && cur.parentElement === c.parentElement ? 60 : 260); });
+  app.addEventListener('mouseout', e => { const c = e.target.closest('.nx'); if (!c || c.contains(e.relatedTarget)) return; if (e.relatedTarget?.closest?.('.nx')?.parentElement === c.parentElement) return; clearTimeout(ta); tc = setTimeout(cierra, 140); });
+})();
+
+/* ---------- banners deslizables: avanzan solos, se arrastran con el mouse o el dedo y dan la vuelta ---------- */
+const BAN = { i: 0, pos: 0, meta: 0, v: 0, lleva: 0, raf: 0, reloj: 0, el: null, s: [], l: [], n: 0, de: '', d: null, corrio: 0 }, BAN_MS = 7500, BAN_FOTO = 3500;
+const nCalmo = matchMedia('(prefers-reduced-motion:reduce)');
+const conBanners = () => !Array.isArray(S.site.homeOrder) || homeSecs().some(x => x.id === 'hero' && !x.off);
+const nLaminas = () => heroSlides().map(({ b, t }) => ({ b, t, c: t ? null : heroChan(b) })).filter(x => x.t || x.c || x.b.headline);
+/** Centra la foto en lo importante cuando el recorte es angosto. f va de 0 a 1, a lo ancho de la foto. */
+function nEncuadra(im, f, y = 0){ const c = im.clientWidth / im.clientHeight, v = c / (im.naturalWidth / im.naturalHeight); if (v < 1) im.style.objectPosition = `${(nTope((f - v / 2) / (1 - v), 0, 1) * 100).toFixed(1)}% ${y}%`; }
+/** Un banner. Usa la foto, el logo, los textos y el encuadre que se cargaron en Panel → Banners; lo que falte sale del título. */
+function nLamina(x, cel = !nCompu()){
+  const { b, t, c } = x, n = c && nCanal(c), fr = b.frame, tit = b.headline || t?.title || c?.name || '', logo = bLogo(b, t), txt = b.text || t?.description || n?.t?.description || '';
+  const alta = cel ? b.imageMobile || t?.bannerImageMobile || t?.backdropMobile || '' : '', foto = alta || b.image || n?.grande || t?.bannerImage || t?.backdrop || t?.thumbWide || t?.poster || '';
+  x.fotos = [...new Set([foto, t?.backdrop, t?.thumbWide, t?.poster, n?.foto].filter(Boolean))]; x.corta = cel && !alta ? b.focoM ?? (b.image ? nFoco(b.image) : nPunto(t)) : null;
+  const enc = cel || !foto ? '' : !(fr && +fr.ar > 0) ? ' der' : ` enc" style="--fx:${frN(fr.x, 50)};--fy:${frN(fr.y, 50)};--fz:${+fr.z || 1};--far:${+fr.ar}`;
+  const dat = x.dia ? '' : n ? [n.que, n.fin && nT(`Termina a las ${n.fin}`)].filter(Boolean).join('. ') : [nT(b.eyebrow), t && nDatos(t)].filter(Boolean).join(', ');
+  const vid = safeUrl((cel && (b.videoMobile || t?.previewVideoMobile)) || b.video || t?.previewVideo || '');
+  const bot = x.dia ? avBtn(t.id, true) : c ? `<button class="n-b" data-lvw-watch="${esc(c.id)}">${N_I.play}<span>${esc(b.cta || 'Ver canal')}</span></button>` : t ? nBotones(t, false, b.cta) : safeUrl(b.link) ? `<a class="n-b" href="${esc(b.link)}" target="_blank" rel="noopener"><span>${esc(b.cta || 'Ver más')}</span></a>` : '';
+  return `<article class="ba-l" role="group" aria-roledescription="banner" aria-label="${esc(tit)}"${vid ? ` data-video="${esc(vid)}"` : ''}><div class="ba-f"><img class="ba-i${enc}" alt="" draggable="false" decoding="async"></div>
+    ${t || c ? `<button class="ba-t" tabindex="-1" aria-hidden="true" ${t ? `data-open="${esc(t.id)}"` : `data-lvw-watch="${esc(c.id)}"`}></button>` : ''}
+    <div class="ba-c">${c ? '<span class="n-vivo">EN VIVO</span>' : ''}${logo ? `<img class="n-logo" alt="${esc(tit)}" data-nl="${esc(logo)}" data-k="${fr?.v === 2 ? +fr.ls || 1 : 1}">` : `<h1 class="n-tit"${fr?.v === 2 && +fr.ls !== 1 ? ` style="font-size:calc(clamp(40px,4.700vw,84px) * ${+fr.ls || 1})"` : ''}>${esc(tit)}</h1>`}${x.dia ? `<p class="ba-dia">${esc(x.dia)}</p>` : ''}${dat ? `<p class="n-datos">${esc(dat)}${t && !cel ? nBadges(t) : ''}</p>` : ''}${txt && (!cel || x.dia) ? `<p class="n-desc">${esc(txt)}</p>` : ''}<div class="n-bs">${bot}</div></div></article>`;
+}
+const nBanners = l => `<section class="ba${nCompu() ? '' : ' cel'}" aria-roledescription="carrusel" aria-label="Destacados">${l.map(x => nLamina(x)).join('')}${l.length > 1 ? `<button class="ba-fl l" data-ba-d="-1" aria-label="Anterior">${N_I.izq}</button><button class="ba-fl r" data-ba-d="1" aria-label="Siguiente">${N_I.der}</button><div class="ba-p">${l.map((_, i) => `<button data-ba-ir="${i}" aria-label="Destacado ${i + 1} de ${l.length}"><i></i></button>`).join('')}</div>` : ''}</section>`;
+/** Pone cada banner en su lugar. La foto va más lento que el resto, así se siente la profundidad. */
+function banPon(){
+  const { n, pos } = BAN; BAN.s.forEach((s, k) => { const d = ((k - pos) % n + n * 1.5) % n - n / 2, ve = Math.abs(d) < .9995; if (s._ve !== ve){ s._ve = ve; s.style.visibility = ve ? 'visible' : 'hidden'; } if (ve){ s.style.transform = `translate3d(${(d * 100).toFixed(3)}%,0,0)`; s.firstElementChild.style.transform = `translate3d(${(d * -36).toFixed(3)}%,0,0)`; } });
+}
+/** Resorte sin rebote desde donde esté, con la velocidad que traiga: se puede agarrar en cualquier momento. */
+function banVa(meta, resp = .95){
+  cancelAnimationFrame(BAN.raf); BAN.meta = meta; if (nCalmo.matches){ BAN.pos = meta; BAN.v = 0; BAN.raf = 0; return banPon(); }
+  const w = 2 * Math.PI / resp, A = BAN.pos - meta, B = BAN.v + w * A, t0 = performance.now();
+  const paso = now => { const t = Math.max(0, now - t0) / 1000, e = Math.exp(-w * t), x = (A + B * t) * e; BAN.v = (B - w * (A + B * t)) * e; if (Math.abs(x) < .0003 && Math.abs(BAN.v) < .01){ BAN.pos = meta; BAN.v = 0; BAN.raf = 0; } else { BAN.pos = meta + x; BAN.raf = requestAnimationFrame(paso); } banPon(); };
+  BAN.raf = requestAnimationFrame(paso);
+}
+/** Al siguiente o al anterior (d = 1 o -1), o directo al banner k por el camino más corto. */
+function banIr(k, d, resp){
+  const n = BAN.n; if (n < 2) return; const base = Math.round(BAN.meta), meta = d ? base + d : base + Math.round(((k - base) % n + n * 1.5) % n - n / 2);
+  BAN.i = ((meta % n) + n) % n; BAN.lleva = 0; banCarga(); banVa(meta, resp);
+}
+function banTinte(){ const r = BAN.el?.closest('.n-raiz'), c = BAN.s[BAN.i]?.style.getPropertyValue('--tinte'); if (r && c && !(r.classList.contains('esc') && ESC.r >= 0)) r.style.setProperty('--tinte', c); }
+function banCarga(){
+  const { s, n, i, l } = BAN; s.forEach((x, k) => {
+    const im = x.querySelector('.ba-i'); x.inert = k !== i; if (k !== i) x.querySelector('.ba-v')?.remove();
+    if (im._ya || ![i, (i + 1) % n, (i + n - 1) % n].includes(k)) return; im._ya = true; const f = [...l[k].fotos];
+    im.onload = () => { if (l[k].corta != null || !nCompu()) Promise.resolve(l[k].corta ?? .5).then(p => nEncuadra(im, p)); im.classList.add('ok'); }; im.onerror = () => { im.classList.remove('enc'); const q = f.shift(); if (q) im.src = q; }; im.onerror(); im.classList.toggle('enc', im.hasAttribute('style')); if (im.complete && im.naturalWidth){ im.classList.add('ya'); im.onload(); }   // ya estaba bajada: aparece de una, sin fundido
+  });
+  BAN.el.querySelectorAll('[data-ba-ir]').forEach((b, k) => { b.classList.toggle('on', k === i); b.setAttribute('aria-current', k === i); b.firstElementChild.style.transform = ''; }); banTinte();
+}
+function banMonta(){
+  const el = app.querySelector('.ba:not(.ba-fija)'); cancelAnimationFrame(BAN.raf); clearInterval(BAN.reloj); Object.assign(BAN, { el, raf: 0, v: 0, lleva: 0, d: null }); if (!el) return;
+  if (BAN.de !== S.route){ BAN.de = S.route; BAN.i = 0; } BAN.s = [...el.querySelectorAll('.ba-l')]; BAN.n = BAN.s.length; BAN.i = Math.min(BAN.i, BAN.n - 1); BAN.pos = BAN.meta = BAN.i;
+  BAN.s.forEach((s, k) => nTinte(BAN.l[k].fotos).then(c => { s.style.setProperty('--tinte', c); if (k === BAN.i) banTinte(); }));
+  banPon(); banCarga(); BAN.reloj = setInterval(banTic, 250);
+}
+const banQuieto = el => document.hidden || S.playerOpen || BAN.d || nCalmo.matches || (el.closest('.esc') && ESC.r >= 0) || scrollY > el.offsetHeight * .6 || !!el.querySelector('.n-bs :is(:hover,:focus-visible)') || !!document.querySelector('.acc-menu:not([hidden]),.overlay,.trailer-pop,#pfGate,.au-full');
+/** Cada cuarto de segundo: suma tiempo si nadie lo está usando. Si el banner tiene video, el video manda. */
+function banTic(){
+  const { el, n, i, s } = BAN; if (!el?.isConnected) return clearInterval(BAN.reloj); const v = s[i].querySelector('.ba-v'); if (banQuieto(el)){ v?.pause(); return; }
+  if (v){ if (v.paused) v.play().catch(() => {}); const d = Math.min(v.duration || 0, 20); if (d){ BAN.lleva = BAN_FOTO + (BAN_MS - BAN_FOTO - 1) * Math.min(1, v.currentTime / d); if (v.currentTime >= d - .1 && v.duration > 20){ v.pause(); v.onended(); } } }   // un video largo no frena los banners: a los 20 segundos pasa al siguiente
+  else { if (n < 2 && !s[i].dataset.video) return; if (!BAN.raf) BAN.lleva += 250; }
+  const src = s[i].dataset.video; if (src && !v && BAN.lleva >= BAN_FOTO && BAN.lleva < BAN_FOTO + 250){
+    const q = document.createElement('video'); q.className = 'ba-v'; q.muted = q.defaultMuted = q.playsInline = true; q.setAttribute('muted', ''); q.setAttribute('playsinline', ''); q.setAttribute('aria-hidden', 'true'); q.src = src;
+    const fin = () => { q.classList.remove('ok'); setTimeout(() => q.remove(), 700); if (n > 1) banIr(0, 1); else BAN.lleva = 0; }; q.onplaying = () => q.classList.add('ok'); q.onended = fin; q.onerror = () => { q.remove(); BAN.lleva = BAN_FOTO + 250; }; s[i].firstElementChild.appendChild(q); q.play().catch(() => {}); return;
+  }
+  const p = el.querySelector('.ba-p .on i'); if (p) p.style.transform = `scaleX(${Math.min(1, BAN.lleva / BAN_MS)})`; if (n > 1 && BAN.lleva >= BAN_MS) banIr(0, 1);
+}
+(function banManos(){
+  app.addEventListener('pointerdown', e => { const el = e.target.closest('.ba'); if (!el || el !== BAN.el || e.button > 0 || BAN.n < 2 || e.target.closest('.ba-fl,.ba-p')) return; BAN.d = { id: e.pointerId, x: e.clientX, y: e.clientY, w: el.clientWidth, si: false, h: [] }; });
+  document.addEventListener('pointermove', e => {
+    const d = BAN.d; if (!d || e.pointerId !== d.id) return; const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.si){ if (Math.hypot(dx, dy) < 8) return; if (Math.abs(dx) <= Math.abs(dy)){ BAN.d = null; return; } d.si = true; cancelAnimationFrame(BAN.raf); BAN.raf = 0; d.p0 = BAN.pos + dx / d.w; d.i0 = Math.round(BAN.meta); try { BAN.el.setPointerCapture(e.pointerId); } catch (_) {} BAN.el.classList.add('mano'); }
+    d.h.push([e.timeStamp, e.clientX]); if (d.h.length > 5) d.h.shift(); BAN.pos = d.p0 - dx / d.w; banPon();
+  });
+  const suelta = e => {
+    const d = BAN.d; if (!d || e.pointerId !== d.id) return; BAN.d = null; if (!d.si) return; BAN.el.classList.remove('mano'); BAN.corrio = performance.now();
+    const a = d.h[0], z = d.h[d.h.length - 1], px = z && z[0] > a[0] && e.timeStamp - z[0] < 90 ? (z[1] - a[1]) / (z[0] - a[0]) * 1000 : 0; BAN.v = -px / d.w;
+    const co = BAN.pos + BAN.v * .32 - d.i0, meta = d.i0 + (co > .2 ? 1 : co < -.2 ? -1 : 0); BAN.i = ((meta % BAN.n) + BAN.n) % BAN.n; BAN.lleva = 0; banCarga(); banVa(meta, .55);
+  };
+  document.addEventListener('pointerup', suelta); document.addEventListener('pointercancel', suelta);
+  document.addEventListener('dragstart', e => { if (e.target.closest?.('.ba')) e.preventDefault(); });
+  app.addEventListener('click', e => { if (performance.now() - BAN.corrio < 350 && e.target.closest('.ba')){ e.preventDefault(); e.stopPropagation(); return; } const b = e.target.closest('[data-ba-d],[data-ba-ir]'); if (b){ e.stopPropagation(); b.dataset.baD ? banIr(0, +b.dataset.baD, .75) : banIr(+b.dataset.baIr, 0, .75); } }, true);
+})();
+
+/* ---------- inicio en la compu: los banners y, al bajar, el Escenario (la pantalla entera es lo que tenés señalado, como en la tele) ---------- */
+const ESC = { r: -1, c: {}, x: {}, t: 0, filas: [], ban: false };
+function renderEscenario(){
+  BAN.l = conBanners() ? nLaminas() : []; ESC.ban = BAN.l.length > 0; ESC.filas = nFilas(); const n = ESC.filas.length; ESC.r = nTope(ESC.r, ESC.ban ? -1 : 0, n);
+  return `<div class="esc n-raiz${ESC.r < 0 ? ' en-ban' : ''}"><div class="n-fondo" aria-hidden="true"></div><div class="esc-copia"></div>${ESC.ban ? nBanners(BAN.l) : ''}
+    <div class="esc-filas" style="--n:${n}">${ESC.filas.map((f, r) => `<section class="esc-fila" data-r="${r}"><h2>${esc(f.n)}</h2><div class="esc-riel">${f.l.slice(0, 24).map((t, c) => {
+      if (f.canales){ const n = nCanal(t); return `<button class="esc-c" data-c="${c}" data-lvw-watch="${esc(t.id)}" aria-label="${esc(t.name)}"><img class="n-im" src="${esc(n.foto)}" alt="" draggable="false"><span class="n-vivo">EN VIVO</span><span class="n-vel"></span><b class="n-nch">${esc(t.name)}</b>${nBarra({ pct: n.pct })}</button>`; }
+      return `<button class="esc-c" data-c="${c}" data-open="${esc(t.id)}" aria-label="${esc(t.title)}">${nMini(t)}${isSoon(t) ? '<span class="n-pro">Próximamente</span>' : ''}${f.k === 'cont' ? nBarra(nQueda(t)) : ''}</button>`; }).join('')}</div>
+      <button class="esc-fl l" data-esc-x="-1" tabindex="-1" aria-label="Anteriores">${N_I.izq}</button><button class="esc-fl r" data-esc-x="1" tabindex="-1" aria-label="Siguientes">${N_I.der}</button></section>`).join('')}<section class="esc-pie">${nApps()}${renderFooter()}</section></div></div>`;
+}
+function escMide(){ const e = app.querySelector('.esc'), c = e.querySelector('.esc-c:not(.on)'); return { w: c ? c.offsetWidth : 222, g: 14, W: e.clientWidth, lado: parseFloat(getComputedStyle(e.querySelector('.esc-riel')).paddingLeft) || 60 }; }
+/** A la fila r (-1: los banners; la última: el pie) y, si se dice, a la tarjeta c. */
+function escIr(r, c, como){
+  const root = app.querySelector('.esc'); if (!root) return; const F = [...root.querySelectorAll('.esc-fila')], n = F.length, q = ESC.r = nTope(r, ESC.ban ? -1 : 0, n);
+  root.classList.toggle('en-ban', q < 0); root.classList.toggle('en-pie', q === n); root.querySelector('.esc-filas').style.setProperty('--r', Math.max(0, q)); if (BAN.el) BAN.el.inert = q >= 0; root.querySelector('.esc-pie').inert = q !== n;
+  F.forEach((x, j) => { x.classList.toggle('esc-a', j === q); x.classList.toggle('pas', j < q); }); clearTimeout(ESC.t); if (q < 0){ banTinte(); return; } if (q === n) return;
+  const f = F[q], cs = [...f.querySelectorAll('.esc-c')], k = ESC.filas[q].k, i = nTope(c ?? ESC.c[k] ?? 0, 0, cs.length - 1); ESC.c[k] = i; cs.forEach((x, j) => x.classList.toggle('on', j === i));
+  if (como !== 'mouse') escRiel(f, k, i);            // con las flechas la elegida va siempre a la izquierda; con el mouse la fila no se mueve
+  ESC.t = setTimeout(() => escMostrar(ESC.filas[q], ESC.filas[q].l[i]), como === 'mouse' ? 110 : 40);
+}
+function escRiel(f, k, i){
+  const m = escMide(), n = f.querySelectorAll('.esc-c').length, paso = m.w + m.g, max = Math.max(0, n * paso + m.w * .44 + m.lado * 2 - m.W);
+  ESC.x[k] = nTope(i * paso, 0, max); f.querySelector('.esc-riel').style.transform = `translate3d(${-ESC.x[k]}px,0,0)`; f.classList.toggle('hay-i', ESC.x[k] > 4); f.classList.toggle('hay-d', ESC.x[k] < max - 4);
+}
+function escMostrar(f, x){
+  const root = app.querySelector('.esc'); if (!root || !x || ESC.r < 0) return; const cop = root.querySelector('.esc-copia'), can = f.canales, id = (can ? 'c' : 't') + x.id, n = can ? nCanal(x) : null, q = can ? null : nQueda(x);
+  nFondo(root.querySelector('.n-fondo'), can ? n.grande : nFoto(x), can ? [n.foto] : [x.thumbWide, x.poster]); if (cop.dataset.id === id) return; cop.dataset.id = id;
+  const html = can ? `<span class="n-vivo">EN VIVO</span><h1 class="n-tit">${esc(x.name)}</h1><p class="n-datos">${esc([n.que, n.fin && nT(`Termina a las ${n.fin}`)].filter(Boolean).join('. '))}</p>${n.t?.description ? `<p class="n-desc">${esc(n.t.description)}</p>` : ''}<div class="n-bs"><button class="n-b" data-lvw-watch="${esc(x.id)}">${N_I.play}<span>Ver canal</span></button><a class="n-b s" href="/en-vivo">Ver la guía</a></div>`
+    : `${nTitulo(x)}<p class="n-datos">${esc(q ? q.txt : nDatos(x))}</p>${x.description ? `<p class="n-desc">${esc(x.description)}</p>` : ''}<div class="n-bs">${nBotones(x)}</div>`;
+  cop.classList.add('sale'); clearTimeout(ESC.cp); ESC.cp = setTimeout(() => { cop.innerHTML = `<div class="esc-in">${html}</div>`; nLogos(cop); cop.classList.remove('sale'); }, cop.firstChild ? 130 : 0);
+}
+function escArranca(){
+  const root = app.querySelector('.esc'); document.documentElement.classList.toggle('n-quieta', !!root); if (!root) return; root.classList.add('ya');
+  root.querySelectorAll('.esc-fila').forEach((f, r) => escRiel(f, ESC.filas[r].k, ESC.c[ESC.filas[r].k] || 0)); escIr(ESC.r); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('ya')));
+}
+(function escMandos(){
+  let mx = -1, my = -1, ac = 0, traba = 0, tq = null; const hay = () => app.querySelector('.esc') && !S.playerOpen && !pfG, corre = d => ESC.r < 0 ? banIr(0, d, .75) : ESC.r < ESC.filas.length && escIr(ESC.r, (ESC.c[ESC.filas[ESC.r].k] || 0) + d);
+  document.addEventListener('mousemove', e => { if (e.clientX === mx && e.clientY === my) return; mx = e.clientX; my = e.clientY; const c = e.target.closest?.('.esc-a .esc-c'); if (c && !c.classList.contains('on')) escIr(ESC.r, +c.dataset.c, 'mouse'); });
+  app.addEventListener('focusin', e => { const c = e.target.closest('.esc-c'); if (c && c.matches(':focus-visible')) escIr(+c.closest('.esc-fila').dataset.r, +c.dataset.c); });
+  // tocar una fila que asoma la trae; recién ahí se abre lo que tiene
+  app.addEventListener('click', e => { const c = e.target.closest('.esc-fila:not(.esc-a)'); if (!c) return; e.preventDefault(); e.stopPropagation(); const t = e.target.closest('.esc-c'); escIr(+c.dataset.r, t ? +t.dataset.c : null, t ? 'mouse' : ''); }, true);
+  document.addEventListener('wheel', e => {
+    if (!hay() || e.ctrlKey || e.target.closest?.('.acc-menu,.overlay,.trailer-pop')) return; e.preventDefault(); const now = performance.now(), lado = Math.abs(e.deltaX) > Math.abs(e.deltaY), v = lado ? e.deltaX : e.deltaY;
+    if (now < traba){ if (Math.abs(v) > 4) traba = Math.max(traba, now + 90); return; } ac += v; if (Math.abs(ac) < (lado ? 60 : 40)) return;
+    lado ? corre(Math.sign(ac)) : escIr(ESC.r + Math.sign(ac)); ac = 0; traba = now + (lado && ESC.r >= 0 ? 140 : 430);
+  }, { passive: false });
+  document.addEventListener('touchstart', e => { const t = e.touches[0]; tq = app.querySelector('.esc') && e.target.closest?.('.esc') ? [t.clientX, t.clientY] : null; }, { passive: true });
+  document.addEventListener('touchend', e => { if (!tq) return; const t = e.changedTouches[0], dx = t.clientX - tq[0], dy = t.clientY - tq[1]; tq = null; if (Math.max(Math.abs(dx), Math.abs(dy)) < 45) return; if (Math.abs(dy) > Math.abs(dx)) escIr(ESC.r - Math.sign(dy)); else if (ESC.r >= 0) corre(-Math.sign(dx) * 2); });
+  app.addEventListener('click', e => { const b = e.target.closest('[data-esc-x]'); if (!b) return; const k = ESC.filas[ESC.r].k, m = escMide(), ve = Math.max(1, Math.floor((m.W - m.lado * 2) / (m.w + m.g)) - 1); escIr(ESC.r, nTope((ESC.c[k] || 0) + +b.dataset.escX * ve, 0, ESC.filas[ESC.r].l.length - 1)); });
+  document.addEventListener('keydown', e => { if (!hay() || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){ e.preventDefault(); corre(e.key === 'ArrowRight' ? 1 : -1); } else if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key)){ e.preventDefault(); escIr(ESC.r + (/Down/.test(e.key) ? 1 : -1)); } else if (e.key === 'Home') escIr(-1);
+    else if (e.key === 'Enter' && e.target === document.body) (ESC.r < 0 ? BAN.s[BAN.i]?.querySelector('.n-b') : app.querySelector('.esc-a .esc-c.on'))?.click(); });
+})();
+
+/* ---------- inicio en el celular: igual que la app ---------- */
+function renderMovil(){
+  BAN.l = conBanners() ? nLaminas() : [];
+  return `<div class="mv n-raiz${BAN.l.length ? '' : ' sin-ba'}">${BAN.l.length ? nBanners(BAN.l) : ''}${nAccesos()}<main class="nm">${nFilas().map(nFila).join('')}${nApps()}</main></div>`;
+}
+function renderInicioN(){ return !published().length ? renderHero() : nCompu() ? renderEscenario() : renderMovil(); }
+/** Los botones de vidrio de abajo, como en la app del celular. */
+function nAbajo(){
+  let n = document.querySelector('.n-abajo'); const va = !nCompu() && S.session && S.route !== 'admin' && !document.body.classList.contains('in-landing') && !document.body.classList.contains('site-closed'); document.body.classList.toggle('con-abajo', !!va); if (!va){ n?.remove(); return; }
+  const it = [['home', '/', 'Inicio', N_I.casa], ['buscar', '/buscar', 'Buscar', N_I.lupa], ['en-vivo', '/en-vivo', 'En vivo', N_I.tele], ['mi-lista', '/mi-lista', 'Mi Vault', '']], yo = glitterAvatar();
+  if (!n){ n = document.createElement('nav'); n.className = 'n-abajo n-vidrio'; n.setAttribute('aria-label', 'Secciones'); n.innerHTML = `<span class="ab-l"></span>${it.map(([k, h, t, i]) => `<a href="${h}" data-ab="${k}">${i || '<span class="ab-y"></span>'}<em>${t}</em></a>`).join('')}`; document.body.appendChild(n); }
+  const y = n.querySelector('.ab-y'); if (y._yo !== yo){ y._yo = yo; y.innerHTML = yo; }
+  const k = ['title', 'coleccion', 'series', 'peliculas', 'persona', 'proximamente'].includes(S.route) ? 'home' : S.route === 'pedir' ? 'buscar' : S.route, a = n.querySelector(`[data-ab="${k}"]`); n.querySelectorAll('a').forEach(x => { x.classList.toggle('on', x === a); x === a ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'); });
+  const L = n.querySelector('.ab-l'); L.hidden = !a; if (a) L.style.setProperty('--i', [...n.querySelectorAll('a')].indexOf(a)); nVidrio(n);
+}
+
+/* ---------- las demás páginas ---------- */
+const nEquis = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>', nDado = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>';
+const nCuantos = l => { const s = l.filter(t => t.type === 'serie').length, p = l.length - s; return [s && nT(`${s} serie${s > 1 ? 's' : ''}`), p && nT(`${p} película${p > 1 ? 's' : ''}`)].filter(Boolean).join(', '); };
+const nSub = t => isSoon(t) ? nPronto(t) : nDatos(t);
+
+/* series y películas */
+function renderCatalogoN(kind){
+  const base = brBase(kind), que = kind === 'series' ? 'series' : 'películas', g = new Map(); base.forEach(t => (t.genres || []).forEach(x => g.set(x, (g.get(x) || 0) + 1)));
+  const gs = [...g].sort((a, b) => b[1] - a[1]).map(x => x[0]), decs = [...new Set(base.map(t => +t.year).filter(Boolean).map(y => String(Math.floor(y / 10) * 10)))].sort((a, b) => b - a);
+  return `<main class="np"><header class="np-h"><h1>${kind === 'series' ? 'Series' : 'Películas'}</h1><div class="np-t"><label class="np-q">${N_I.lupa}<input id="brq" data-kind="${kind}" type="search" value="${esc(S.br.q)}" placeholder="Buscar ${que}" autocomplete="off" aria-label="Buscar ${que}"></label>${decs.length > 1 ? ddMenu('dec', S.br.dec, [['', 'Todos los años'], ...decs.map(d => [d, `Años ${d}`])]) : ''}${ddMenu('sort', S.br.sort, BR_SORTS)}<button class="np-b" data-br-rnd="${kind}" aria-label="Elegir uno al azar" title="Elegir uno al azar">${nDado}</button></div></header>
+    ${gs.length > 1 ? `<div class="nf-ts np-g" role="tablist" aria-label="Géneros">${['', ...gs].map(x => `<button role="tab" data-ddv="genre" data-v="${esc(x)}" aria-selected="${x === S.br.genre}">${esc(x || 'Todo')}</button>`).join('')}</div>` : ''}
+    <div class="ng" id="brGrid">${brGrid(kind)}</div></main>`;
+}
+
+/* buscar */
+function renderBuscarN(){
+  return `<main class="np"><div class="nq">${N_I.lupa}<input id="sq" type="search" value="${esc(S.q)}" placeholder="Título, participante o género" autocomplete="off" spellcheck="false" aria-label="Buscar"><button class="nq-x" data-sr-clear aria-label="Borrar la búsqueda" ${S.q ? '' : 'hidden'}>${nEquis}</button></div><div id="srRes">${srResults()}</div><div id="srFr">${frHtml()}</div></main>`;
+}
+const nBusca = l => `<div class="ngw">${l.map(t => nApaisada(t, nSub(t))).join('')}</div>`;
+
+/* mi lista (en el celular es Mi Vault: también está la cuenta, porque ahí no hay menú arriba) */
+function renderMiListaN(){
+  if (!S.session) return `<div class="lock"><h1>Mi lista</h1><p>Creá una cuenta gratis para guardar tus series y películas.</p><button class="btn btn-primary" data-auth="signup">Crear cuenta</button><button class="btn btn-line" data-auth="login">Ya tengo cuenta</button></div>`;
+  const l = nOrden([...S.myList].map(byId).filter(t => t && t.status !== 'borrador')), en = window.RVI18N && RVI18N.en;
+  const grilla = l.length ? `<div class="ngw">${l.map(t => nApaisada(t, nSub(t), null, true)).join('')}</div>` : '<p class="np-n">Tocá el corazón en cualquier serie o película para guardarla acá.</p>';
+  if (nCompu()) return `<main class="np"><header class="np-h"><h1>Mi lista</h1></header>${grilla}</main>`;
+  const cont = nFilas().find(f => f.k === 'cont'), otros = pfList().filter(p => p.id !== S.profile?.id);
+  return `<main class="np my"><header class="my-h"><button class="my-a" data-pf-gate="edit" aria-label="Editar perfil">${glitterAvatar()}</button><h1>${esc(S.profile?.name || userName())}</h1>${otros.length ? `<div class="my-o">${otros.map(p => `<button data-pf-use="${esc(p.id)}" aria-label="Cambiar a ${esc(p.name)}">${pfAv(p, 'xs')}<span>${esc(p.name)}</span></button>`).join('')}</div>` : ''}</header>
+    ${cont ? nFila(cont) : ''}<section class="np-s"><h2>Mi lista</h2>${grilla}</section>
+    <nav class="my-l" aria-label="Tu cuenta"><button data-pf-gate="edit">Editar perfil</button>${otros.length < PF_MAX - 1 ? '<button data-pf-gate="new">Nuevo perfil</button>' : ''}<a href="/proximamente">Próximamente</a>${S.wpOn ? '<a href="/watchparty">Ver con amigos</a>' : ''}${S.av.on ? '<a href="/pedir">Pedir un título</a>' : ''}<a href="/tv">Descargar la app</a><button data-lang="${en ? 'es' : 'en'}" data-noi18n>${en ? 'Español' : 'English'}</button>${S.owner ? '<a href="/admin">Panel de control</a>' : ''}<button data-logout>Cerrar sesión</button></nav></main>`;
+}
+
+/* colección */
+function renderColeccionN(slug){
+  const c = (S.colls || []).find(x => collSlug(x) === slug || x.id === slug), l = c ? nOrden(collItems(c)) : [];
+  if (!l.length) return `<div class="lock"><h1>No encontramos esta colección</h1><p>Puede que ya no esté disponible.</p><a class="btn btn-line" href="/">Volver al inicio</a></div>`;
+  return `<div class="nf nc n-raiz" data-foto="${esc(c.image || nFoto(l.find(t => t.backdrop) || l[0]))}"><div class="n-fondo" aria-hidden="true"></div><section class="nf-arr"><div class="nf-copia">${safeUrl(c.logo) ? `<img class="n-logo" alt="${esc(c.name)}" data-nl="${esc(c.logo)}" data-k="1.2">` : `<h1 class="n-tit">${esc(c.name || 'Colección')}</h1>`}${c.tagline ? `<p class="n-desc">${esc(c.tagline)}</p>` : ''}<p class="n-datos">${nCuantos(l)}</p></div></section><section class="nf-sec"><div class="ng">${l.map(nAfiche).join('')}</div></section></div>`;
+}
+
+/* persona */
+function renderPersonaN(slug){
+  let name = '', photo = ''; const cr = [];
+  published().forEach(t => {
+    const r = []; (t.cast || []).forEach(c => { if (c.name && slugify(c.name) === slug){ name ||= c.name; photo ||= c.photo; r.push(c.role || 'Reparto'); } });
+    String(t.director || '').split(',').map(x => x.trim()).filter(Boolean).forEach(d => { if (slugify(d) === slug){ name ||= d; r.push(t.type === 'serie' ? 'Creación' : 'Dirección'); } }); if (r.length) cr.push({ t, r: [...new Set(r)] });
+  });
+  if (!cr.length) return `<div class="lock"><h1>No encontramos a esta persona</h1><p>Puede que ya no tenga títulos en el catálogo.</p><a class="btn btn-line" href="/">Volver al inicio</a></div>`;
+  cr.sort((a, b) => isSoon(a.t) - isSoon(b.t) || (+b.t.year || 0) - (+a.t.year || 0));
+  return `<main class="np"><header class="np-p"><span class="nf-cara">${photo ? `<img src="${esc(photo)}" alt="">` : `<b>${esc(name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase())}</b>`}</span><div><h1>${esc(name)}</h1><p class="n-datos">${nCuantos(cr.map(x => x.t))}</p></div></header><div class="ng">${cr.map(({ t, r }) => `<div class="np-cr">${nAfiche(t)}<small>${esc(r.filter(x => !/^(him|her)?self\b/i.test(x)).join(', '))}</small></div>`).join('')}</div></main>`;
+}
+
+/* próximamente: los que ya tienen fecha van en banners; abajo, el resto */
+function renderProxN(){
+  const hoy = hoyAr(), l = published().filter(isSoon), con = l.map(t => ({ t, d: fechaDe(t) })).filter(x => x.d && x.d >= hoy).sort((a, b) => a.d < b.d ? -1 : 1), ids = new Set(con.map(x => x.t.id)), sin = l.filter(t => !ids.has(t.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const dia = d => d === hoy ? 'Hoy' : fechaLarga(d, true), ban = con.filter(x => x.t.backdrop || x.t.bannerImage || x.t.thumbWide); BAN.l = ban.map(x => { const b = S.banners.find(b => b.titleId === x.t.id && (b.image || b.frame || b.imageMobile)) || {}; return { b: { image: b.image, imageMobile: b.imageMobile, frame: b.frame, focoM: b.focoM }, t: x.t, c: null, dia: dia(x.d) }; });
+  const g = (h, a) => a.length ? `<section class="np-s"><h2>${h}</h2><div class="ngw">${a.map(({ t, d }) => `<div class="nr-c"><button class="nr-i" data-open="${esc(t.id)}" aria-label="${esc(t.title)}">${nMini(t)}</button><div class="npx"><span><b>${esc(t.title)}</b>${d ? `<small>${esc(dia(d))}</small>` : ''}</span>${avBtn(t.id)}</div></div>`).join('')}</div></section>` : '';
+  return `<main class="nx-p n-raiz${ban.length ? '' : ' np'}">${ban.length ? nBanners(BAN.l) : '<header class="np-h"><h1>Próximamente</h1></header>'}${g('Con fecha', con.length > 1 ? con : [])}${g('Todavía sin fecha', sin.map(t => ({ t })))}${l.length ? '' : '<p class="np-n">Por ahora no hay estrenos anunciados.</p>'}</main>`;
+}
+
+/* ---------- la guía de En vivo ---------- */
+const gvSub = it => String(lvSub(it) || '').replace(/^T(\d+)\s*·\s*E(\d+)\s*(·\s*)?/, (_, a, b) => nTE(a, b) + ' ').replace(/\s*·\s*/g, ', ').trim();
+const GV_PX = 8.6;   // píxeles por minuto
+function lvxHero(sel, now){
+  if (!sel) return ''; const { ch, z } = sel, it = z.b.it, t = byId(it.titleId), ep = lvEp(it), live = now >= z.s && now < z.e, soon = z.s > now, g = sel.cell && sel.cell.items, sub = gvSub(it);
+  const cuando = live ? `De ${clock(z.s)} a ${clock(z.e)}, quedan ${Math.max(1, Math.ceil((z.e - now) / 60000))} min` : soon ? `Empieza a las ${clock(z.s)}` : `Terminó a las ${clock(z.e)}`, d = g ? '' : (ep && (ep.description || ep.overview)) || t?.description || '';
+  const sig = g ? g.slice(Math.max(0, g.indexOf(z)) + 1).slice(0, 3) : [];
+  return `<section class="nf-arr gv-a"><div class="nf-copia"><span class="n-vivo${live ? '' : ' no'}">${live ? 'EN VIVO' : soon ? 'Más tarde' : 'Ya se emitió'}</span>${t?.logo && !g ? nTitulo(t) : `<h1 class="n-tit">${esc(lvName(it))}</h1>`}<p class="n-datos">${esc([`${ch.name || 'Canal ' + ch.number}`, sub].filter(x => x && x !== lvName(it)).join(', '))}</p><p class="n-datos gv-c">${cuando}</p>
+    ${d ? `<p class="n-desc">${esc(d)}</p>` : ''}${sig.length ? `<p class="gv-s">Después: ${esc(sig.map(q => lvName(q.b.it)).join(', '))}</p>` : ''}<div class="n-bs"><button class="n-b" data-lvw-watch="${esc(ch.id)}">${N_I.play}<span>Ver canal</span></button></div></div></section>`;
+}
+function gvSeccion(){
+  const chans = lvWebChannels(), now = lvNowMs(), m0 = now - 12 * 60000, t0 = m0 - (m0 % (30 * 60000)), t1 = t0 + LVW_HOURS * 3600000, x = ms => (ms - t0) / 60000 * GV_PX, sel = chans.length ? lvxPick(chans, t0, t1, now) : null;
+  const horas = []; for (let m = t0; m < t1; m += 30 * 60000) horas.push(`<span style="left:${x(m)}px">${clock(m)}</span>`); const it = sel?.z.b.it, t = it && byId(it.titleId);
+  S.gvFoto = it ? [t ? nFoto(t) : '', lvEp(it)?.thumb || '', lvThumb(it) || '', sel.ch.guideImage || ''].filter(Boolean) : [];
+  return `<div class="gv">${chans.length ? lvxHero(sel, now) : ''}<div class="gv-h"><h2>Guía</h2><div><button class="np-b tx" data-lvx-now>Ahora</button><button class="np-b" data-lvx-go="-1" aria-label="Más temprano">${N_I.izq}</button><button class="np-b" data-lvx-go="1" aria-label="Más tarde">${N_I.der}</button></div></div>
+    ${chans.length ? `<div class="gv-r" data-lvw-scroll><div class="gv-in" data-lvw-in style="--tl:${LVW_HOURS * 60 * GV_PX}px;--nowx:${x(now)}px"><div class="gv-t"><span></span><div>${horas.join('')}</div></div>
+      ${chans.map(ch => { const sc = lvWebSched(ch), bl = lvBlocksBetween(sc, ch, t0, t1), cur = lvCurBlock(bl, now).z;
+        return `<div class="gv-f"><button class="gv-ch" data-lvw-watch="${esc(ch.id)}" aria-label="Ver ${esc(ch.name)}">${ch.logo ? `<img src="${esc(ch.logo)}" alt="">` : `<b>${esc(ch.name || '')}</b>`}</button><div class="gv-l">${lvxCells(bl, ch, t0, t1).map(z => { const live = now >= z.s && now < z.e, l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
+          const on = sel && sel.ch.id === ch.id && sel.cell && sel.cell.s === z.s, q = lvxSub(z, now), g = z.items, i = z.b?.it || q.b.it, ti = !g && lvName(i) === ch.name && lvEp(i)?.title, sub = ti ? nTE(i.season, i.episode) : gvSub(i);
+          return `<button class="gv-b${live ? ' now' : ''}${on ? ' sel' : ''}${w < 76 ? ' chico' : ''}" style="left:${l}px;width:${w}px" data-lvx-sel="${esc(ch.id)}|${z.s}" title="${esc(z.cont ? z.title : `${lvName(q.b.it)}, ${clock(z.s)} a ${clock(z.e)}`)}"><b>${esc(z.cont ? z.title : ti || lvName(q.b.it))}</b><span>${z.cont ? `Ahora: ${esc(lvName(q.b.it))}` : g ? `y ${g.length - 1} más` : esc(sub)}</span><small>${z.cont ? 'Las 24 horas' : live ? `Hasta las ${clock(z.e)}` : z === cur ? 'A continuación' : clock(z.s)}</small>${live && !z.cont ? nBarra({ pct: nTope((now - z.s) / (z.e - z.s) * 100, 1, 100) }) : ''}</button>`; }).join('')}</div></div>`; }).join('')}
+      <i class="gv-n"><em>${clock(now)}</em></i></div></div>` : '<p class="np-n">Todavía no hay canales al aire.</p>'}</div>`;
+}
+function renderLiveGuideWeb(){ return `<main class="nf nv-p n-raiz"><div class="n-fondo" aria-hidden="true"></div>${gvSeccion()}</main>`; }
+function gvFondo(){ const f = app.querySelector('.nv-p .n-fondo'), l = S.gvFoto || []; if (!f || !l.length) return; const u = l[0]; nFondo(f, u, l); if (!nCompu()) Promise.resolve(nFoco(u)).then(p => nCorte(f, p)); }
+function lvxRefresh(){
+  const g = app.querySelector('.gv'); if (!g) return; const s0 = g.querySelector('[data-lvw-scroll]')?.scrollLeft || 0, y = scrollY, d = document.createElement('div'); d.innerHTML = gvSeccion(); g.replaceWith(d.firstElementChild);
+  const s = app.querySelector('[data-lvw-scroll]'); if (s) s.scrollLeft = s0; scrollTo(0, y); nLogos(app); gvFondo();
+}
+function lvxInitScroll(){ const s = app.querySelector('[data-lvw-scroll]'); if (s) s.scrollLeft = 0; }
+
+/* ---------- panel: el banner se acomoda viendo exactamente cómo queda en el inicio ---------- */
+function banFija(b, t){ const x = { b, t, c: b.channelId ? heroChan(b) : null }, h = nLamina(x, false); return `<section class="ba ba-fija" data-fotos="${esc(JSON.stringify(x.fotos))}">${h}</section>`; }
+function banFijas(){
+  document.querySelectorAll('.ba-fija[data-fotos]').forEach(el => { const f = JSON.parse(el.dataset.fotos), l = el.firstElementChild, im = l.querySelector('.ba-i'); delete el.dataset.fotos; l.inert = true; nTinte(f).then(c => l.style.setProperty('--tinte', c)); im.onload = () => im.classList.add('ok'); im.onerror = () => { const u = f.shift(); if (u) im.src = u; }; im.onerror(); nLogos(el); });
+}
+function beBuild(){
+  const st0 = beSt, stage = document.querySelector('.be-stage'); if (!st0 || !stage) return; const img = beImg(st0), f = st0.f, b = { ...st0.b, image: img, frame: { ...f, ar: f.auto ? 0 : f.ar || 1.7778, v: 2 } };
+  if (st0.p.logo !== undefined){ b.logo = st0.p.logo; b.logoOff = false; } if (st0.p.logoOff !== undefined) b.logoOff = st0.p.logoOff; const lg = bLogo(b, st0.t);
+  stage.classList.add('nv-v'); stage.style.cssText = `width:${st0.W}px;height:${st0.H}px`;
+  stage.innerHTML = banFija(b, st0.t) + '<div class="be-bar" aria-hidden="true"><i>Inicio</i><i>Películas</i><i>Series</i><i>Próximamente</i><i>En vivo</i></div><div class="be-sel" hidden><span class="be-h h-tl" data-h="tl"></span><span class="be-h h-tr" data-h="tr"></span><span class="be-h h-bl" data-h="bl"></span><span class="be-h h-br" data-h="br"></span></div>'; banFijas();
+  stage.querySelectorAll('.n-logo').forEach(l => l.addEventListener('load', () => beApply())); if (img){ const im = new Image(); im.onload = () => { if (beSt === st0){ f.ar = im.naturalWidth / im.naturalHeight; beApply(); } }; im.src = img; }
+  if (st0.fit) st0.fit(); const q = s => document.querySelector(s), thI = q('[data-be-th="img"]'), thL = q('[data-be-th="logo"]'), a = q('[data-be-src="img"]'), c = q('[data-be-src="logo"]');
+  if (thI) thI.style.backgroundImage = img ? `url("${img}")` : 'none'; if (thL) thL.innerHTML = lg ? `<img src="${esc(lg)}" alt="">` : '<em>Sin logo: se muestra el título en texto</em>';
+  if (a) a.textContent = st0.p.image !== undefined ? 'Propia (sin guardar)' : st0.b.image ? 'Propia del banner' : 'Del título'; if (c) c.textContent = (st0.p.logoOff ?? st0.b.logoOff) ? 'Texto' : st0.p.logo !== undefined ? 'Propio (sin guardar)' : st0.b.logo ? 'Propio del banner' : 'Del título'; beApply();
+}
+const beLogo = () => document.querySelector('.be-stage .ba-c .n-logo') || document.querySelector('.be-stage .ba-c h1');
+function beApply(dirty){
+  if (!beSt) return; if (dirty === true) beSt.dirty = true; const f = beSt.f, stage = document.querySelector('.be-stage'), im = stage?.querySelector('.ba-i'); if (!im) return;
+  im.classList.toggle('enc', !f.auto); im.classList.toggle('der', !!f.auto); [['--fx', f.x], ['--fy', f.y], ['--fz', f.z], ['--far', f.ar || 1.7778]].forEach(([k, v]) => im.style.setProperty(k, v));
+  const lg = beLogo(); if (lg?.matches('.n-logo')){ if (+lg.dataset.k !== f.ls && lg.src){ lg.dataset.k = f.ls; lg.dataset.nl = lg.src; nLogos(stage); } } else if (lg) lg.style.fontSize = f.ls === 1 ? '' : `calc(clamp(40px,4.700vw,84px) * ${f.ls})`;
+  document.querySelectorAll('[data-be-r]').forEach(r => { if (document.activeElement !== r) r.value = f[r.dataset.beR]; }); const vz = document.querySelector('[data-be-v="z"]'), vl = document.querySelector('[data-be-v="ls"]'); if (vz) vz.textContent = Math.round(f.z * 100) + '%'; if (vl) vl.textContent = Math.round(f.ls * 100) + '%';
+  document.querySelectorAll('[data-be-sel]').forEach(x => x.classList.toggle('on', x.dataset.beSel === beSt.sel)); const box = stage.querySelector('.be-sel');
+  if (lg && beSt.sel === 'logo'){ const sr = stage.getBoundingClientRect(), r = lg.getBoundingClientRect(), k = beSt.k || 1; box.hidden = false; box.style.cssText = `left:${(r.left - sr.left) / k - 6}px;top:${(r.top - sr.top) / k - 6}px;width:${r.width / k + 12}px;height:${r.height / k + 12}px`; } else if (box) box.hidden = true;
+}
+/** Qué parte de la foto se ve en el celular: se arrastra el recuadro. que = 't' (el título que se está editando) o el id de un banner. */
+const nFocoCtl = (que, url, f, ar) => !url ? '' : `<div class="fo" data-fo="${esc(que)}" data-ar="${ar}" ${f != null ? `data-f="${f}"` : ''}><img src="${esc(url)}" alt="" draggable="false"><i></i></div><span class="hint">Lo que se ve en el celular: arrastrá el recuadro.</span>`;
+function nFocos2(){
+  document.querySelectorAll('.fo:not([data-ya])').forEach(el => { el.dataset.ya = 1; const im = el.firstElementChild, w = im.nextElementSibling;
+    const va = f => { const v = Math.min(1, +el.dataset.ar / (im.naturalWidth / im.naturalHeight)); el._v = v; el._f = f; w.style.width = v * 100 + '%'; w.style.left = nTope(f - v / 2, 0, 1 - v) * 100 + '%'; };
+    const ya = () => Promise.resolve(el.dataset.f != null ? +el.dataset.f : nFoco(im.src)).then(va); im.complete && im.naturalWidth ? ya() : im.onload = ya;
+    el.addEventListener('pointerdown', e => { e.preventDefault(); el.setPointerCapture(e.pointerId); const r = el.getBoundingClientRect(), mv = q => va(nTope((q.clientX - r.left) / r.width, el._v / 2, 1 - el._v / 2)); mv(e);
+      const up = async () => { el.removeEventListener('pointermove', mv); const f = +el._f.toFixed(3); if (el.dataset.fo === 't'){ if (S.editing){ S.editing.foco = f; markDirty(); } } else try { await S.db.doc('banners/' + el.dataset.fo).update({ focoM: f }); toast('Banner actualizado'); } catch (_) { toast('No se pudo guardar el banner', true); } };
+      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up, { once: true }); });
+  });
+}
+
+/* la barra se va al bajar y vuelve al subir */
+(function barraN(){ let y0 = 0; addEventListener('scroll', () => { const y = scrollY, d = y - y0; if (Math.abs(d) < 6) return; document.body.classList.toggle('n-baja', d > 0 && y > 90); document.body.classList.toggle('n-lejos', y > 90); y0 = y; const ab = document.querySelector('.n-abajo'); if (ab) setTimeout(() => nVidrio(ab), 520); }, { passive: true }); })();
+/* antes y después de dibujar cada página */
+new MutationObserver(() => { if (S.route === 'admin'){ banFijas(); nFocos2(); } }).observe(app, { childList: true, subtree: true });
+let nEra = null, nAnt = innerWidth;
+const nPrevia = () => { document.body.classList.toggle('nv', S.route !== 'admin'); nEra = nCompu(); };
+function nArranca(){
+  if (S.route === 'admin'){ document.documentElement.classList.remove('n-quieta'); document.querySelector('.n-abajo')?.remove(); document.body.classList.remove('n-alto', 'con-abajo', 'n-baja', 'n-lejos'); banMonta(); bpFit(); return; }
+  if (!['title', 'coleccion', 'en-vivo'].includes(S.route)) document.body.style.removeProperty('--barra'); document.body.classList.toggle('n-alto', !!app.querySelector('.n-raiz')); document.body.classList.remove('n-baja');
+  nAbajo(); nVidrios(); escArranca(); nFichaArranca(); nLogos(app); banMonta(); gvFondo();
+  const c = app.querySelector('.np-g'), x = c?.querySelector('[aria-selected="true"]'); if (x) c.scrollLeft = x.offsetLeft - (c.clientWidth - x.offsetWidth) / 2;
+}
+addEventListener('resize', () => { clearTimeout(ESC.rz); ESC.rz = setTimeout(() => { if (innerWidth === nAnt || S.route === 'admin') return; nAnt = innerWidth; if (nCompu() !== nEra && !S.playerOpen) return render(); app.querySelectorAll('.n-logo.ok').forEach(i => { i.dataset.nl = i.src; }); nLogos(app); escArranca(); nVidrios(); }, 180); });
+/* <<< web nueva <<< */
 function render(){
-  queueMicrotask(deepLinks);
+  nPrevia(); queueMicrotask(deepLinks);
   clearInterval(S.heroTimer); renderBrand();
   document.body.classList.toggle('home', S.route==='home' && !S.q.trim() && !S.noDb);
   document.body.classList.toggle('in-admin', S.route==='admin');
@@ -8087,23 +8096,23 @@ function render(){
   else if ((shutPending || !S.loaded.t || (S.sb && !S.authReady && S.route==='home')) && S.route!=='admin') html = `<div class="skel" aria-hidden="true"><div class="skel-hero"></div><div class="skel-row"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>`;
   else if (S.route==='admin') html = renderAdmin();
   else if (isLanding()) html = renderLanding();
-  else if (S.route==='buscar') html = renderSearchPage();
-  else if (S.route==='proximamente') html = renderSoonPage();
+  else if (S.route==='buscar') html = renderBuscarN();
+  else if (S.route==='proximamente') html = renderProxN();
   else if (S.route==='pedir') html = renderPedir();
   else if (S.q.trim()) html = renderSearch();
-  else if (S.route==='title'){ const tid = currentTitleId(); html = renderTitlePage(tid); trackView(tid); }
-  else if (S.route==='mi-lista') html = renderMyList();
+  else if (S.route==='title'){ const tid = currentTitleId(); html = renderFichaN(tid); trackView(tid); }
+  else if (S.route==='mi-lista') html = renderMiListaN();
   else if (S.route==='party') html = renderParty();
   else if (S.route==='en-vivo') html = renderLiveGuideWeb();
   else if (S.route==='activar') html = renderActivate();
-  else if (S.route==='persona') html = renderPerson(S.personSlug);
-  else if (S.route==='coleccion') html = renderCollection(S.collSlug);
-  else if (S.route==='series' || S.route==='peliculas') html = renderBrowse(S.route);
-  else html = renderHome();
+  else if (S.route==='persona') html = renderPersonaN(S.personSlug);
+  else if (S.route==='coleccion') html = renderColeccionN(S.collSlug);
+  else if (S.route==='series' || S.route==='peliculas') html = renderCatalogoN(S.route);
+  else html = renderInicioN();
   const landNow = isLanding();
   if (landNow && app.firstElementChild && app.firstElementChild.classList.contains('landing')){ const tpl = document.createElement('div'); tpl.innerHTML = html; try { morph(app, tpl); } catch { app.innerHTML = html; } }
-  else app.innerHTML = html + (S.route==='admin' || landNow ? '' : renderFooter());
-  hydrate(app); logoFallbacks(app); applyTints(app); bpFit(); startHero(); startLanding(); slideChips(); slideNav(); if (S.route==='en-vivo') lvxInitScroll(); if (S.route==='party') wpMountSide();
+  else app.innerHTML = html + (S.route==='admin' || landNow || html.includes('esc-pie') ? '' : renderFooter());
+  hydrate(app); logoFallbacks(app); applyTints(app); bpFit(); startHero(); startLanding(); slideChips(); slideNav(); if (S.route==='en-vivo') lvxInitScroll(); if (S.route==='party') wpMountSide(); nArranca();
   if (S.route==='buscar' && !S.playerOpen && !document.getElementById('pfGate')){ const i = document.getElementById('sq'); if (i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   document.getElementById('searchToggle')?.classList.toggle('on', S.route==='buscar'); if (S.route==='buscar') frRun(); avDraw();
 }
