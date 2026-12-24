@@ -108,6 +108,7 @@ class PantallasTest {
 
     @Before fun datos() {
         Assume.assumeTrue("falta RV_FOTOS", fotos.isNotBlank())
+        runCatching { Class.forName("androidx.test.espresso.IdlingPolicies").getMethod("setMasterPolicyTimeout", Long::class.java, java.util.concurrent.TimeUnit::class.java).invoke(null, 12L, java.util.concurrent.TimeUnit.SECONDS) }
         if (real) File(fotos, "catalog.json").copyTo(File(rule.activity.filesDir, "catalog.json"), true)
         val ctx = rule.activity
         Coil.setImageLoader(ImageLoader.Builder(ctx).allowHardware(false).interceptorDispatcher(Dispatchers.Main).fetcherDispatcher(Dispatchers.Unconfined).decoderDispatcher(Dispatchers.Unconfined).eventListener(object : coil.EventListener { override fun onError(request: coil.request.ImageRequest, result: coil.request.ErrorResult) { println("IMG ERROR ${request.data} ${result.throwable}") } }).build())
@@ -165,7 +166,14 @@ class PantallasTest {
             ch("c", "Todo de Paris", 3, listOf(item("pil", 1, 1, 2600), item("cwp", 1, 1, 2700))), ch("d", "Música en vivo", 4, listOf(item("jb", 0, 0, 5000)), "Las mejores performances"), ch("e", "Realities", 5, listOf(item("th", 1, 1, 1500), item("lb", 1, 1, 1500)))))))
     }
 
-    private fun tick(ms: Long) { repeat((ms / 100).toInt()) { org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(100)); rule.mainClock.advanceTimeBy(100) }; rule.waitForIdle() }
+    /** Espera a que no quede nada por dibujar. A veces el reloj de mentira queda un cuadro atrás del de Android: se lo adelanta y se vuelve a mirar. Si sigue igual, es un problema de verdad. */
+    private fun quieta() {
+        try { rule.waitForIdle() } catch (e: Throwable) {
+            if (e.javaClass.simpleName != "AppNotIdleException") throw e
+            println("NO QUEDA QUIETA en ${nav.top}"); org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(20)); rule.waitForIdle()
+        }
+    }
+    private fun tick(ms: Long) { repeat((ms / 100).toInt()) { org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(100)); rule.mainClock.advanceTimeBy(100) }; quieta() }
     private val codes = mapOf('L' to KeyEvent.KEYCODE_DPAD_LEFT, 'R' to KeyEvent.KEYCODE_DPAD_RIGHT, 'U' to KeyEvent.KEYCODE_DPAD_UP, 'D' to KeyEvent.KEYCODE_DPAD_DOWN, 'O' to KeyEvent.KEYCODE_DPAD_CENTER, 'B' to KeyEvent.KEYCODE_BACK)
     /** Aprieta las teclas y saca una foto. Con esperar = false no saca. */
     private fun go(keys: String, foto: String = "") {
