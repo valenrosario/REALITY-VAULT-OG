@@ -1,21 +1,7 @@
 package com.realityvault.tv
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.*
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 
 /* ======================================================================
    Piezas compartidas: qué filas tiene el inicio, el botón principal, los datos de un título.
@@ -40,13 +26,6 @@ fun mainAction(t: Title, nav: Nav, onNothing: () -> Unit): MainAction {
         t.isSoon -> MainAction(L("Próximamente", "Coming soon") + if (t.releaseDate.isNotBlank()) ", ${t.releaseDate}" else "", false, onNothing)
         tg != null -> MainAction(tg.label, true) { nav.play(t, tg.url, tg.season, tg.episode) }
         else -> MainAction(L("No disponible por ahora", "Not available right now"), false, onNothing)
-    }
-}
-
-@Composable
-fun SeenBar(frac: Float, modifier: Modifier = Modifier) {
-    Box(modifier.height(3.dp).background(Color.White.copy(alpha = .32f), RoundedCornerShape(2.dp))) {
-        Box(Modifier.fillMaxWidth(frac.coerceIn(.02f, 1f)).fillMaxHeight().background(Color.White, RoundedCornerShape(2.dp)))
     }
 }
 
@@ -86,13 +65,4 @@ fun homeRows(): List<RowSpec> {
         if (its.isEmpty()) null else RowSpec("f-" + r.id, r.title, "feat", emptyList(), its)
     } + colls.filter { it.first.full }.map { (c, l) -> RowSpec("c-" + c.id, c.name, "coll", l, coll = c) }
     return rows + mixSpecials(rest, specials)
-}
-
-/** Logo grande del título, o su nombre. */
-@Composable
-fun BigMark(t: Title, maxW: Dp, maxH: Dp, size: Int) {
-    // si el logo no carga, va el nombre
-    var bad by remember(t.logo) { mutableStateOf(false) }
-    if (t.logo.isNotBlank() && !bad) Img(t.logo, Modifier.width(maxW).height(maxH), scale = ContentScale.Fit, alignment = Alignment.BottomStart, crossfade = false) { bad = true }
-    else Text(t.title, style = td(size), maxLines = 2, overflow = TextOverflow.Ellipsis)
 }

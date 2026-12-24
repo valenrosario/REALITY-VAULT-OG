@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -88,6 +89,13 @@ class PantallasTest {
         roll(1300); press('R', 1700); press('R', 1300); press('D', 1000); press('R', 500); press('D', 800); press('R', 450); press('R', 800); press('O', 2000); press('R', 450); press('L', 450); press('D', 1300); press('R', 700); press('U', 500); press('R', 1100); press('B', 900); press('B', 900)
         press('D', 700); press('D', 1000); press('R', 800); press('R', 800); press('B', 1300)
     }
+    /** El reproductor de verdad encima de cuadros de un video: botones, audio y subtítulos, capítulos y pausa. */
+    @Test fun videoReproductor() = grabar("reproductor") {
+        Assume.assumeTrue(real)
+        nav.go(Screen.Player(id("The Simple Life"), "https://x.com/v.mp4", 1, 3)); roll(1500); foto("r1"); press('D', 900); foto("r2"); press('R', 500); press('L', 500); press('O', 1400); foto("r3"); press('D', 700); press('O', 1300); foto("r4"); press('D', 500); press('U', 500); press('B', 900)
+        press('R', 500); press('O', 1300); press('R', 900); foto("r5"); press('B', 900); press('B', 600); press('R', 300); press('R', 300); press('R', 1000); press('O', 1700); foto("r6")
+    }
+    private fun foto(n: String) { val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); rule.runOnUiThread { v.draw(Canvas(b)) }; File(out, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
     private fun f(k: String) = if (k.isBlank()) "" else "file://$fotos/$k.jpg"
 
     private fun title(id: String, name: String, serie: Boolean, year: String, seasons: Int, bg: String, genres: List<String>, thumb: String = bg, soon: String = "", desc: String) = parseTitle(JSONObject().apply {
@@ -250,7 +258,7 @@ class PantallasTest {
     @Test fun envivo() { nav.section(Screen.Live); go("", "envivo"); go("R", "envivo2"); go("RR", "envivo4") }
     @Test fun reproductor() {
         val t = Store.titles.first { it.isSerie && it.seasons.any { s -> s.episodes.size > 3 } }; val se = t.seasons.first { it.episodes.size > 3 }; val ep = se.episodes[1]
-        nav.go(Screen.Player(t.id, "https://x.com/v.mp4", se.number, ep.number)); go("", "video-carga"); go("D", "barra"); go("D", "opciones"); go("R", "opciones2"); go("D", "capitulos"); go("RR", "capitulos3"); go("B", "sin-bandeja"); go("DD"); go("DO", "capitulo-elegido"); go("B", "salir")
+        nav.go(Screen.Player(t.id, "https://x.com/v.mp4", se.number, ep.number)); go("", "video-carga"); go("D", "botones"); go("R", "botones2"); go("O", "capitulos"); go("RR", "capitulos3"); go("B", "botones-otra-vez"); go("B", "linea"); go("DLL"); go("DO", "capitulo-elegido"); go("B", "salir")
     }
 }
 
@@ -258,23 +266,25 @@ class PantallasTest {
 @androidx.compose.runtime.Composable
 private fun DemoPlayer(s: Screen.Player, nav: Nav) {
     val t = Store.byId(s.titleId)!!; val se = t.seasons.firstOrNull { it.number == s.season }; val ep = se?.episodes?.firstOrNull { it.number == s.episode }
-    var pos by remember { mutableLongStateOf(612_000L) }; val dur = 1_330_000L
-    var paused by remember { mutableStateOf(false) }; var bar by remember { mutableStateOf(true) }; var tray by remember { mutableIntStateOf(-1) }
-    var opt by remember { mutableIntStateOf(0) }; var ec by remember { mutableIntStateOf((s.episode ?: 1) - 1) }; var jump by remember { mutableIntStateOf(0) }; var touch by remember { mutableIntStateOf(0) }
-    var frame by remember { mutableIntStateOf(1) }
+    var pos by remember { mutableLongStateOf(612_000L) }; val dur = if (se == null) 7_860_000L else 1_330_000L
+    var paused by remember { mutableStateOf(false) }; var bar by remember { mutableStateOf(true) }; var panel by remember { mutableIntStateOf(0) }
+    var at by remember { mutableIntStateOf(0) }; var li by remember { mutableIntStateOf(0) }; var ec by remember { mutableIntStateOf((s.episode ?: 1) - 1) }; var jump by remember { mutableIntStateOf(0) }; var touch by remember { mutableIntStateOf(0) }
+    var sub by remember { mutableIntStateOf(1) }; var frame by remember { mutableIntStateOf(1) }
     LaunchedEffect(paused) { var last = withFrameMillis { it }; while (!paused) withFrameMillis { pos += it - last; last = it; frame++ } }
-    LaunchedEffect(touch) { delay(700); jump = 0; delay(2200); if (!paused && tray < 0) bar = false }
+    LaunchedEffect(touch) { delay(700); jump = 0; delay(2600); if (!paused && panel < 2) { bar = false; panel = 0 } }
+    val listas = listOf("Subtítulos" to listOf("Desactivados", "Español", "Inglés").mapIndexed { i, n -> Opcion(n, i == sub) { sub = i } }, "Audio" to listOf("Inglés", "Español latino").mapIndexed { i, n -> Opcion(n, i == 0) {} })
+    val botones = listOfNotNull(Control("Audio y subtítulos", Ic.subs) { panel = 2; li = sub }, if (se != null) Control("Episodios", Ic.caps) { panel = 3 } else null, Control("Desde el principio", Ic.replay) {}, if (se != null) Control("Siguiente episodio", Ic.skipNext) {} else null)
     val req = remember { FocusRequester() }; AutoFocus(req)
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().onKeyEvent { e ->
         if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
         touch++; bar = true
         when (e.key) {
-            Key.DirectionRight -> if (tray == 1) ec++ else if (tray == 0) opt++ else { jump += 10; pos += 10_000 }
-            Key.DirectionLeft -> if (tray == 1) ec-- else if (tray == 0) opt-- else { jump -= 10; pos -= 10_000 }
-            Key.DirectionDown -> tray = (tray + 1).coerceAtMost(1)
-            Key.DirectionUp -> tray = (tray - 1).coerceAtLeast(-1)
-            Key.DirectionCenter -> if (tray < 0) paused = !paused
-            Key.Back -> if (tray >= 0) tray = -1 else return@onKeyEvent false
+            Key.DirectionRight -> if (panel == 3) ec++ else if (panel == 1) at++ else if (panel == 0) { jump += 10; pos += 10_000 }
+            Key.DirectionLeft -> if (panel == 3) ec-- else if (panel == 1) at-- else if (panel == 2) panel = 1 else { jump -= 10; pos -= 10_000 }
+            Key.DirectionDown -> if (panel == 2) li++ else panel = if (panel == 0) 1 else 3
+            Key.DirectionUp -> if (panel == 2) li-- else panel = if (panel == 3) 1 else 0
+            Key.DirectionCenter -> when (panel) { 0 -> paused = !paused; 1 -> botones[at].ok(); 2 -> listas.flatMap { it.second }[li].ok(); else -> {} }
+            Key.Back -> if (panel != 0) panel = if (panel >= 2) 1 else 0 else return@onKeyEvent false
             else -> return@onKeyEvent false
         }
         true
@@ -283,8 +293,11 @@ private fun DemoPlayer(s: Screen.Player, nav: Nav) {
         val bmp = remember(frame) { android.graphics.BitmapFactory.decodeFile("/tmp/vf/%04d.jpg".format((frame - 1) % n + 1)) }
         if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         androidx.compose.foundation.layout.Box(Modifier.size(1.dp).focusRequester(req).focusable())
-        val sh = remember { Shelf("e", se?.name?.ifBlank { null } ?: "Temporada ${s.season}", Kind.WIDE, se!!.episodes.map { Shot("${it.number}", it.thumb.ifBlank { t.wide }, t, badge = if (it.number == s.episode) "Estás viendo" else "Episodio ${it.number}") }) }
-        PlayerChrome(t, "T${s.season}:E${s.episode}. ${ep?.title}", pos, dur, paused, bar, tray, listOf("Subtítulos: Español", "Audio", "Desde el principio", "Siguiente episodio"), opt, sh, ec, jump, ep?.description.orEmpty())
+        val sh = remember { se?.let { x -> Estante("e", "Temporada ${s.season}", Tipo.ANCHA, x.episodes.map { Carta("${it.number}", it.thumb.ifBlank { t.wide }, t, "${it.number}. ${it.title}", it.duration, sello = if (it.number == s.episode) "Estás viendo" else "") {} }) } }
+        PlayerChrome(t, if (se != null) "T${s.season}:E${s.episode}. ${ep?.title}" else "", pos, dur, paused, bar || panel != 0, panel, botones, at, listas, li, sh, ec, jump, ep?.description ?: t.description)
+        val conBarra = bar && panel < 2
+        val corrido by androidx.compose.animation.core.animateFloatAsState(if (panel == 2) 1f else 0f, Pagina, label = "c")
+        if (sub > 0 && panel != 3 && !(paused && conBarra)) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationX = -corrido * 150.dp.toPx() }) { VodCaptions(if (sub == 1) "Hola, ¿cómo están?" else "Hi, how are you?", Store.subStyle, Store.subScaleTv, Store.subLift, if (conBarra) 172f / maxHeight.value else 0f) }
     }
 }
 

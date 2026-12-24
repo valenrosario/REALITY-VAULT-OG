@@ -145,9 +145,10 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     var posMs by remember { mutableLongStateOf(0L) }
     var durMs by remember { mutableLongStateOf(0L) }
     var controlsVisible by remember { mutableStateOf(true) }
-    // 0 = barra de tiempo (◀ ▶ adelantan), 4 = opciones, 2 = subtítulos, 5 = audio, 6 = capítulos
+    // 0 = línea de tiempo (◀ ▶ adelantan), 1 = botones, 2 = audio y subtítulos, 3 = capítulos
     var panel by remember { mutableIntStateOf(0) }
-    var at by remember { mutableIntStateOf(0) }       // opción elegida
+    var at by remember { mutableIntStateOf(0) }       // botón elegido
+    var li by remember { mutableIntStateOf(0) }       // renglón elegido en audio y subtítulos
     // el salto se junta mientras apretás y se hace una sola vez al soltar: así no se traba
     var aim by remember { mutableLongStateOf(-1L) }
     var jump by remember { mutableIntStateOf(0) }
@@ -236,7 +237,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
     }
     // oculta los controles solos si está reproduciendo de verdad (no mientras bufferea o adelanta)
     LaunchedEffect(lastTouch, userPaused, controlsVisible, panel) {
-        if (controlsVisible && (panel == 0 || panel == 4) && !userPaused && !failed) { delay(3400); if (System.currentTimeMillis() - lastTouch >= 3300) { panel = 0; controlsVisible = false } }
+        if (controlsVisible && panel < 2 && !userPaused && !failed) { delay(3400); if (System.currentTimeMillis() - lastTouch >= 3300) { panel = 0; controlsVisible = false } }
     }
     fun bump() { lastTouch = System.currentTimeMillis(); controlsVisible = true }
     // Siguiente episodio, como las plataformas de streaming: en los últimos 20 s aparece una tarjeta
@@ -309,29 +310,33 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
 
     // "Atrás" del control: si los botones están en pantalla, lo primero es ocultarlos — recién
     // si ya estaban ocultos, "atrás" sale de verdad del reproductor (vuelve al detalle).
-    BackHandler(enabled = panel != 0) { if (panel == 2 || panel == 5) { at = 0; panel = 4 } else panel = 0; bump() }
+    BackHandler(enabled = panel != 0) { panel = if (panel >= 2) 1 else 0; bump() }
     BackHandler(enabled = controlsVisible && panel == 0) { controlsVisible = false }
     BackHandler(enabled = showNext) { nextOff = true; controlsVisible = false }
 
     val subIdx = if (!subsOn) -1 else textTracks.indexOfFirst { it.selected }.let { if (it < 0 && textTracks.isNotEmpty()) 0 else it }
     val audIdx = audioTracks.indexOfFirst { it.selected }.coerceAtLeast(0)
-    val opts: List<Pair<String, () -> Unit>> = when (panel) {
-        2 -> listOf((if (subIdx < 0) "✓  " else "") + L("Sin subtítulos", "No subtitles") to { pickSub(null); at = 0; panel = 4 }) +
-            textTracks.mapIndexed { k, o -> ((if (k == subIdx) "✓  " else "") + o.label) to { pickSub(o); at = 0; panel = 4 } }
-        5 -> audioTracks.mapIndexed { k, o -> ((if (k == audIdx) "✓  " else "") + o.label) to { pickAudio(o); at = 0; panel = 4 } }
-        else -> buildList {
-            if (hasCc) add(L("Subtítulos: ", "Subtitles: ") + (if (subIdx < 0) L("no", "off") else textTracks.getOrNull(subIdx)?.label ?: L("Español", "Spanish")) to { at = subIdx + 1; panel = 2 })
-            if (hasAudio) add("Audio: " + audioTracks[audIdx].label to { at = audIdx; panel = 5 })
-            add(L("Desde el principio", "Start over") to { player.seekTo(0); posMs = 0; if (!player.playWhenReady) player.play(); panel = 0; bump() })
-            if (next != null && t != null) add(L("Siguiente episodio", "Next episode") to { playNext() })
-        }
-    }
     val seasonNow = remember(t, s) { if (t != null && episode != null) t.seasons.firstOrNull { it.number == s.season } else null }
-    val epShelf = remember(seasonNow, s) {
-        seasonNow?.episodes?.takeIf { it.size > 1 }?.let { l -> Shelf("p-eps", seasonNow.name.ifBlank { L("Temporada ${seasonNow.number}", "Season ${seasonNow.number}") }, Kind.WIDE, l.map { e ->
-            val ok = e.ready && !seasonNow.soon && t?.isSoon != true
-            Shot("${e.number}", e.thumb.ifBlank { t!!.wide }, t, badge = if (e.number == s.episode) L("Estás viendo", "Watching") else L("Episodio ${e.number}", "Episode ${e.number}"), on = ok, ok = { if (ok) { if (e.number == s.episode) { panel = 0; bump() } else { panel = 0; aim = -1; jump = 0; nav.replace(Screen.Player(t!!.id, e.url, seasonNow.number, e.number)) } } })
+    val caps = remember(seasonNow, s) {
+        seasonNow?.episodes?.takeIf { it.size > 1 }?.let { l -> Estante("p-eps", seasonNow.name.ifBlank { L("Temporada ${seasonNow.number}", "Season ${seasonNow.number}") }, Tipo.ANCHA, l.map { e ->
+            val listo = e.ready && !seasonNow.soon && t?.isSoon != true; val ps = Store.getPos(t!!.id, seasonNow.number, e.number)
+            Carta("${e.number}", e.thumb.ifBlank { t.wide }, t, "${e.number}. ${e.title.ifBlank { L("Episodio ${e.number}", "Episode ${e.number}") }}", e.duration, if (posResumable(ps)) ps!!.first.toFloat() / ps.second else null,
+                if (e.number == s.episode) L("Estás viendo", "Watching") else if (e.soon || seasonNow.soon) L("Próximamente", "Coming soon") else if (!listo) L("Todavía sin video", "No video yet") else "") {
+                if (listo) { panel = 0; if (e.number == s.episode) bump() else { aim = -1; jump = 0; nav.replace(Screen.Player(t.id, e.url, seasonNow.number, e.number)) } }
+            }
         }) }
+    }
+    // lo que se puede elegir se ve cambiar en el acto; se cierra con Atrás
+    val listas: List<Pair<String, List<Opcion>>> = buildList {
+        if (hasCc) add(L("Subtítulos", "Subtitles") to listOf(Opcion(L("Desactivados", "Off"), subIdx < 0) { pickSub(null) }) + textTracks.mapIndexed { k, o -> Opcion(o.label, k == subIdx) { pickSub(o) } })
+        if (hasAudio) add("Audio" to audioTracks.mapIndexed { k, o -> Opcion(o.label, k == audIdx) { pickAudio(o) } })
+    }
+    val opciones = listas.flatMap { it.second }
+    val botones = buildList {
+        if (listas.isNotEmpty()) add(Control(if (!hasAudio) L("Subtítulos", "Subtitles") else if (!hasCc) "Audio" else L("Audio y subtítulos", "Audio and subtitles"), Ic.subs) { li = opciones.indexOfFirst { it.puesta }.coerceAtLeast(0); panel = 2 })
+        if (caps != null) add(Control(L("Episodios", "Episodes"), Ic.caps) { panel = 3 })
+        add(Control(L("Desde el principio", "Start over"), Ic.replay) { player.seekTo(0); posMs = 0; if (!player.playWhenReady) player.play(); panel = 0; bump() })
+        if (next != null && t != null) add(Control(L("Siguiente episodio", "Next episode"), Ic.skipNext) { playNext() })
     }
     var epAt by remember(s) { mutableIntStateOf(seasonNow?.episodes?.indexOfFirst { it.number == s.episode }?.coerceAtLeast(0) ?: 0) }
 
@@ -349,14 +354,14 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                     else -> false
                 }
                 val times = e.nativeKeyEvent.repeatCount
-                // con la bandeja abierta, las flechas eligen adentro de ella
+                // con los botones o un panel abierto, las flechas eligen ahí adentro
                 if (panel != 0) { lastTouch = System.currentTimeMillis(); return@onPreviewKeyEvent when (e.key) {
                     Key.MediaPlayPause -> { doToggle(); true }
-                    Key.DirectionRight -> { if (panel == 6) { if (epAt < (epShelf?.shots?.lastIndex ?: 0)) epAt++ } else if (at < opts.lastIndex) at++; true }
-                    Key.DirectionLeft -> { if (panel == 6) { if (epAt > 0) epAt-- } else if (at > 0) at--; true }
-                    Key.DirectionDown -> { if (panel == 4 && epShelf != null) panel = 6; true }
-                    Key.DirectionUp -> { if (panel == 6) panel = 4 else if (panel == 4) panel = 0 else { at = 0; panel = 4 }; true }
-                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (panel == 6) epShelf?.shots?.getOrNull(epAt)?.ok?.invoke() else opts.getOrNull(at)?.second?.invoke(); true }
+                    Key.DirectionRight -> { if (panel == 3) { if (epAt < (caps?.cartas?.lastIndex ?: 0)) epAt++ } else if (panel == 1 && at < botones.lastIndex) at++; true }
+                    Key.DirectionLeft -> { if (panel == 3) { if (epAt > 0) epAt-- } else if (panel == 2) panel = 1 else if (at > 0) at--; true }
+                    Key.DirectionDown -> { if (panel == 2) { if (li < opciones.lastIndex) li++ } else if (panel == 1 && caps != null) panel = 3; true }
+                    Key.DirectionUp -> { if (panel == 2) { if (li > 0) li-- } else panel = if (panel == 3) 1 else 0; true }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (times == 0) when (panel) { 1 -> botones.getOrNull(at)?.ok?.invoke(); 2 -> opciones.getOrNull(li)?.ok?.invoke(); else -> caps?.cartas?.getOrNull(epAt)?.ok?.invoke() }; true }
                     else -> false
                 } }
                 when (e.key) {
@@ -369,7 +374,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (skip != null) doSkip(skip) else doToggle(); true }
                     // abajo: opciones y capítulos; arriba: solo muestra los controles
                     Key.DirectionUp -> { bump(); true }
-                    Key.DirectionDown -> { if (controlsVisible) { at = 0; panel = 4 }; bump(); true }
+                    Key.DirectionDown -> { if (controlsVisible) { at = 0; panel = 1 }; bump(); true }
                     else -> false
                 }
             }
@@ -393,7 +398,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
 
         // botón "Saltear intro / resumen"
         AnimatedVisibility(
-            skip != null && panel == 0, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controlsVisible) 142.dp else 58.dp),
+            skip != null && panel == 0, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controlsVisible) 176.dp else 58.dp),
             enter = fadeIn() + androidx.compose.animation.slideInHorizontally { it / 3 }, exit = fadeOut()
         ) {
             var last by remember { mutableStateOf(skip) }
@@ -411,15 +416,31 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 118.dp)
         ) { playNext() }
 
+        // mientras carga: la foto y el logo del título, que se van cuando aparece el primer cuadro
+        val cover by animateFloatAsState(if (firstFrame || failed) 0f else 1f, tween(480), label = "cover")
+        if (cover > 0f && t != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(Color.Black)) {
+            if (t.tvBg.isNotBlank()) Img(t.tvBg, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, crossfade = false)
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)))
+        }
+        if (t != null && !failed) {
+            val ep = episode?.let { "${L("T", "S")}${s.season}:E${it.number}. " + it.title.ifBlank { L("Episodio ${it.number}", "Episode ${it.number}") } } ?: if (s.trailer) L("Tráiler", "Trailer") else if (s.extra) "Extra" else ""
+            PlayerChrome(
+                t, ep, if (aim >= 0) aim else posMs, durMs, userPaused && resumed, controlsVisible || panel != 0, panel,
+                botones, at.coerceAtMost(botones.lastIndex), listas, li.coerceAtMost(opciones.lastIndex.coerceAtLeast(0)), caps, epAt, jump, (episode?.description?.takeIf { it.isNotBlank() } ?: t.description)
+            )
+        }
         // subtítulos propios: estilo elegido en el panel (MTV por defecto) o el cuadro negro de siempre
-        if (subsOn && cueText.isNotBlank() && panel == 0 && !(userPaused && controlsVisible) && Store.subStyle != "classic") {
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-                VodCaptions(cueText, Store.subStyle, Store.subScaleTv, Store.subLift, if (controlsVisible) 138.dp.value / maxHeight.value else 0f)
+        // con audio y subtítulos abierto se siguen viendo, así ves cómo queda lo que elegís
+        val conBarra = controlsVisible && panel < 2
+        val corrido by animateFloatAsState(if (panel == 2) 1f else 0f, Pagina, label = "corrido")   // se hacen a un lado para no pisar la lista
+        if (subsOn && cueText.isNotBlank() && panel != 3 && !(userPaused && conBarra) && Store.subStyle != "classic") {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationX = -corrido * 150.dp.toPx() }) {
+                VodCaptions(cueText, Store.subStyle, Store.subScaleTv, Store.subLift, if (conBarra) 172.dp.value / maxHeight.value else 0f)
             }
-        } else if (subsOn && cueText.isNotBlank() && panel == 0 && !(userPaused && controlsVisible) && Store.subStyle == "classic") {
+        } else if (subsOn && cueText.isNotBlank() && panel != 3 && !(userPaused && conBarra) && Store.subStyle == "classic") {
             Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = if (controlsVisible) 150.dp else 64.dp)
+                Modifier.align(Alignment.BottomCenter).graphicsLayer { translationX = -corrido * 150.dp.toPx() }
+                    .padding(bottom = if (conBarra) 172.dp else 64.dp)
                     .widthIn(max = 1300.dp)
                     .padding(horizontal = 56.dp),
                 contentAlignment = Alignment.Center
@@ -431,19 +452,6 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             }
         }
 
-        // mientras carga: la foto y el logo del título, que se van cuando aparece el primer cuadro
-        val cover by animateFloatAsState(if (firstFrame || failed) 0f else 1f, tween(480), label = "cover")
-        if (cover > 0f && t != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(Color.Black)) {
-            if (t.tvBg.isNotBlank()) Img(t.tvBg, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, crossfade = false)
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)))
-        }
-        if (t != null && !failed) {
-            val ep = episode?.let { "${L("T", "S")}${s.season}:E${it.number}. " + it.title.ifBlank { L("Episodio ${it.number}", "Episode ${it.number}") } } ?: if (s.trailer) L("Tráiler", "Trailer") else if (s.extra) "Extra" else ""
-            PlayerChrome(
-                t, ep, if (aim >= 0) aim else posMs, durMs, userPaused && resumed, controlsVisible || panel != 0, if (panel == 0) -1 else if (panel == 6) 1 else 0,
-                opts.map { it.first }, at, epShelf, epAt, jump, (episode?.description?.takeIf { it.isNotBlank() } ?: t.description)
-            )
-        }
         if (failed) {
             val retryReq = remember { FocusRequester() }
             LaunchedEffect(Unit) { AutoFocusOnce(retryReq) }
