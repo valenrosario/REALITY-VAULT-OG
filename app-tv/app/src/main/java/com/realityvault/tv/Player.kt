@@ -110,6 +110,9 @@ fun PlayerScreen(s: Screen.Player, nav: Nav) {
     }
 }
 
+/** Series que vienen con dos audios: en qué idioma arrancan (la copia web la arma igual web-mp4.yml). */
+private val AudioDe = mapOf("tmxy6025j1eznij" to "es")   // Behind the Music
+
 private fun safeSub(u: String) = if (isHttp(u)) u else ""
 
 @Composable
@@ -166,6 +169,7 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
             prepare(); playWhenReady = true
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setPreferredTextLanguage(Store.subLang)
+                .setPreferredAudioLanguage(AudioDe[t?.id])
                 .setTrackTypeDisabled(M3C.TRACK_TYPE_TEXT, !m.hasSubs).build()
         }
     }

@@ -24,6 +24,20 @@ jobs:
       - name: Herramientas
         run: |
           curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+      - name: Series con el español como audio principal
+        env:
+          SERIES: tmxy6025j1eznij   # Behind the Music (para sumar otra: su id, separado por coma)
+        run: |
+          # es.txt: los archivos de esas series, según los enlaces cargados en el panel. Su copia web lleva el
+          # español primero y los demás audios después. El resto de la biblioteca no cambia.
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/config.js" > config.js || : > config.js
+          U=$(grep -oE "https://[a-z0-9]+\.supabase\.co" config.js | head -1); K=$(grep -oE "eyJ[A-Za-z0-9_.-]+" config.js | head -1)
+          curl -fsS "$U/rest/v1/titles?select=data&id=in.($SERIES)" -H "apikey: $K" -H "Authorization: Bearer $K" 2>/dev/null \
+            | jq -r '.[].data.seasons[]? | (.episodes[]?, .extras[]?) | .url // "" | select(test("^https://[^/]*r2\\.dev/")) | sub("^https://[^/]+/"; "") | sub("[?#].*$"; "")' | sort -u > es.txt || : > es.txt
+          rclone cat "r2:$BUCKET/_rv/es-ok.txt" > esok.txt 2>/dev/null || : > esok.txt
+          echo "Archivos con el español primero: $(wc -l < es.txt)"
+          # si alguna copia se hizo antes con el otro audio, se hace de nuevo encima (mientras tanto se sigue viendo la anterior)
+          grep -vxFf esok.txt es.txt > rehacer.txt || true
       - name: Revisar copias web viejas (que la tele las pueda pasar sin cortes)
         run: |
           # Las copias de antes copiaban el video tal cual: algunas quedaron en 4K, entrelazadas o con
@@ -73,8 +87,12 @@ jobs:
             if [ "$v" != "h264" ] || [ "${w:-0}" -gt 1920 ] || [ "${h:-0}" -gt 1088 ]; then echo "$f" >> todo.txt; else echo "$f" >> mp4ok.txt; fi
           done
           if [ -s mp4ok.txt ]; then cat ok.txt mp4ok.txt > ok3.txt; rclone copyto ok3.txt "r2:$BUCKET/_rv/web-ok.txt" </dev/null; fi
-          # primero lo subido desde el panel (videos sueltos del canal en vivo), después la biblioteca
-          { grep '^banners/' todo.txt || true; grep -v '^banners/' todo.txt || true; } > todo2.txt; mv todo2.txt todo.txt
+          # las de esas series que todavía no tienen su copia con el español primero (los MP4 también: el navegador no deja elegir el audio)
+          grep -iE '\.(mkv|ts|m2ts|mts|mp4|m4v|mov)$' rehacer.txt | grep -viE '\.web\.mp4$' | while IFS= read -r f; do
+            grep -qxF "$f" all.txt && ! grep -qxF "$f" todo.txt && echo "$f" >> todo.txt
+          done || true
+          # primero las del español, después lo subido desde el panel (videos sueltos del canal en vivo) y al final la biblioteca
+          { grep -xFf es.txt todo.txt || true; grep -vxFf es.txt todo.txt | grep '^banners/' || true; grep -vxFf es.txt todo.txt | grep -v '^banners/' || true; } > todo2.txt; mv todo2.txt todo.txt
           echo "Pendientes: $(wc -l < todo.txt) (del panel: $(grep -c '^banners/' todo.txt || true))"
           echo "n=$(wc -l < todo.txt)" >> "$GITHUB_OUTPUT"
       - name: Liberar espacio
@@ -97,6 +115,17 @@ jobs:
             fi
             v=$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 in.vid)
             a=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 in.vid)
+            AM=(-map 0:a:0?)
+            if grep -qxF "$f" es.txt; then
+              ffprobe -v error -select_streams a -show_entries stream=codec_name:stream_tags=language,title -of json in.vid > au.json
+              k=$(jq -r '[.streams[] | ((.tags.language // "") | test("^(es|spa)";"i")) or ((.tags.title // "") | test("espa|spanish|castellano|latino";"i"))] | index(true) // -1' au.json); n=$(jq '.streams|length' au.json)
+              if [ "$k" -ge 0 ]; then
+                AM=(-map "0:a:$k"); for ((j=0;j<n;j++)); do [ "$j" -ne "$k" ] && AM+=(-map "0:a:$j"); done
+                AM+=(-disposition:a 0 -disposition:a:0 default)
+                jq -e 'all(.streams[]; .codec_name=="aac")' au.json >/dev/null && a=aac || a=varios
+                echo "español primero (era la pista $((k+1)) de $n)"
+              else echo "::warning::No se encontró el audio en español"; fi
+            fi
             w=$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 in.vid); w=${w:-0}
             h=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 in.vid); h=${h:-0}
             fo=$(ffprobe -v error -select_streams v:0 -show_entries stream=field_order -of csv=p=0 in.vid)
@@ -113,8 +142,9 @@ jobs:
             fi
             if [ "$a" = "aac" ]; then AO=(-c:a copy); else AO=(-c:a aac -ac 2 -b:a 192k); fi
             echo "video=$v ${w}x${h} $fo $((br/1000000)) Mbps audio=$a → ${VO[*]:0:2}"
-            if ffmpeg -nostdin -hide_banner -loglevel error -y -i in.vid -avoid_negative_ts make_zero -map 0:v:0 -map 0:a:0? "${VO[@]}" "${AO[@]}" -sn -dn -map_chapters -1 -movflags +faststart out.mp4; then
+            if ffmpeg -nostdin -hide_banner -loglevel error -y -i in.vid -avoid_negative_ts make_zero -map 0:v:0 "${AM[@]}" "${VO[@]}" "${AO[@]}" -sn -dn -map_chapters -1 -movflags +faststart out.mp4; then
               if rclone copyto out.mp4 "r2:$BUCKET/$out" --header-upload "Content-Type: video/mp4" </dev/null; then echo "OK"
+                if grep -qxF "$f" es.txt; then echo "$f" >> esok.txt; rclone copyto esok.txt "r2:$BUCKET/_rv/es-ok.txt" </dev/null || true; fi
               else echo "::warning::No se pudo subir $out"; fails=$((fails+1)); fi
             else
               echo "::warning::No se pudo convertir $f"; fails=$((fails+1))
