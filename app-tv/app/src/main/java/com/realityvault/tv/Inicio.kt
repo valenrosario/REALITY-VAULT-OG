@@ -78,9 +78,12 @@ fun laminas(sec: Screen, nav: Nav): List<Lamina> {
 
 /** Cómo es cada fila: apaisada con el nombre abajo, pósters que se abren, el Top 10 con los números, o colecciones. */
 enum class Tipo(val w: Float, val h: Float, val paso: Float, val alto: Float) {
-    ANCHA(202f, 113.5f, 214f, 217f), POSTER(118f, 177f, 129f, 243f), TOP(165f, 177f, 178f, 248f), COLECCION(202f, 113.5f, 214f, 178f)
+    ANCHA(202f, 113.5f, 214f, 217f), POSTER(118f, 177f, 129f, 243f), TOP(165f, 177f, 178f, 248f), COLECCION(202f, 113.5f, 214f, 178f),
+    CAPITULO(168f, 94.5f, 180f, 150f), CARA(96f, 98f, 108f, 150f)   // las de la ficha
 }
-class Carta(val id: String, val foto: String, val t: Title? = null, val nombre: String = "", val abajo: String = "", val frac: Float? = null, val sello: String = "", val vivo: Boolean = false, val puesto: Int = 0, val color: Color? = null, val logo: String = "", val arte: String = "", val ok: () -> Unit)
+class Carta(val id: String, val foto: String, val t: Title? = null, val nombre: String = "", val abajo: String = "", val frac: Float? = null, val sello: String = "", val vivo: Boolean = false, val puesto: Int = 0, val color: Color? = null, val logo: String = "", val arte: String = "",
+    /** En la ficha: de qué se trata, el logo para leer en grande, la foto si no tiene una propia, lo que se escribe encima y si todavía no se puede ver. */
+    val texto: String = "", val marca: String = "", val repuesto: String = "", val rotulo: String = "", val apagada: Boolean = false, val ok: () -> Unit)
 class Estante(val key: String, val titulo: String, val tipo: Tipo, val cartas: List<Carta>)
 
 private fun pronto(t: Title) = if (t.isSoon) L("Próximamente", "Coming soon") else ""
@@ -116,6 +119,14 @@ fun estantes(sec: Screen, nav: Nav): List<Estante> {
     val gen = l.flatMap { t -> t.genres.map { it to t } }.groupBy({ it.first }, { it.second }).entries.filter { it.value.size >= 3 }.sortedByDescending { it.value.size }
     return (listOf(Estante("all", if (sec == Screen.Series) L("Todas las series", "All series") else L("Todas las películas", "All movies"), Tipo.POSTER, l.sortedByDescending { it.createdAt }.enOrden().map { poster(it, nav) })) +
         gen.map { (g, x) -> Estante("g-$g", g, Tipo.POSTER, x.enOrden().map { poster(it, nav) }) }).filter { it.cartas.isNotEmpty() }
+}
+
+/** Las fotos de todo el inicio, en el orden en que se van a ver: se dejan listas con la tele quieta. */
+internal fun porVenir(ctx: android.content.Context, nav: Nav): List<Triple<String, Int, Int>> {
+    val den = ctx.resources.displayMetrics.density; fun px(v: Float) = (v * den).roundToInt()
+    fun de(c: Carta, k: Tipo) = if (k == Tipo.POSTER || k == Tipo.TOP) listOfNotNull(Triple(c.foto, px(118f), px(177f)), if (k == Tipo.POSTER) Triple(c.arte, px(118f + ABRE), px(177f)) else null) else listOf(Triple(c.foto, px(k.w), px(k.h)))
+    val l = estantes(Screen.Home, nav)
+    return (l.flatMap { e -> e.cartas.take(8).flatMap { de(it, e.tipo) } } + l.flatMap { e -> e.cartas.drop(8).flatMap { de(it, e.tipo) } }).distinct()
 }
 
 /* ---------------- la pantalla ---------------- */
@@ -162,6 +173,9 @@ fun InicioScreen(sec: Screen, nav: Nav) {
     LaunchedEffect(meta) { delay(110); foto = meta }
     val fondo by animateColorAsState(rememberTono(foto).color(), tween(650), label = "fondo")
     val sube by animateFloatAsState(if (zona == 0) 0f else 1f, Pagina, label = "sube")
+    // si te quedás un momento en algo, su foto grande se va preparando: al entrar, la ficha ya la tiene
+    val ctx = LocalContext.current; val grande = (if (zona == 0) ba?.t?.tvBg else carta?.t?.tvBg).orEmpty()
+    LaunchedEffect(grande, viva, Intro.done) { if (viva && Intro.done) { delay(if (zona == 0) 1600 else 450); Fotos.prepara(ctx, grande) } }
 
     Box(
         Modifier.fillMaxSize().drawBehind { if (n == 0 || sube > .001f) drawRect(fondo) }.focusRequester(req).onKeyEvent { e ->   // con el banner a la vista no hace falta pintar abajo
@@ -214,22 +228,18 @@ private fun Banners(ls: List<Lamina>, bi: Int, foco: Boolean, corre: Boolean, su
         while (true) { delay(125); ms += 125; if (ms == 2500) video = bi; if (n > 1) { lleva.floatValue += 125f / (if (suena) CON_VIDEO else ESPERA); if (lleva.floatValue >= 1f) { avanza(); break } } }
     }
     LaunchedEffect(corre) { if (!corre) suena = false }
-    // cada uno con su foto desenfocada, para el vidrio del menú
-    val vidrios = remember { mutableStateMapOf<String, ImageBitmap>() }
+    // los colores de cada uno, para el vidrio del menú: de un banner a otro se mezclan
+    val luces = remember { mutableStateMapOf<String, List<Color>>() }
     DisposableEffect(ls) {
-        menu.vidrio = { o ->
-            val w = o.x * 2 + size.width; val h = w * 9f / 16f; val p = pos.value; val a = floor(p).toInt()
-            for (i in a..a + 1) vidrios[ls[i.mod(n)].id]?.let { b ->
-                val x = (i - p) * w - o.x; if (x < size.width && x + w > 0f) drawImage(b, IntOffset.Zero, IntSize(b.width, b.height), IntOffset(x.roundToInt(), (-o.y).roundToInt()), IntSize(w.roundToInt() + 1, h.roundToInt()), filterQuality = FilterQuality.Low)
-            }
-        }
-        onDispose { menu.vidrio = null }
+        val mio = { k: Int -> val p = pos.value; val a = floor(p).toInt(); val u = luces[ls[a.mod(n)].id]?.get(k); val v = if (p - a < .001f) u else luces[ls[(a + 1).mod(n)].id]?.get(k) ?: u; lerp(u ?: v ?: Hueco, v ?: Hueco, p - a) }
+        menu.vidrio = mio
+        onDispose { if (menu.vidrio === mio) menu.vidrio = null }   // la pantalla que entra ya puso el suyo: ese no se toca
     }
     Box(Modifier.fillMaxSize().graphicsLayer { val s = sube(); translationY = -s * size.height; alpha = 1f - c1(s * 1.5f - .1f) }) {
         val desde by remember { derivedStateOf { floor(pos.value + .0001f).toInt() } }
-        for (i in minOf(desde, bi, quieto - 1).coerceAtLeast(bi - 3)..maxOf(desde + 1, bi, quieto + 1).coerceAtMost(bi + 3)) key(i) {
+        for (i in minOf(desde, bi, quieto - 1).coerceAtLeast(bi - 3)..maxOf(desde + 1, bi, quieto + 1).coerceAtMost(bi + 3)) if (i == bi || Intro.lista) key(i) {   // al abrir la app, primero el que se ve
             val l = ls[i.mod(n)]
-            val v = rememberVidrio(l.foto, l.marco); LaunchedEffect(v) { if (v != null) vidrios[l.id] = v }
+            val v = rememberVidrio(l.foto, l.marco); SideEffect { if (v != null && luces[l.id] !== v) luces[l.id] = v }
             LaminaTv(l, { i - pos.value }, foco && i == bi, i == video, { if (i == bi) Intro.lista = true }) { suena = true }
         }
         if (n > 1) Puntos(n, { pos.value }, { lleva.floatValue }, Modifier.align(Alignment.BottomEnd).padding(end = PadX, bottom = 134.dp))
@@ -344,6 +354,8 @@ internal fun Fila(e: Estante, col: Int, textos: Boolean = true, luz: () -> Float
                     when (k) {
                         Tipo.POSTER -> Poster(c, abs(i - col) <= 1, f)
                         Tipo.TOP -> Puesto(c, f)
+                        Tipo.CAPITULO -> Miniatura(c, f)
+                        Tipo.CARA -> Cara(c, f)
                         else -> Apaisada(c, k == Tipo.COLECCION, textos, f)
                     }
                 }
@@ -354,23 +366,25 @@ internal fun Fila(e: Estante, col: Int, textos: Boolean = true, luz: () -> Float
 
 @Composable
 private fun Apaisada(c: Carta, coleccion: Boolean, textos: Boolean, f: () -> Float) = Column(Modifier.width(202.dp)) {
-    Box(Modifier.size(202.dp, 113.5.dp).aro(8.dp) { c1(f() * 1.8f - .5f) }) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(c.color ?: Hueco)) {
-            if (c.foto.isNotBlank()) Img(c.foto, Modifier.fillMaxSize()) else if (!coleccion) Placeholder(c.t, Modifier.fillMaxSize())
-            if (coleccion) { if (c.foto.isBlank() || c.logo.isNotBlank()) Box(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), contentAlignment = Alignment.Center) {
-                if (c.logo.isNotBlank()) Img(c.logo, Modifier.fillMaxSize(), scale = ContentScale.Fit) else Text(c.nombre, style = td(24).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 3)
-            } } else if (c.logo.isNotBlank()) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.35f to Color.Transparent, 1f to Color.Black.copy(alpha = .66f))))
-                Box(Modifier.align(Alignment.BottomStart).padding(start = 11.dp, bottom = 12.dp)) { Logo(if (c.logo == "-") "" else c.logo, c.nombre, 2_700f, 128f, 46f, 17) }
-            }
-            if (c.sello.isNotBlank()) Sello(c.sello, c.vivo)
-            if (c.frac != null) Avance(c.frac)
-        }
-    }
+    Box(Modifier.size(202.dp, 113.5.dp).aro(8.dp) { c1(f() * 1.8f - .5f) }) { FotoAncha(c, coleccion) }
     if (!coleccion && textos) {
         Text(c.nombre, style = ts(14, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
         if (c.abajo.isNotBlank()) Text(c.abajo, style = ts(12.5f, color = Color.White.copy(alpha = .64f)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
     }
+}
+
+/** La miniatura de un título (o de una colección); si no tiene, su foto con el logo encima. */
+@Composable
+internal fun FotoAncha(c: Carta, coleccion: Boolean) = Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(c.color ?: Hueco)) {
+    if (c.foto.isNotBlank()) Img(c.foto, Modifier.fillMaxSize()) else if (!coleccion) Placeholder(c.t, Modifier.fillMaxSize())
+    if (coleccion) { if (c.foto.isBlank() || c.logo.isNotBlank()) Box(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), contentAlignment = Alignment.Center) {
+        if (c.logo.isNotBlank()) Img(c.logo, Modifier.fillMaxSize(), scale = ContentScale.Fit) else Text(c.nombre, style = td(24).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 3)
+    } } else if (c.logo.isNotBlank()) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.35f to Color.Transparent, 1f to Color.Black.copy(alpha = .66f))))
+        Box(Modifier.align(Alignment.BottomStart).padding(start = 11.dp, bottom = 12.dp)) { Logo(if (c.logo == "-") "" else c.logo, c.nombre, 2_700f, 128f, 46f, 17) }
+    }
+    if (c.sello.isNotBlank()) Sello(c.sello, c.vivo)
+    if (c.frac != null) Avance(c.frac)
 }
 
 @Composable

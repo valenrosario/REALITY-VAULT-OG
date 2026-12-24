@@ -141,28 +141,28 @@ private const val AIRE = 16f    // entre uno y otro
 
 /** Los botones: queda a la vista el dibujo, y el elegido se abre con su nombre y corre a los que siguen. */
 @Composable
-private fun Botonera(botones: List<Control>, at: Int, m: Modifier) {
+internal fun Botonera(botones: List<Control>, at: Int, m: Modifier, lado: Float = LADO, aire: Float = AIRE, k: Float = 1f) {
     val n = botones.size
     val abre = remember(n) { List(n) { Animatable(if (it == at) 1f else 0f) } }
     LaunchedEffect(at, n) { abre.forEachIndexed { i, a -> launch { a.animateTo(if (i == at) 1f else 0f, Corre) } } }
     val mas = remember(n) { FloatArray(n) }   // cuánto crece cada uno al abrirse, en píxeles
-    fun Density.x(i: Int): Float { var r = 0f; for (j in 0 until i) r += (LADO + AIRE).dp.toPx() + mas[j] * abre[j].value; return r }
+    fun Density.x(i: Int): Float { var r = 0f; for (j in 0 until i) r += (lado + aire).dp.toPx() + mas[j] * abre[j].value; return r }
     Layout({
         botones.forEachIndexed { i, b ->
             val p = rememberVectorPainter(b.icono); val a = abre[i]
-            Box(Modifier.drawBehind { val l = 24.dp.toPx(); inset((size.width - l) / 2, (size.height - l) / 2) { with(p) { draw(size, colorFilter = ColorFilter.tint(lerp(Color.White, Negro, c1(a.value * 3f)))) } } })
-            Text(b.nombre, style = ts(16.5f, FontWeight.Bold, Negro), maxLines = 1, softWrap = false, modifier = Modifier.drawWithContent { clipRect(right = (mas[i] * a.value - 7.dp.toPx()).coerceIn(0f, size.width)) { this@drawWithContent.drawContent() } })
+            Box(Modifier.drawBehind { val l = (24 * k).dp.toPx(); inset((size.width - l) / 2, (size.height - l) / 2) { with(p) { draw(size, colorFilter = ColorFilter.tint(lerp(Color.White, Negro, c1(a.value * 3f)))) } } })
+            Text(b.nombre, style = ts(16.5f * k, FontWeight.Bold, Negro), maxLines = 1, softWrap = false, modifier = Modifier.drawWithContent { clipRect(right = (mas[i] * a.value - (7 * k).dp.toPx()).coerceIn(0f, size.width)) { this@drawWithContent.drawContent() } })
         }
     }, m.drawBehind {
-        abre.forEachIndexed { i, a -> if (a.value > .01f) drawRoundRect(Color.White, Offset(x(i), 0f), Size(LADO.dp.toPx() + mas[i] * a.value, size.height), CornerRadius(11.5.dp.toPx()), alpha = c1(a.value * 3f)) }
+        abre.forEachIndexed { i, a -> if (a.value > .01f) drawRoundRect(Color.White, Offset(x(i), 0f), Size(lado.dp.toPx() + mas[i] * a.value, size.height), CornerRadius((11.5f * k).dp.toPx()), alpha = c1(a.value * 3f)) }
     }) { ms, _ ->
-        val l = LADO.dp.roundToPx()
+        val l = lado.dp.roundToPx()
         val ic = List(n) { ms[it * 2].measure(Constraints.fixed(l, l)) }; val no = List(n) { ms[it * 2 + 1].measure(Constraints()) }
-        no.forEachIndexed { i, p -> mas[i] = p.width + 15.dp.toPx() }
-        layout(n * l + (n - 1) * AIRE.dp.roundToPx() + (mas.maxOrNull() ?: 0f).roundToInt(), l) {
+        no.forEachIndexed { i, p -> mas[i] = p.width + (15 * k).dp.toPx() }
+        layout(n * l + (n - 1) * aire.dp.roundToPx() + (mas.maxOrNull() ?: 0f).roundToInt(), l) {
             repeat(n) { i ->
                 ic[i].placeWithLayer(0, 0) { translationX = x(i) }
-                no[i].placeWithLayer(0, (l - no[i].height) / 2) { translationX = x(i) + 45.dp.toPx(); alpha = c1(abre[i].value * 2f - .5f) }
+                no[i].placeWithLayer(0, (l - no[i].height) / 2) { translationX = x(i) + (lado - 1f).dp.toPx(); alpha = c1(abre[i].value * 2f - .5f) }
             }
         }
     }

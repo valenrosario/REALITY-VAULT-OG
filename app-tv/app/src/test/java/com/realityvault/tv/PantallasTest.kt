@@ -51,16 +51,23 @@ class PantallasTest {
     private var n = 0
     private var video by mutableStateOf(false)
     private var vuelta by mutableIntStateOf(0)
+    private val ancho = System.getenv("RV_ANCHO")?.toInt() ?: 1280   // de los videos
+    private var lento = 0   // cuánto tarda cada foto en llegar (ms): de esto a el doble
     private var ff: java.io.OutputStream? = null
     private var buf: Bitmap? = null
+    private var entero: Bitmap? = null; private var cuadros = 0
 
     /** Avanza el reloj cuadro a cuadro y manda cada cuadro a ffmpeg (30 por segundo). */
     private fun roll(ms: Int) {
         repeat(ms * 30 / 1000) {
-            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofNanos(33_333_333)); rule.mainClock.advanceTimeBy(33); 
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofNanos(33_333_333)); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeBy(33)
             rule.runOnUiThread {
-                val v = rule.activity.window.decorView; val b = buf ?: Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888).also { buf = it }
-                val c = Canvas(b); c.scale(1280f / v.width, 720f / v.height); c.drawColor(android.graphics.Color.BLACK); v.draw(c)
+                val v = rule.activity.window.decorView; val b = buf ?: Bitmap.createBitmap(ancho, ancho * 9 / 16, Bitmap.Config.ARGB_8888).also { buf = it }
+                // se dibuja con las mismas capas que usa la tele (v.draw a secas recorta lo que está a medio aparecer)
+                val e = entero ?: Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888).also { entero = it }
+                if (++cuadros % 12 == 0) System.gc()   // las capas de cada cuadro quedan en memoria hasta que pasa el recolector
+                android.view.PixelCopy.request(rule.activity.window, e, {}, android.os.Handler(android.os.Looper.getMainLooper()))
+                Canvas(b).drawBitmap(e, null, android.graphics.Rect(0, 0, b.width, b.height), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
                 b.compress(Bitmap.CompressFormat.JPEG, 94, ff!!)
             }
         }
@@ -82,6 +89,40 @@ class PantallasTest {
         roll(1200); press('R', 1500); press('R', 1300); press('D', 1100); press('R', 500); press('R', 700); press('D', 800); press('R', 450); press('R', 700); press('D', 700); press('D', 1100); press('R', 800)
         press('R', 330); press('R', 330); press('R', 900); press('B', 1300); press('U', 700); press('R', 400); press('O', 1700); press('D', 900); press('R', 900)
     }
+    /** La barra de arriba con las fotos tardando, como en una tele de verdad: moverse por el menú, cambiar de sección, pasar banners, entrar y volver. */
+    @Test fun videoBarra() { lento = 450; grabar("barra", true) {
+        Assume.assumeTrue(real)
+        roll(3400); press('R', 1300); press('U', 500); press('R', 330); press('R', 330); press('L', 330); press('O', 1700); press('U', 420); press('R', 420); press('O', 1700); press('U', 420); press('L', 260); press('L', 420); press('O', 1700)
+        press('D', 900); press('U', 1000); press('O', 1200); press('B', 1500)
+    } }
+    /** La ficha de una serie y la de una película: portada, capítulos, temporadas, extras, sugeridos, reparto y volver. */
+    @Test fun videoFicha() { lento = System.getenv("RV_LENTO")?.toInt() ?: 0; grabar("ficha") {
+        Assume.assumeTrue(real)
+        roll(900); press('R', 1500); rule.runOnUiThread { nav.go(Screen.Detail(id("The Simple Life"))) }; roll(2000); press('R', 520); press('R', 520); press('L', 330); press('L', 700); press('D', 1700); press('R', 1100); press('R', 1500); press('U', 700); press('R', 1300); press('D', 1000); press('R', 1100)
+        press('D', 1100); press('D', 1300); press('R', 1000); press('R', 1300); press('D', 1000); press('B', 1300); press('B', 800)
+        rule.runOnUiThread { nav.go(Screen.Detail(id("Zola"))) }; roll(1700); press('R', 600); press('L', 500); press('D', 1500); press('R', 1500); press('B', 1200)
+    } }
+    /** Las temporadas: de una en una, dos rápido, volver y bajar en el medio. */
+    @Test fun videoTemporadas() { grabar("temporadas") {
+        Assume.assumeTrue(real); rule.runOnUiThread { nav.go(Screen.Detail(Store.titles.first { it.title == "The Simple Life" }.id)) }
+        roll(900); press('D', 700); press('U', 500); press('R', 700); press('R', 100); press('R', 700); press('L', 600); press('R', 60); press('D', 700)
+        // muchas, y con nombres propios
+        rule.runOnUiThread {
+            val t = Store.titles.first { it.title == "The Simple Life" }; val m = t.seasons.first()
+            Store.titles = Store.titles.map { if (it.id != t.id) it else t.copy(seasons = List(22) { i -> m.copy(number = i + 1, name = when (i) { 2 -> "Especiales"; 4 -> "Temporada 5"; 6 -> "Reencuentro"; else -> "" }) }) }
+            nav.memory.focus.keys.filter { it.startsWith("ficha-") }.forEach { nav.memory.focus.remove(it) }; vuelta++
+        }
+        roll(700); press('D', 600); press('U', 400); repeat(7) { press('R', 520) }; repeat(3) { press('L', 300) }; repeat(17) { press('R', 130) }; roll(700); repeat(20) { press('L', 90) }; roll(600)
+    } }
+    /** Lo nuevo de corrido: la barra de arriba, cambiar de sección, y el detalle de una serie y de una película. */
+    @Test fun videoNuevo() { grabar("nuevo") {
+        Assume.assumeTrue(real)
+        rule.runOnUiThread { Store.top10 = listOf("Hairspray Live!", "Paris & Nicole: The Encore", "The Simple Life", "Zola").mapNotNull { n -> Store.titles.firstOrNull { it.title.equals(n, true) }?.id } + Store.top10.take(6); Store.top10 = Store.top10.distinct() }
+        roll(900); press('R', 1700); press('U', 520); press('R', 420); press('R', 420); press('L', 480); press('O', 1500); press('U', 480); press('L', 460); press('O', 1300)
+        press('D', 750); press('D', 750); press('R', 420); press('R', 750); press('O', 2100); press('R', 700); press('R', 750); press('L', 330); press('L', 550)
+        press('D', 2000); press('R', 1400); press('R', 1600); press('U', 750); press('R', 1500); press('D', 700); press('R', 1300); press('D', 1700); press('D', 1700); press('R', 1300); press('R', 1500); press('D', 1300); press('B', 1500); press('B', 900)
+        press('R', 700); press('O', 1700); press('R', 700); press('L', 450); press('D', 1700); press('B', 1300)
+    } }
     @Test fun videoVivo() = grabar("envivo") { nav.section(Screen.Live); roll(1500); press('R', 1300); press('R', 1300); press('L', 1000) }
     /** Un recorrido entero: banners, menú, filas, una ficha con sus capítulos y volver. */
     @Test fun video2() = grabar("recorrido") {
@@ -120,11 +161,12 @@ class PantallasTest {
     private fun id(t: String) = Store.titles.first { it.title.equals(t, true) }.id
 
     @Before fun datos() {
-        Assume.assumeTrue("falta RV_FOTOS", fotos.isNotBlank())
+        Assume.assumeTrue("falta RV_FOTOS", fotos.isNotBlank()); System.setProperty("robolectric.pixelCopyRenderMode", "hardware")
         runCatching { Class.forName("androidx.test.espresso.IdlingPolicies").getMethod("setMasterPolicyTimeout", Long::class.java, java.util.concurrent.TimeUnit::class.java).invoke(null, 12L, java.util.concurrent.TimeUnit.SECONDS) }
         if (real) File(fotos, "catalog.json").copyTo(File(rule.activity.filesDir, "catalog.json"), true)
         val ctx = rule.activity
-        Coil.setImageLoader(ImageLoader.Builder(ctx).allowHardware(false).interceptorDispatcher(Dispatchers.Main).fetcherDispatcher(Dispatchers.Unconfined).decoderDispatcher(Dispatchers.Unconfined).eventListener(object : coil.EventListener { override fun onError(request: coil.request.ImageRequest, result: coil.request.ErrorResult) { println("IMG ERROR ${request.data} ${result.throwable}") } }).build())
+        Fotos.init(ctx); Fotos.adelanto = false
+        Coil.setImageLoader(ImageLoader.Builder(ctx).components { add(Fotos.Guardadas()); add(coil.intercept.Interceptor { ch -> val r = ch.request; val ya = r.memoryCacheKey?.let { Coil.imageLoader(ctx).memoryCache?.get(it) } != null; if (lento > 0 && !ya) delay(if (r.data is File) 25L else lento + (r.data.toString().hashCode() and 0xffff) % lento.toLong()); if (System.getenv("RV_PIDE") != null && !ya) println("PIDE ${r.memoryCacheKey?.key ?: r.data} | ${r.data}"); ch.proceed(r) }) }.allowHardware(false).interceptorDispatcher(Dispatchers.Main).fetcherDispatcher(Dispatchers.Unconfined).decoderDispatcher(Dispatchers.Unconfined).eventListener(object : coil.EventListener { override fun onError(request: coil.request.ImageRequest, result: coil.request.ErrorResult) { println("IMG ERROR ${request.data} ${result.throwable}") } }).build())
         Store.init(ctx)
         I18n.en = false
         Store.session = Session("a", "b", "u", "a@a.com", Long.MAX_VALUE)
@@ -246,8 +288,11 @@ class PantallasTest {
     }
     @Test fun ficha() {
         val serie = Store.titles.firstOrNull { it.title == "The Simple Life" } ?: Store.titles.first { it.isSerie && it.cast.isNotEmpty() && it.seasons.any { s -> s.episodes.size > 3 } }
-        nav.go(Screen.Detail(serie.id)); go("", "ficha"); go("D", "episodios"); go("RD", "episodios2"); go("UU", "temporadas"); go("R", "temporada2"); go("U", "pestanas"); go("R", "extras"); go("R", "sugeridos"); go("D", "sugeridos-foco"); go("UR", "reparto"); go("D", "reparto-foco"); go("B", "ficha-atras"); go("B", "ficha-atras2")
-        nav.go(Screen.Person(serie.cast.first().name)); go("", "persona"); go("B")
+        nav.go(Screen.Detail(serie.id)); go("", "ficha"); go("R", "ficha-lista"); go("RR", "ficha-ultimo"); go("LLL"); go("D", "capitulos"); go("RR", "capitulos3"); go("U", "temporadas"); go("R", "temporada2"); go("D", "temporada2-caps"); go("D", "extras"); go("D", "sugeridos"); go("RRRR", "sugeridos5"); go("D", "reparto"); go("R", "reparto2"); go("O", "persona"); go("B", "vuelve-al-reparto"); go("B", "portada-otra-vez")
+        org.junit.Assert.assertEquals(Screen.Detail(serie.id), nav.top); go("B"); org.junit.Assert.assertEquals(Screen.Home, nav.top)
+        Store.titles.first { !it.isSerie && it.cast.isNotEmpty() && !it.isSoon }.let { nav.go(Screen.Detail(it.id)); go("", "pelicula"); go("D", "pelicula-abajo"); go("B"); go("B") }
+        Store.titles.firstOrNull { it.isSoon }?.let { nav.go(Screen.Detail(it.id)); go("", "proximamente"); go("B") }
+        Store.titles.firstOrNull { it.logo.isBlank() && it.isSerie }?.let { nav.go(Screen.Detail(it.id)); go("", "sin-logo"); go("D", "sin-logo-abajo"); go("BB") }
         Store.colls.firstOrNull()?.let { nav.go(Screen.Collection(it.id)); go("", "coleccion") }
     }
     /** Un canal en vivo como banner: con su etiqueta, y al entrar abre el canal. */

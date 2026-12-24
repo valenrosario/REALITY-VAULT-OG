@@ -20,26 +20,26 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.imageLoader
 import coil.request.ImageRequest
-import coil.transform.Transformation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,18 +104,20 @@ private fun calcula(b: Bitmap): Tono {
     return Tono(if (h > 44f && h < 68f) 44f else h, (ss[k] / w[k] * .9f).coerceIn(.4f, .58f), clara)
 }
 
+/** El que ya se conoce, sin esperar nada. */
+private fun tonoYa(url: String): Tono? = tonos[url] ?: Fotos.lee("t", url)?.split(' ')?.let { Tono(it[0].toFloat(), it[1].toFloat(), it[2] == "1") }?.also { tonos[url] = it }
+
 suspend fun tonoDe(ctx: Context, url: String): Tono? {
     if (url.isBlank()) return SinTono
-    tonos[url]?.let { return it }
-    val r = runCatching { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(imgUrl(url)).size(64).allowHardware(false).build()) }.getOrNull()
-    val b = (r?.drawable as? BitmapDrawable)?.bitmap ?: return null
-    return withContext(Dispatchers.Default) { calcula(b) }.also { tonos[url] = it }
+    tonoYa(url)?.let { return it }
+    val b = Fotos.chica(ctx, url) ?: return null
+    return withContext(Dispatchers.Default) { calcula(b) }.also { tonos[url] = it; Fotos.anota("t", url, "${it.h} ${it.s} ${if (it.clara) 1 else 0}") }
 }
 
 @Composable
 fun rememberTono(url: String): Tono {
     val ctx = LocalContext.current
-    var t by remember(url) { mutableStateOf(tonos[url]) }
+    var t by remember(url) { mutableStateOf(tonoYa(url)) }
     LaunchedEffect(url) { if (t == null) tonoDe(ctx, url)?.let { t = it } }
     return t ?: SinTono
 }
@@ -161,17 +163,18 @@ internal fun Modifier.aro(r: Dp, ancho: (DrawScope.() -> Float)? = null, f: () -
     drawRoundRect(Color.White, Offset(-g, -g), Size((ancho?.invoke(this) ?: size.width) + 2 * g, size.height + 2 * g), CornerRadius(r.toPx() + g), Stroke(w), alpha = c1(a))
 }
 
+internal const val ALTO_BOTON = 32f
 @Composable
 internal fun Boton(texto: String, icono: ImageVector?, foco: Boolean) {
     val f by animateFloatAsState(if (foco) 1f else 0f, Toque, label = "b")
     val letra = lerp(Color.White, Color(0xFF0A0A0A), c1(f))
     Row(
-        Modifier.height(41.dp).graphicsLayer { val z = 1f + .05f * f; scaleX = z; scaleY = z }
-            .drawBehind { drawRoundRect(lerp(Color.White.copy(alpha = .17f), Color.White, c1(f)), cornerRadius = CornerRadius(9.5.dp.toPx())) }.padding(horizontal = 18.dp),
+        Modifier.height(ALTO_BOTON.dp).graphicsLayer { val z = 1f + .04f * f; scaleX = z; scaleY = z }
+            .drawBehind { drawRoundRect(lerp(Color.White.copy(alpha = .17f), Color.White, c1(f)), cornerRadius = CornerRadius(8.dp.toPx())) }.padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icono != null) { Icon(icono, null, tint = letra, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(texto, style = ts(15, FontWeight.Bold, letra), maxLines = 1)
+        if (icono != null) { Icon(icono, null, tint = letra, modifier = Modifier.size(12.dp)); Spacer(Modifier.width(6.5.dp)) }
+        Text(texto, style = ts(13, FontWeight.Bold, letra), maxLines = 1)
     }
 }
 
@@ -197,8 +200,8 @@ class Menu {
     var abierto by mutableStateOf(false)
     var at by mutableIntStateOf(0)
     var oculto by mutableStateOf(false)
-    /** Lo que se ve a través del vidrio, ya desenfocado. */
-    var vidrio by mutableStateOf<(DrawScope.(Offset) -> Unit)?>(null)
+    /** Los colores que se ven a través del vidrio, de izquierda a derecha ([FRANJAS]). */
+    var vidrio by mutableStateOf<((Int) -> Color)?>(null)
     /** Cambia cuando una ventana de encima se cierra: la pantalla vuelve a tomar el control. */
     var foco by mutableIntStateOf(0)
 
@@ -218,47 +221,58 @@ class Menu {
 }
 val LocalMenu = staticCompositionLocalOf { Menu() }
 
+/** En cuántos colores se parte lo que hay detrás del menú. */
+internal const val FRANJAS = 8
+private val SinVidrio = Color.White.copy(alpha = .1f)
+private val Humo = Color(0xFF0C0C10)
+
 @Composable
 fun MenuArriba(nav: Nav) {
     val m = LocalMenu.current; val items = secciones(); val aqui = items.indexOfFirst { it.first == nav.top }
     val ve by animateFloatAsState(if (aqui >= 0 && !m.oculto) 1f else 0f, Pagina, label = "ve")
     val ab by animateFloatAsState(if (m.abierto && m.at < 6) 1f else 0f, Toque, label = "ab")
     BackHandler(enabled = m.abierto) { m.abierto = false }
-    val letra = ts(13.5f, FontWeight.Bold); val tm = rememberTextMeasurer(); val den = LocalDensity.current
-    val anchos = remember(I18n.en, den) { items.dropLast(1).map { tm.measure(it.second, letra).size.width + with(den) { 32.dp.roundToPx() } } }
-    val xs = remember(anchos) { anchos.runningFold(0) { a, w -> a + w } }
+    val tm = rememberTextMeasurer(); val den = LocalDensity.current
+    val letras = remember(I18n.en, den) { items.dropLast(1).map { tm.measure(it.second, ts(13.5f, FontWeight.Bold), maxLines = 1, softWrap = false) } }
+    val xs = remember(letras) { letras.runningFold(0f) { a, l -> a + l.size.width + with(den) { 32.dp.toPx() } } }
     // la marca se desliza de una sección a otra
     val marca = if (m.abierto && m.at < 6) m.at else aqui.takeIf { it in 0..5 } ?: -1
     val mx = remember { Animatable(-1f) }; val mw = remember { Animatable(0f) }
-    LaunchedEffect(marca, anchos) {
+    LaunchedEffect(marca, xs) {
         if (marca < 0) return@LaunchedEffect
-        val x = xs[marca].toFloat(); val w = anchos[marca].toFloat()
+        val x = xs[marca]; val w = xs[marca + 1] - x
         if (mx.value < 0f) { mx.snapTo(x); mw.snapTo(w) } else { launch { mw.animateTo(w, spring(1f, 420f, .5f)) }; mx.animateTo(x, spring(1f, 420f, .5f)) }
     }
     val hay by animateFloatAsState(if (marca >= 0) 1f else 0f, Toque, label = "hay")
-    var lugar by remember { mutableStateOf(Offset.Zero) }
+    // el vidrio toma los colores de la foto que tiene atrás; de una pantalla a otra pasa de unos a otros, sin apagarse
+    val vidrio = if (aqui in 0..2) m.vidrio else null
+    val puesto = remember { Array(FRANJAS) { SinVidrio } }
+    val antes = remember(vidrio) { puesto.copyOf() }; val pasa = remember(vidrio) { Animatable(0f) }
+    LaunchedEffect(vidrio) { pasa.animateTo(1f, tween(320)) }
     Box(Modifier.fillMaxWidth().height(82.dp).graphicsLayer { compositingStrategy = CompositingStrategy.ModulateAlpha; translationY = -(1f - ve) * 76.dp.toPx(); alpha = c1(ve * 1.4f - .4f); sube((-30).dp) }) {
-        // durante la intro el logo todavía está viajando hasta acá
+        // durante la intro el logo todavía está viajando hasta acá; el del panel puede tardar un instante: mientras, va el de la app
         val lm = Modifier.padding(start = PadX, top = 30.dp).height(19.dp).width(130.dp).graphicsLayer { alpha = if (Intro.done) 1f else 0f }
-        if (Store.siteLogo.isNotBlank()) Img(Store.siteLogo, lm, scale = ContentScale.Fit, alignment = Alignment.CenterStart, crossfade = false)
+        val ctx = LocalContext.current; val propio = Store.siteLogo
+        if (propio.isNotBlank()) AsyncImage(remember(propio) { ImageRequest.Builder(ctx).data(propio).placeholder(R.drawable.site_logo_w).error(R.drawable.site_logo_w).build() }, null, lm, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
         else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.site_logo_w), null, lm, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
-        Box(
-            Modifier.align(Alignment.TopCenter).padding(top = 20.5.dp).height(38.dp).onGloballyPositioned { if (ve > .99f) lugar = it.positionInRoot() }.clip(CircleShape)
-                .drawBehind {
-                    val v = m.vidrio
-                    if (v != null) { v(lugar); drawRect(Color(0xFF0C0C10), alpha = .4f) } else drawRect(Color.White, alpha = .1f)
-                }.border(.75.dp, Color.White.copy(alpha = .16f), CircleShape).padding(3.dp)
-        ) {
-            Row(Modifier.drawBehind {
-                if (hay > .01f && mx.value >= 0f) drawRoundRect(lerp(Color.White.copy(alpha = .2f), Color.White, c1(ab)), Offset(mx.value, 0f), Size(mw.value, size.height), CornerRadius(size.height), alpha = hay)
-            }) {
-                items.dropLast(1).forEachIndexed { i, (_, n) ->
-                    Box(Modifier.size(with(den) { anchos[i].toDp() }, 32.dp), contentAlignment = Alignment.Center) {
-                        Text(n, style = letra.copy(color = if (m.abierto && i == m.at) Color(0xFF0A0A0A) else Color.White.copy(alpha = if (i == aqui) 1f else .84f)), maxLines = 1, softWrap = false)
+        Spacer(
+            Modifier.align(Alignment.TopCenter).padding(top = 20.5.dp).size(with(den) { xs.last().toDp() } + 6.dp, 38.dp).clip(CircleShape).drawBehind {
+                val k = pasa.value
+                for (i in 0 until FRANJAS) { val c = vidrio?.invoke(i)?.let { lerp(it, Humo, .4f) } ?: SinVidrio; puesto[i] = if (k >= 1f) c else lerp(antes[i], c, k) }
+                drawRect(Brush.horizontalGradient(puesto.asList()))
+                val alto = 32.dp.toPx(); val x = mx.value; val w = mw.value; val hayMarca = hay > .01f && x >= 0f
+                translate(3.dp.toPx(), 3.dp.toPx()) {
+                    if (hayMarca) drawRoundRect(lerp(Color.White.copy(alpha = .2f), Color.White, c1(ab)), Offset(x, 0f), Size(w, alto), CornerRadius(alto), alpha = hay)
+                    // la letra se vuelve negra justo donde la tapa la marca, mientras pasa: el nombre nunca desaparece
+                    val borde = if (hayMarca && ab > .01f) Path().apply { addRoundRect(RoundRect(x, 0f, x + w, alto, CornerRadius(alto))) } else null
+                    letras.forEachIndexed { i, l ->
+                        val o = Offset(xs[i] + 16.dp.toPx(), (alto - l.size.height) / 2f); val tapa = if (hayMarca) c1((minOf(x + w, xs[i + 1]) - maxOf(x, xs[i])) / (xs[i + 1] - xs[i])) else 0f
+                        val fuera = { drawText(l, Color.White, o, if (i == aqui) 1f else mez(.84f, 1f, tapa)) }; val dentro = { drawText(l, lerp(Color.White, Color(0xFF0A0A0A), c1(ab * 5f - 2f)), o) }
+                        if (borde == null || tapa <= 0f) fuera() else if (tapa >= .999f) dentro() else { clipPath(borde, ClipOp.Difference) { fuera() }; clipPath(borde) { dentro() } }
                     }
                 }
-            }
-        }
+            }.border(.75.dp, Color.White.copy(alpha = .16f), CircleShape)
+        )
         val yo by animateFloatAsState(if (m.abierto && m.at == 6) 1f else 0f, Toque, label = "yo")
         Box(Modifier.align(Alignment.TopEnd).padding(end = PadX, top = 24.5.dp).graphicsLayer { val z = 1f + .16f * yo; scaleX = z; scaleY = z }.aro(15.dp) { maxOf(yo, if (aqui == 6 && !m.abierto) .5f else 0f) }) { ProfileAvatar(Store.profile, 30.dp) }
     }
@@ -266,31 +280,35 @@ fun MenuArriba(nav: Nav) {
 
 /* ---------------- vidrio ---------------- */
 
-/** La foto tal como se ve en el banner, chiquita y desenfocada: es lo que se ve a través del menú. */
-private class VidrioT(private val m: Marco?) : Transformation {
-    override val cacheKey = "vidrio-$m-v2"
-    override suspend fun transform(input: Bitmap, size: coil.size.Size): Bitmap {
-        val w = 240; val h = 135; val src = if (input.config == Bitmap.Config.HARDWARE) input.copy(Bitmap.Config.ARGB_8888, false) else input
-        val foto = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = android.graphics.Canvas(foto)
-        val r = encuadre(m ?: Marco(50f, 0f, 1f, src.width / src.height.toFloat()), w.toFloat(), h.toFloat())
-        c.drawBitmap(src, null, android.graphics.RectF(r[0], r[1], r[0] + r[2], r[1] + r[3]), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
-        val out = Blur.up(Blur.pyramid(foto, 3), 1, w, h)
-        val fin = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        android.graphics.Canvas(fin).drawBitmap(out, 0f, 0f, android.graphics.Paint().apply { colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(1.5f) }) })
-        return fin
-    }
-}
-
 /** Dónde va una foto encuadrada desde el panel dentro de un cuadro de w×h: x, y, ancho y alto. Igual que en la web. */
 internal fun encuadre(m: Marco, w: Float, h: Float): FloatArray { val bw = maxOf(w, h * m.ar) * m.z; val bh = bw / m.ar; return floatArrayOf((w - bw) * m.x / 100f, (h - bh) * m.y / 100f, bw, bh) }
 
-@Composable
-internal fun rememberVidrio(url: String, m: Marco?): ImageBitmap? {
-    val ctx = LocalContext.current
-    val b by produceState<ImageBitmap?>(null, url, m) {
-        if (url.isBlank()) return@produceState
-        val r = runCatching { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(imgUrl(url)).size(480, 270).allowHardware(false).transformations(VidrioT(m)).build()) }.getOrNull()
-        value = (r?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
+private val vidrios = HashMap<String, List<Color>>()
+
+/** Los colores de la foto que quedan detrás del menú, de izquierda a derecha, con la foto puesta como en el banner. */
+private fun franjas(b: Bitmap, m: Marco?): List<Color> {
+    val r = encuadre(m ?: Marco(50f, 0f, 1f, b.width / b.height.toFloat()), 960f, 540f); val k = b.width / r[2]; val paso = 480f / FRANJAS
+    val y0 = ((2f - r[1]) * k).toInt().coerceIn(0, b.height - 1); val y1 = ((78f - r[1]) * k).toInt().coerceIn(y0 + 1, b.height); val fila = IntArray(b.width)
+    var l = List(FRANJAS) { i ->
+        val x0 = ((240f + i * paso - r[0]) * k).toInt().coerceIn(0, b.width - 1); val x1 = ((240f + (i + 1) * paso - r[0]) * k).toInt().coerceIn(x0 + 1, b.width)
+        val s = FloatArray(3); var n = 0
+        for (y in y0 until y1 step 2) { b.getPixels(fila, 0, b.width, 0, y, b.width, 1); for (x in x0 until x1 step 2) { val p = fila[x]; s[0] += ((p shr 16) and 255) / 255f; s[1] += ((p shr 8) and 255) / 255f; s[2] += (p and 255) / 255f; n++ } }
+        FloatArray(3) { s[it] / n }
     }
-    return b
+    // parejo, como un vidrio esmerilado: cada color se mezcla con los de al lado
+    repeat(3) { l = l.mapIndexed { i, c -> val a = l[maxOf(i - 1, 0)]; val d = l[minOf(i + 1, FRANJAS - 1)]; FloatArray(3) { (a[it] + 2 * c[it] + d[it]) / 4 } } }
+    return l.map { c -> val g = c[0] * .3f + c[1] * .59f + c[2] * .11f; Color(c1(mez(g, c[0], 1.35f)), c1(mez(g, c[1], 1.35f)), c1(mez(g, c[2], 1.35f))) }
+}
+
+@Composable
+internal fun rememberVidrio(url: String, m: Marco?): List<Color>? {
+    val ctx = LocalContext.current; val de = "$url|$m"
+    var v by remember(de) { mutableStateOf(vidrios[de] ?: Fotos.lee("v", de)?.split(' ')?.map { Color(it.toLong(16)) }?.also { vidrios[de] = it }) }
+    LaunchedEffect(de) {
+        if (v != null || url.isBlank()) return@LaunchedEffect
+        val b = Fotos.chica(ctx, url) ?: return@LaunchedEffect
+        val l = withContext(Dispatchers.Default) { franjas(b, m) }
+        vidrios[de] = l; Fotos.anota("v", de, l.joinToString(" ") { "%08x".format(it.toArgb()) }); v = l
+    }
+    return v
 }

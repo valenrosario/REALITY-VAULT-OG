@@ -17,17 +17,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean { Fotos.tecla = android.os.SystemClock.uptimeMillis(); return super.dispatchKeyEvent(e) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
         Updater.init(this)
-        // imágenes: caché en memoria y en disco para que todo aparezca al instante
+        // imágenes: cada una en su tamaño y guardada (ver Fotos.kt), además de la caché en memoria y en disco
+        Fotos.init(this)
         Coil.setImageLoader(
             ImageLoader.Builder(this)
                 .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.3).build() }
                 .diskCache { DiskCache.Builder().directory(cacheDir.resolve("img")).maxSizeBytes(400L * 1024 * 1024).build() }
                 .respectCacheHeaders(false)
-                .allowRgb565(true)
+                .components { add(Fotos.Guardadas()) }
+                .bitmapFactoryMaxParallelism(2)   // deja libre medio procesador para que la pantalla siga corriendo mientras cargan
                 .build()
         )
         // el catálogo se actualiza solo: al abrir, al volver a la app y cada 3 minutos

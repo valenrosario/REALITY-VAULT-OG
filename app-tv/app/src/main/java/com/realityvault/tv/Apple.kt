@@ -88,6 +88,9 @@ private fun AppBody(nav: Nav, onExit: () -> Unit) {
                     CompositionLocalProvider(LocalViva provides (transition.targetState == EnterExitState.Visible)) { Pantalla(p.s, nav) }
                 }
                 MenuArriba(nav)
+                // con la tele quieta se van dejando listas las fotos de lo que está más abajo (con un video en pantalla, no)
+                val ctx = LocalContext.current
+                if (Fotos.adelanto) LaunchedEffect(Intro.done, Store.titles) { if (Intro.done && Store.titles.isNotEmpty()) { delay(5000); Fotos.adelanta(ctx, porVenir(ctx, nav)) } }
             }
         }
         // Aviso de actualización: se dibuja último para quedar siempre arriba de todo, pero

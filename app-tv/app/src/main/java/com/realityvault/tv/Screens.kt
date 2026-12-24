@@ -81,7 +81,7 @@ class Nav {
     val top get() = stack.last()
     val memory = Memory()
     // abrir una ficha de nuevo arranca siempre desde la primera temporada
-    fun go(s: Screen) { if (s is Screen.Detail) listOf("season-", "dtab-", "dzone-", "dcel-").forEach { memory.focus.remove(it + s.id) }; stack.add(s) }
+    fun go(s: Screen) { if (s is Screen.Detail) memory.focus.keys.removeAll { it.startsWith("ficha-${s.id}-") }; stack.add(s) }
     /** A una sección del menú: siempre se ve desde el principio, con las filas en la primera. */
     fun section(s: Screen) { memory.focus.keys.removeAll { it.startsWith("esc-") || it.startsWith("rej-") }; stack.clear(); stack.add(s) }
     fun back(): Boolean { if (stack.size > 1) { stack.removeAt(stack.lastIndex); return true }; return false }

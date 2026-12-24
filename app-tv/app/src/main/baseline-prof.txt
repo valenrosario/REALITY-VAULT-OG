@@ -1,0 +1,4 @@
+# Lo que conviene tener compilado de antemano: toda la app. Sin esto, después de cada actualización la tele
+# arranca interpretando el código y los primeros movimientos salen a los tirones.
+HSPLcom/realityvault/tv/**->**(**)**
+Lcom/realityvault/tv/**;
