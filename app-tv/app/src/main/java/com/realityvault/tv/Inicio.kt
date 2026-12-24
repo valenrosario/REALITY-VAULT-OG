@@ -326,16 +326,16 @@ private fun Filas(es: List<Estante>, fila: Int, col: Map<String, Int>, sube: () 
 
 /** Una fila. El elegido queda en el segundo lugar y lo demás corre; [luz] va de 0 a 1 cuando la fila tiene el control. */
 @Composable
-internal fun Fila(e: Estante, col: Int, luz: () -> Float) {
+internal fun Fila(e: Estante, col: Int, textos: Boolean = true, luz: () -> Float) {
     val k = e.tipo; val n = e.cartas.size; val pos = remember(e.key) { Animatable(col.toFloat()) }
     LaunchedEffect(col) { pos.animateTo(col.toFloat(), Corre) }
     val abre = if (k == Tipo.POSTER) ABRE else 0f
     val tope = ((n * k.paso - (k.paso - k.w) + abre - 864f) / k.paso).coerceAtLeast(0f)
     fun corrida(p: Float) = (p - 1f).coerceIn(0f, tope)
-    Text(e.titulo, style = ts(17, FontWeight.Bold, Color.White), maxLines = 1, modifier = Modifier.padding(start = PadX))
+    if (textos) Text(e.titulo, style = ts(17, FontWeight.Bold, Color.White), maxLines = 1, modifier = Modifier.padding(start = PadX))
     val ya by remember(e.key, n) { derivedStateOf { floor(corrida(pos.value)).toInt() } }
     val va = floor(corrida(col.toFloat())).toInt(); val entran = ceil(912f / k.paso).toInt()
-    Box(Modifier.padding(top = 33.dp)) {
+    Box(Modifier.padding(top = if (textos) 33.dp else 0.dp)) {
         for (i in (minOf(ya, va) - 1).coerceAtLeast(0)..(maxOf(ya, va) + entran + 1).coerceAtMost(n - 1)) {
             val c = e.cartas[i]
             key(c.id) {
@@ -344,7 +344,7 @@ internal fun Fila(e: Estante, col: Int, luz: () -> Float) {
                     when (k) {
                         Tipo.POSTER -> Poster(c, abs(i - col) <= 1, f)
                         Tipo.TOP -> Puesto(c, f)
-                        else -> Apaisada(c, k == Tipo.COLECCION, f)
+                        else -> Apaisada(c, k == Tipo.COLECCION, textos, f)
                     }
                 }
             }
@@ -353,7 +353,7 @@ internal fun Fila(e: Estante, col: Int, luz: () -> Float) {
 }
 
 @Composable
-private fun Apaisada(c: Carta, coleccion: Boolean, f: () -> Float) = Column(Modifier.width(202.dp)) {
+private fun Apaisada(c: Carta, coleccion: Boolean, textos: Boolean, f: () -> Float) = Column(Modifier.width(202.dp)) {
     Box(Modifier.size(202.dp, 113.5.dp).aro(8.dp) { c1(f() * 1.8f - .5f) }) {
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)).background(c.color ?: Hueco)) {
             if (c.foto.isNotBlank()) Img(c.foto, Modifier.fillMaxSize()) else if (!coleccion) Placeholder(c.t, Modifier.fillMaxSize())
@@ -367,7 +367,7 @@ private fun Apaisada(c: Carta, coleccion: Boolean, f: () -> Float) = Column(Modi
             if (c.frac != null) Avance(c.frac)
         }
     }
-    if (!coleccion) {
+    if (!coleccion && textos) {
         Text(c.nombre, style = ts(14, FontWeight.Bold, Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
         if (c.abajo.isNotBlank()) Text(c.abajo, style = ts(12.5f, color = Color.White.copy(alpha = .64f)), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 1.dp))
     }

@@ -130,10 +130,10 @@ private val razones = HashMap<String, Float>()
 
 /**
  * Logo del título, o su nombre. Todos ocupan más o menos la misma superficie ([area], en dp²): uno alargado y uno
- * cuadrado pesan igual a la vista.
+ * cuadrado pesan igual a la vista. [fino]: con cuánto detalle se carga (1 si después se va a dibujar más chico).
  */
 @Composable
-fun Logo(url: String, nombre: String, area: Float, maxW: Float, maxH: Float, letra: Int, k: Float = 1f, abajo: Alignment = Alignment.BottomStart) {
+fun Logo(url: String, nombre: String, area: Float, maxW: Float, maxH: Float, letra: Int, k: Float = 1f, abajo: Alignment = Alignment.BottomStart, fino: Float = 1.3f) {
     var mal by remember(url) { mutableStateOf(false) }
     if (url.isBlank() || mal) {
         Text(nombre, style = td(letra * (if (nombre.length > 34) .72f else if (nombre.length > 20) .86f else 1f) * k), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = (maxW * 1.3f).dp))
@@ -145,7 +145,7 @@ fun Logo(url: String, nombre: String, area: Float, maxW: Float, maxH: Float, let
     if (w > maxW * k) { h *= maxW * k / w; w = maxW * k }
     if (h > maxH * k) { w *= maxH * k / h; h = maxH * k }
     AsyncImage(
-        remember(url) { ImageRequest.Builder(ctx).data(imgUrl(url)).size((maxW * den * 1.3f).toInt(), (maxH * den * 1.3f).toInt()).crossfade(160).build() }, null,
+        remember(url) { ImageRequest.Builder(ctx).data(imgUrl(url)).size((maxW * den * fino).toInt(), (maxH * den * fino).toInt()).crossfade(160).build() }, null,
         Modifier.size(w.dp, h.dp), contentScale = ContentScale.Fit, alignment = abajo, onError = { mal = true },
         onSuccess = { val s = it.painter.intrinsicSize; if (s.width > 0f && s.height > 0f) { val q = s.width / s.height; razones[url] = q; ar = q } }
     )

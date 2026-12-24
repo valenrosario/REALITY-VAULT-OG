@@ -18,9 +18,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
@@ -61,7 +58,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C as M3C
@@ -396,26 +392,6 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
         // capa invisible: cualquier botón del control despierta la interfaz
         if (!failed) Box(Modifier.size(1.dp).focusRequester(holdReq).focusable().onKeyEvent { ev -> if (ev.type == KeyEventType.KeyDown && ev.key != Key.Back) { bump(); true } else false })
 
-        // botón "Saltear intro / resumen"
-        AnimatedVisibility(
-            skip != null && panel == 0, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controlsVisible) 176.dp else 58.dp),
-            enter = fadeIn() + androidx.compose.animation.slideInHorizontally { it / 3 }, exit = fadeOut()
-        ) {
-            var last by remember { mutableStateOf(skip) }
-            if (skip != null) last = skip
-            val k = last ?: return@AnimatedVisibility
-            Focusable({ doSkip(k); bump() }, Modifier.height(34.dp), shape = RoundedCornerShape(99.dp), scale = 1.06f, ring = false, requester = skipReq) { _ ->
-                Box(Modifier.background(Color.White.copy(alpha = .92f), RoundedCornerShape(99.dp)).padding(horizontal = 18.dp).height(34.dp), contentAlignment = Alignment.Center) {
-                    Text(k.label, style = ts(14, FontWeight.Bold, Color(0xFF111111)), maxLines = 1)
-                }
-            }
-        }
-
-        if (showNext && next != null && t != null) NextEpisodeCard(
-            t, next, remainMs, ended, nextReq,
-            Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 118.dp)
-        ) { playNext() }
-
         // mientras carga: la foto y el logo del título, que se van cuando aparece el primer cuadro
         val cover by animateFloatAsState(if (firstFrame || failed) 0f else 1f, tween(480), label = "cover")
         if (cover > 0f && t != null) Box(Modifier.fillMaxSize().graphicsLayer { alpha = cover }.background(Color.Black)) {
@@ -429,18 +405,39 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
                 botones, at.coerceAtMost(botones.lastIndex), listas, li.coerceAtMost(opciones.lastIndex.coerceAtLeast(0)), caps, epAt, jump, (episode?.description?.takeIf { it.isNotBlank() } ?: t.description)
             )
         }
+        // botón "Saltear intro / resumen"
+        AnimatedVisibility(
+            skip != null && panel == 0, Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = if (controlsVisible) SOBRE_CONTROLES.dp else 58.dp),
+            enter = fadeIn() + androidx.compose.animation.slideInHorizontally { it / 3 }, exit = fadeOut()
+        ) {
+            var last by remember { mutableStateOf(skip) }
+            if (skip != null) last = skip
+            val k = last ?: return@AnimatedVisibility
+            Focusable({ doSkip(k); bump() }, Modifier.height(34.dp), shape = RoundedCornerShape(99.dp), scale = 1.06f, ring = false, requester = skipReq) { _ ->
+                Box(Modifier.background(Color.White.copy(alpha = .92f), RoundedCornerShape(99.dp)).padding(horizontal = 18.dp).height(34.dp), contentAlignment = Alignment.Center) {
+                    Text(k.label, style = ts(14, FontWeight.Bold, Color(0xFF111111)), maxLines = 1)
+                }
+            }
+        }
+
+        if (next != null && t != null) AnimatedVisibility(showNext, Modifier.fillMaxSize(), enter = fadeIn(tween(340)) + androidx.compose.animation.slideInHorizontally(tween(420, easing = Suave)) { it / 14 }, exit = fadeOut(tween(220))) {
+            val sube = animateFloatAsState(if (controlsVisible) 1f else 0f, Pagina, label = "sube")
+            val luz = animateFloatAsState(if (jump > 0) 0f else 1f, tween(200), label = "luz")   // al adelantar, ahí se cuenta el salto
+            Siguiente(t, next.second, remainMs, ended, nextReq, { sube.value }, { luz.value }) { playNext() }
+        }
+
         // subtítulos propios: estilo elegido en el panel (MTV por defecto) o el cuadro negro de siempre
         // con audio y subtítulos abierto se siguen viendo, así ves cómo queda lo que elegís
         val conBarra = controlsVisible && panel < 2
-        val corrido by animateFloatAsState(if (panel == 2) 1f else 0f, Pagina, label = "corrido")   // se hacen a un lado para no pisar la lista
+        val corrido by animateFloatAsState(if (panel == 2 || showNext) 1f else 0f, Pagina, label = "corrido")   // se hacen a un lado para no pisar la lista ni el que sigue
         if (subsOn && cueText.isNotBlank() && panel != 3 && !(userPaused && conBarra) && Store.subStyle != "classic") {
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationX = -corrido * 150.dp.toPx() }) {
-                VodCaptions(cueText, Store.subStyle, Store.subScaleTv, Store.subLift, if (conBarra) 172.dp.value / maxHeight.value else 0f)
+                VodCaptions(cueText, Store.subStyle, Store.subScaleTv, Store.subLift, if (conBarra) SOBRE_CONTROLES / maxHeight.value else 0f)
             }
         } else if (subsOn && cueText.isNotBlank() && panel != 3 && !(userPaused && conBarra) && Store.subStyle == "classic") {
             Box(
                 Modifier.align(Alignment.BottomCenter).graphicsLayer { translationX = -corrido * 150.dp.toPx() }
-                    .padding(bottom = if (conBarra) 172.dp else 64.dp)
+                    .padding(bottom = if (conBarra) SOBRE_CONTROLES.dp else 64.dp)
                     .widthIn(max = 1300.dp)
                     .padding(horizontal = 56.dp),
                 contentAlignment = Alignment.Center
@@ -477,37 +474,6 @@ fun NativePlayer(m: Media.Native, t: Title?, episode: Episode?, s: Screen.Player
 class TrackOpt(val group: androidx.media3.common.Tracks.Group, val label: String, val selected: Boolean)
 
 /** Pide foco una vez que el árbol se termine de componer (los botones pueden tardar un frame en existir). */
-@Composable
-private fun NextEpisodeCard(t: Title, next: Pair<Season, Episode>, remainMs: Long, ended: Boolean, req: FocusRequester, modifier: Modifier, onPlay: () -> Unit) {
-    val secs = if (ended) 0 else ((remainMs + 999) / 1000).toInt()
-    val ep = next.second
-    val img = ep.thumb.ifBlank { t.backdrop }.ifBlank { t.poster }
-    val frac = if (ended) 1f else ((20_000 - remainMs) / 20_000f).coerceIn(0f, 1f)
-    val shape = RoundedCornerShape(14.dp)
-    Box(modifier.width(400.dp).clip(shape).background(Color(0xEB0A0809)).border(1.dp, Color.White.copy(alpha = .16f), shape)) {
-        Row(Modifier.padding(start = 12.dp, top = 12.dp, end = 14.dp, bottom = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(118.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(C.surface)) {
-                if (img.isNotBlank()) Img(img, Modifier.fillMaxSize())
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(L("Siguiente episodio en $secs s", "Next episode in $secs s"), style = ts(11, color = Color.White.copy(alpha = .7f)))
-                Text(
-                    "${L("T", "S")}${next.first.number}:E${ep.number}" + (if (ep.title.isNotBlank()) ". ${ep.title}" else ""),
-                    style = ts(14, FontWeight.Bold, Color.White), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)
-                )
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PlayPill(L("Reproducir ahora", "Play now"), null, req) { onPlay() }
-                    Text(L("Atrás: cancelar", "Back: cancel"), style = ts(10, color = Color.White.copy(alpha = .55f)), modifier = Modifier.padding(start = 10.dp))
-                }
-            }
-        }
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .15f))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(C.accent))
-        }
-    }
-}
-
 suspend fun AutoFocusOnce(req: FocusRequester) {
     repeat(6) { if (runCatching { req.requestFocus() }.isSuccess) return; delay(60) }
 }

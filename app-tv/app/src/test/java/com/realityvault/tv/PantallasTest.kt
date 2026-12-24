@@ -92,8 +92,11 @@ class PantallasTest {
     /** El reproductor de verdad encima de cuadros de un video: botones, audio y subtítulos, capítulos y pausa. */
     @Test fun videoReproductor() = grabar("reproductor") {
         Assume.assumeTrue(real)
-        nav.go(Screen.Player(id("The Simple Life"), "https://x.com/v.mp4", 1, 3)); roll(1500); foto("r1"); press('D', 900); foto("r2"); press('R', 500); press('L', 500); press('O', 1400); foto("r3"); press('D', 700); press('O', 1300); foto("r4"); press('D', 500); press('U', 500); press('B', 900)
-        press('R', 500); press('O', 1300); press('R', 900); foto("r5"); press('B', 900); press('B', 600); press('R', 300); press('R', 300); press('R', 1000); press('O', 1700); foto("r6")
+        nav.go(Screen.Player(id("The Simple Life"), "https://x.com/v.mp4", 1, 3)); roll(1500); foto("r1"); press('D', 900); foto("r2"); press('R', 750); foto("r3"); press('R', 600); press('R', 750); press('L', 280); press('L', 280); press('L', 600)
+        press('O', 1300); foto("r4"); press('D', 600); press('O', 1200); press('B', 800)
+        press('R', 500); press('O', 1300); press('R', 700); press('R', 900); foto("r5"); press('B', 800); press('B', 500); press('R', 300); press('R', 300); press('R', 420); foto("r6"); roll(1500); press('O', 260); foto("r7"); roll(1700); foto("r8"); press('O', 1200)
+        rule.runOnUiThread { nav.stack[nav.stack.lastIndex] = Screen.Player(id("The Simple Life"), "https://x.com/v.mp4", 1, 3, restart = true) }; roll(4600); foto("r9"); roll(900); press('O', 1900)   // el que sigue toma el foco solo: OK lo pone
+        org.junit.Assert.assertEquals(4, (nav.top as Screen.Player).episode)
     }
     private fun foto(n: String) { val v = rule.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); rule.runOnUiThread { v.draw(Canvas(b)) }; File(out, "$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
     private fun f(k: String) = if (k.isBlank()) "" else "file://$fotos/$k.jpg"
@@ -142,7 +145,7 @@ class PantallasTest {
         nav = Nav(); nav.section(Screen.Home)
         if (real) (1L..900L).first { Store.bannerSeed = it; laminas(Screen.Home, nav).mapNotNull { x -> x.t?.title }.let { l -> l.getOrNull(1) == "The Simple Life" && l[0].startsWith("iHeart") } }
        ; Intro.open = 1f; Intro.done = true
-        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { key(vuelta) { CompositionLocalProvider(LocalStage provides remember { StageCtl() }) { if (video && nav.top is Screen.Player) DemoPlayer(nav.top as Screen.Player, nav) else App(nav) {} } } } }
+        rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { key(vuelta) { CompositionLocalProvider(LocalStage provides remember { StageCtl() }) { if (video && nav.top is Screen.Player) key(nav.top) { DemoPlayer(nav.top as Screen.Player, nav) } else App(nav) {} } } } }
         tick(1200)
     }
 
@@ -266,7 +269,7 @@ class PantallasTest {
 @androidx.compose.runtime.Composable
 private fun DemoPlayer(s: Screen.Player, nav: Nav) {
     val t = Store.byId(s.titleId)!!; val se = t.seasons.firstOrNull { it.number == s.season }; val ep = se?.episodes?.firstOrNull { it.number == s.episode }
-    var pos by remember { mutableLongStateOf(612_000L) }; val dur = if (se == null) 7_860_000L else 1_330_000L
+    val dur = if (se == null) 7_860_000L else 1_330_000L; var pos by remember { mutableLongStateOf(if (s.restart) dur - 23_000L else 612_000L) }   // restart: acá, el final del capítulo
     var paused by remember { mutableStateOf(false) }; var bar by remember { mutableStateOf(true) }; var panel by remember { mutableIntStateOf(0) }
     var at by remember { mutableIntStateOf(0) }; var li by remember { mutableIntStateOf(0) }; var ec by remember { mutableIntStateOf((s.episode ?: 1) - 1) }; var jump by remember { mutableIntStateOf(0) }; var touch by remember { mutableIntStateOf(0) }
     var sub by remember { mutableIntStateOf(1) }; var frame by remember { mutableIntStateOf(1) }
@@ -295,9 +298,13 @@ private fun DemoPlayer(s: Screen.Player, nav: Nav) {
         androidx.compose.foundation.layout.Box(Modifier.size(1.dp).focusRequester(req).focusable())
         val sh = remember { se?.let { x -> Estante("e", "Temporada ${s.season}", Tipo.ANCHA, x.episodes.map { Carta("${it.number}", it.thumb.ifBlank { t.wide }, t, "${it.number}. ${it.title}", it.duration, sello = if (it.number == s.episode) "Estás viendo" else "") {} }) } }
         PlayerChrome(t, if (se != null) "T${s.season}:E${s.episode}. ${ep?.title}" else "", pos, dur, paused, bar || panel != 0, panel, botones, at, listas, li, sh, ec, jump, ep?.description ?: t.description)
-        val conBarra = bar && panel < 2
-        val corrido by androidx.compose.animation.core.animateFloatAsState(if (panel == 2) 1f else 0f, Pagina, label = "c")
-        if (sub > 0 && panel != 3 && !(paused && conBarra)) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationX = -corrido * 150.dp.toPx() }) { VodCaptions(if (sub == 1) "Hola, ¿cómo están?" else "Hi, how are you?", Store.subStyle, Store.subScaleTv, Store.subLift, if (conBarra) 172f / maxHeight.value else 0f) }
+        val conBarra = bar && panel < 2; val sigue = if (se != null) Store.nextAfter(t, s.season, s.episode) else null; val falta = sigue != null && dur - pos < 20_000
+        if (sigue != null) androidx.compose.animation.AnimatedVisibility(falta, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(340)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(420, easing = Suave)) { it / 14 }) {
+            val nr = remember { FocusRequester() }; LaunchedEffect(Unit) { bar = false; AutoFocusOnce(nr) }
+            Siguiente(t, sigue.second, dur - pos, false, nr, { if (bar) 1f else 0f }) { nav.replace(Screen.Player(s.titleId, s.url, sigue.first.number, sigue.second.number)) }
+        }
+        val corrido by androidx.compose.animation.core.animateFloatAsState(if (panel == 2 || falta) 1f else 0f, Pagina, label = "c")
+        if (sub > 0 && panel != 3 && !(paused && conBarra)) androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { translationX = -corrido * 150.dp.toPx() }) { VodCaptions(if (sub == 1) "Hola, ¿cómo están?" else "Hi, how are you?", Store.subStyle, Store.subScaleTv, Store.subLift, if (conBarra) SOBRE_CONTROLES / maxHeight.value else 0f) }
     }
 }
 
