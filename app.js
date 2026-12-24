@@ -7800,7 +7800,7 @@ function nLamina(x, cel = !nCompu()){
   const enc = cel || !foto ? '' : !(fr && +fr.ar > 0) ? ' der' : ` enc" style="--fx:${frN(fr.x, 50)};--fy:${frN(fr.y, 50)};--fz:${+fr.z || 1};--far:${+fr.ar}`;
   const dat = x.dia ? '' : n ? [n.que, n.fin && nT(`Termina a las ${n.fin}`)].filter(Boolean).join('. ') : [nT(b.eyebrow), t && nDatos(t)].filter(Boolean).join(', ');
   const vid = safeUrl((cel && (b.videoMobile || t?.previewVideoMobile)) || b.video || t?.previewVideo || '');
-  const bot = x.dia ? avBtn(t.id, true) : c ? `<button class="n-b" data-lvw-watch="${esc(c.id)}">${N_I.play}<span>${esc(b.cta || 'Ver canal')}</span></button>` : t ? nBotones(t, false, b.cta) : safeUrl(b.link) ? `<a class="n-b" href="${esc(b.link)}" target="_blank" rel="noopener"><span>${esc(b.cta || 'Ver más')}</span></a>` : '';
+  const bot = x.dia ? avBtn(t.id, true) || `<button class="n-b" data-open="${esc(t.id)}">Más información</button>` : c ? `<button class="n-b" data-lvw-watch="${esc(c.id)}">${N_I.play}<span>${esc(b.cta || 'Ver canal')}</span></button>` : t ? nBotones(t, false, b.cta) : safeUrl(b.link) ? `<a class="n-b" href="${esc(b.link)}" target="_blank" rel="noopener"><span>${esc(b.cta || 'Ver más')}</span></a>` : '';
   return `<article class="ba-l" role="group" aria-roledescription="banner" aria-label="${esc(tit)}"${vid ? ` data-video="${esc(vid)}"` : ''}><div class="ba-f"><img class="ba-i${enc}" alt="" draggable="false" decoding="async"></div>
     ${t || c ? `<button class="ba-t" tabindex="-1" aria-hidden="true" ${t ? `data-open="${esc(t.id)}"` : `data-lvw-watch="${esc(c.id)}"`}></button>` : ''}
     <div class="ba-c">${c ? '<span class="n-vivo">EN VIVO</span>' : ''}${logo ? `<img class="n-logo" alt="${esc(tit)}" data-nl="${esc(logo)}" data-k="${fr?.v === 2 ? +fr.ls || 1 : 1}">` : `<h1 class="n-tit"${fr?.v === 2 && +fr.ls !== 1 ? ` style="font-size:calc(clamp(40px,4.700vw,84px) * ${+fr.ls || 1})"` : ''}>${esc(tit)}</h1>`}${x.dia ? `<p class="ba-dia">${esc(x.dia)}</p>` : ''}${dat ? `<p class="n-datos">${esc(dat)}${t && !cel ? nBadges(t) : ''}</p>` : ''}${txt && (!cel || x.dia) ? `<p class="n-desc">${esc(txt)}</p>` : ''}<div class="n-bs">${bot}</div></div></article>`;
@@ -8009,13 +8009,14 @@ function gvSeccion(){
   const chans = lvWebChannels(), now = lvNowMs(), m0 = now - 12 * 60000, t0 = m0 - (m0 % (30 * 60000)), t1 = t0 + LVW_HOURS * 3600000, x = ms => (ms - t0) / 60000 * GV_PX, sel = chans.length ? lvxPick(chans, t0, t1, now) : null;
   const horas = []; for (let m = t0; m < t1; m += 30 * 60000) horas.push(`<span style="left:${x(m)}px">${clock(m)}</span>`); const it = sel?.z.b.it, t = it && byId(it.titleId);
   S.gvFoto = it ? [t ? nFoto(t) : '', lvEp(it)?.thumb || '', lvThumb(it) || '', sel.ch.guideImage || ''].filter(Boolean) : [];
-  return `<div class="gv">${chans.length ? lvxHero(sel, now) : ''}<div class="gv-h"><h2>Guía</h2><div><button class="np-b tx" data-lvx-now>Ahora</button><button class="np-b" data-lvx-go="-1" aria-label="Más temprano">${N_I.izq}</button><button class="np-b" data-lvx-go="1" aria-label="Más tarde">${N_I.der}</button></div></div>
-    ${chans.length ? `<div class="gv-r" data-lvw-scroll><div class="gv-in" data-lvw-in style="--tl:${LVW_HOURS * 60 * GV_PX}px;--nowx:${x(now)}px"><div class="gv-t"><span></span><div>${horas.join('')}</div></div>
+  if (!RAW.live && S.sb) return '<div class="gv"></div>'; if (!chans.length) return `<div class="gv"><div class="lock"><h1>En vivo</h1><p>${S.session || !S.sb ? 'Todavía no hay canales al aire.' : 'Entrá con tu cuenta para ver los canales.'}</p>${S.session || !S.sb ? '' : '<button class="btn btn-primary" data-auth="signup">Crear cuenta</button><button class="btn btn-line" data-auth="login">Ya tengo cuenta</button>'}</div></div>`;
+  return `<div class="gv">${lvxHero(sel, now)}<div class="gv-h"><h2>Guía</h2><div><button class="np-b tx" data-lvx-now>Ahora</button><button class="np-b" data-lvx-go="-1" aria-label="Más temprano">${N_I.izq}</button><button class="np-b" data-lvx-go="1" aria-label="Más tarde">${N_I.der}</button></div></div>
+    <div class="gv-r" data-lvw-scroll><div class="gv-in" data-lvw-in style="--tl:${LVW_HOURS * 60 * GV_PX}px;--nowx:${x(now)}px"><div class="gv-t"><span></span><div>${horas.join('')}</div></div>
       ${chans.map(ch => { const sc = lvWebSched(ch), bl = lvBlocksBetween(sc, ch, t0, t1), cur = lvCurBlock(bl, now).z;
         return `<div class="gv-f"><button class="gv-ch" data-lvw-watch="${esc(ch.id)}" aria-label="Ver ${esc(ch.name)}">${ch.logo ? `<img src="${esc(ch.logo)}" alt="">` : `<b>${esc(ch.name || '')}</b>`}</button><div class="gv-l">${lvxCells(bl, ch, t0, t1).map(z => { const live = now >= z.s && now < z.e, l = Math.max(0, x(z.s)), w = x(z.e) - l - 6; if (w < 8) return '';
           const on = sel && sel.ch.id === ch.id && sel.cell && sel.cell.s === z.s, q = lvxSub(z, now), g = z.items, i = z.b?.it || q.b.it, ti = !g && lvName(i) === ch.name && lvEp(i)?.title, sub = ti ? nTE(i.season, i.episode) : gvSub(i);
           return `<button class="gv-b${live ? ' now' : ''}${on ? ' sel' : ''}${w < 76 ? ' chico' : ''}" style="left:${l}px;width:${w}px" data-lvx-sel="${esc(ch.id)}|${z.s}" title="${esc(z.cont ? z.title : `${lvName(q.b.it)}, ${clock(z.s)} a ${clock(z.e)}`)}"><b>${esc(z.cont ? z.title : ti || lvName(q.b.it))}</b><span>${z.cont ? `Ahora: ${esc(lvName(q.b.it))}` : g ? `y ${g.length - 1} más` : esc(sub)}</span><small>${z.cont ? 'Las 24 horas' : live ? `Hasta las ${clock(z.e)}` : z === cur ? 'A continuación' : clock(z.s)}</small>${live && !z.cont ? nBarra({ pct: nTope((now - z.s) / (z.e - z.s) * 100, 1, 100) }) : ''}</button>`; }).join('')}</div></div>`; }).join('')}
-      <i class="gv-n"><em>${clock(now)}</em></i></div></div>` : '<p class="np-n">Todavía no hay canales al aire.</p>'}</div>`;
+      <i class="gv-n"><em>${clock(now)}</em></i></div></div></div>`;
 }
 function renderLiveGuideWeb(){ return `<main class="nf nv-p n-raiz"><div class="n-fondo" aria-hidden="true"></div>${gvSeccion()}</main>`; }
 function gvFondo(){ const f = app.querySelector('.nv-p .n-fondo'), l = S.gvFoto || []; if (!f || !l.length) return; const u = l[0]; nFondo(f, u, l); if (!nCompu()) Promise.resolve(nFoco(u)).then(p => nCorte(f, p)); }
@@ -8269,7 +8270,8 @@ async function checkOwner(){
   db.doc('site/live').onSnapshot(snap => {
     const first = !RAW.live; RAW.live = snap.exists ? snap.data() : { ads: [], channels: [] }; S.live = LC(RAW.live);
     // los banners de canales aparecen cuando llegan los canales
-    if (first && S.route === 'home' && S.loaded.t && S.banners.some(b => b.active !== false && b.channelId)){ const y = window.scrollY; render(); window.scrollTo(0, y); }
+    if (S.route === 'en-vivo' && !liveRoot) lvxRefresh();
+    if (first && S.route === 'home' && S.loaded.t && lvWebChannels().length){ const y = window.scrollY; render(); window.scrollTo(0, y); }
     if (S.route === 'admin' && S.owner && S.adminTab === 'banners' && first) rerenderPanel();
     // con un canal abierto en el editor no se toca nada (se trabaja sobre el borrador hasta "Guardar")
     if (S.route === 'admin' && S.owner && S.adminTab === 'canales' && !S.lvEd) rerenderPanel();
