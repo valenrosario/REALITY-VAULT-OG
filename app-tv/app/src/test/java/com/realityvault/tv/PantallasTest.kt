@@ -82,9 +82,11 @@ class PantallasTest {
         press('R', 330); press('R', 330); press('R', 900); press('B', 1300); press('U', 700); press('R', 400); press('O', 1700); press('D', 900); press('R', 900)
     }
     @Test fun videoVivo() = grabar("envivo") { nav.section(Screen.Live); roll(1500); press('R', 1300); press('R', 1300); press('L', 1000) }
-    @Test fun video2() = grabar("ficha") {
+    /** Un recorrido entero: banners, menú, filas, una ficha con sus capítulos y volver. */
+    @Test fun video2() = grabar("recorrido") {
         Assume.assumeTrue(real)
-        roll(600); press('R', 1300); press('D', 700); press('D', 500); press('R', 500); press('O', 2000); press('R', 500); press('L', 500); press('D', 1300); press('R', 450); press('R', 900); press('D', 1000); press('U', 600); press('U', 600); press('R', 1200); press('U', 600); press('R', 1200); press('D', 900); press('R', 600); press('B', 1100); press('B', 1300)
+        roll(1300); press('R', 1700); press('R', 1300); press('D', 1000); press('R', 500); press('D', 800); press('R', 450); press('R', 800); press('O', 2000); press('R', 450); press('L', 450); press('D', 1300); press('R', 700); press('U', 500); press('R', 1100); press('B', 900); press('B', 900)
+        press('D', 700); press('D', 1000); press('R', 800); press('R', 800); press('B', 1300)
     }
     private fun f(k: String) = if (k.isBlank()) "" else "file://$fotos/$k.jpg"
 
