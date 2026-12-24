@@ -7111,8 +7111,8 @@ function onRoute(){
   render(); window.scrollTo(0,0);
 }
 function navigate(path){
-  if (path === '/') ESC.r = -1;
-  if (path === location.pathname && !location.hash) { window.scrollTo(0,0); if (S.route === 'home') escIr(-1); return; }
+  if (path === '/') escInicio();
+  if (path === location.pathname && !location.hash) { window.scrollTo(0,0); return; }
   history.pushState(null, '', path); onRoute();
 }
 document.addEventListener('click', e => {
@@ -7660,7 +7660,7 @@ async function nFondo(caja, foto, otras = []){
   if (!caja.isConnected || caja.dataset.u !== foto) return;
   nTintes.set(foto, c); l.style.setProperty('--tinte', c); l.appendChild(im); caja.appendChild(l); pinta(c);
   requestAnimationFrame(() => requestAnimationFrame(() => l.classList.add('on')));
-  setTimeout(() => { while (l.previousElementSibling) l.previousElementSibling.remove(); }, 1100);
+  const limpia = () => { while (l.previousElementSibling) l.previousElementSibling.remove(); }; l.addEventListener('transitionend', e => { if (e.target === l) limpia(); }); setTimeout(limpia, 1100);   // apenas tapa a los de abajo, se van
 }
 
 /* --- vidrio: en Chrome y Edge el borde dobla lo que pasa por detrás; en los demás queda esmerilado --- */
@@ -7867,28 +7867,60 @@ function banTic(){
 })();
 
 /* ---------- inicio en la compu: los banners y, al bajar, el Escenario (la pantalla entera es lo que tenés señalado, como en la tele) ---------- */
-const ESC = { r: -1, c: {}, x: {}, t: 0, filas: [], ban: false };
+const ESC = { r: -1, c: {}, x: {}, t: 0, filas: [], F: [], a: null, m: null, ban: false };
 function renderEscenario(){
   BAN.l = conBanners() ? nLaminas() : []; ESC.ban = BAN.l.length > 0; ESC.filas = nFilas(); const n = ESC.filas.length; ESC.r = nTope(ESC.r, ESC.ban ? -1 : 0, n);
   return `<div class="esc n-raiz${ESC.r < 0 ? ' en-ban' : ''}"><div class="n-fondo" aria-hidden="true"></div><div class="esc-copia"></div>${ESC.ban ? nBanners(BAN.l) : ''}
-    <div class="esc-filas" style="--n:${n}">${ESC.filas.map((f, r) => `<section class="esc-fila" data-r="${r}"><h2>${esc(f.n)}</h2><div class="esc-riel">${f.l.slice(0, 24).map((t, c) => {
-      if (f.canales){ const n = nCanal(t); return `<button class="esc-c" data-c="${c}" data-lvw-watch="${esc(t.id)}" aria-label="${esc(t.name)}"><img class="n-im" src="${esc(n.foto)}" alt="" draggable="false"><span class="n-vivo">EN VIVO</span><span class="n-vel"></span><b class="n-nch">${esc(t.name)}</b>${nBarra({ pct: n.pct })}</button>`; }
-      return `<button class="esc-c" data-c="${c}" data-open="${esc(t.id)}" aria-label="${esc(t.title)}">${nMini(t)}${isSoon(t) ? '<span class="n-pro">Próximamente</span>' : ''}${f.k === 'cont' ? nBarra(nQueda(t)) : ''}</button>`; }).join('')}</div>
+    <div class="esc-filas" style="--n:${n}">${ESC.filas.map((f, r) => `<section class="esc-fila" data-r="${r}"><h2>${esc(f.n)}</h2><div class="esc-riel">${f.l.map((t, c) => {
+      if (f.canales){ const n = nCanal(t); return `<button class="esc-c" data-c="${c}" data-lvw-watch="${esc(t.id)}" aria-label="${esc(t.name)}"><span class="esc-v"><img class="n-im" src="${esc(n.foto)}" alt="" draggable="false"><span class="n-vivo">EN VIVO</span><span class="n-vel"></span><b class="n-nch">${esc(t.name)}</b>${nBarra({ pct: n.pct })}</span></button>`; }
+      return `<button class="esc-c" data-c="${c}" data-open="${esc(t.id)}" aria-label="${esc(t.title)}"><span class="esc-v">${nMini(t)}${isSoon(t) ? '<span class="n-pro">Próximamente</span>' : ''}${f.k === 'cont' ? nBarra(nQueda(t)) : ''}</span></button>`; }).join('')}</div>
       <button class="esc-fl l" data-esc-x="-1" tabindex="-1" aria-label="Anteriores">${N_I.izq}</button><button class="esc-fl r" data-esc-x="1" tabindex="-1" aria-label="Siguientes">${N_I.der}</button></section>`).join('')}<section class="esc-pie">${nApps()}${renderFooter()}</section></div></div>`;
 }
-function escMide(){ const e = app.querySelector('.esc'), c = e.querySelector('.esc-c:not(.on)'); return { w: c ? c.offsetWidth : 222, g: 14, W: e.clientWidth, lado: parseFloat(getComputedStyle(e.querySelector('.esc-riel')).paddingLeft) || 60 }; }
-/** A la fila r (-1: los banners; la última: el pie) y, si se dice, a la tarjeta c. */
-function escIr(r, c, como){
-  const root = app.querySelector('.esc'); if (!root) return; const F = [...root.querySelectorAll('.esc-fila')], n = F.length, q = ESC.r = nTope(r, ESC.ban ? -1 : 0, n);
-  root.classList.toggle('en-ban', q < 0); root.classList.toggle('en-pie', q === n); root.querySelector('.esc-filas').style.setProperty('--r', Math.max(0, q)); if (BAN.el) BAN.el.inert = q >= 0; root.querySelector('.esc-pie').inert = q !== n;
-  F.forEach((x, j) => { x.classList.toggle('esc-a', j === q); x.classList.toggle('pas', j < q); }); clearTimeout(ESC.t); if (q < 0){ banTinte(); return; } if (q === n) return;
-  const f = F[q], cs = [...f.querySelectorAll('.esc-c')], k = ESC.filas[q].k, i = nTope(c ?? ESC.c[k] ?? 0, 0, cs.length - 1); ESC.c[k] = i; cs.forEach((x, j) => x.classList.toggle('on', j === i));
-  if (como !== 'mouse') escRiel(f, k, i);            // con las flechas la elegida va siempre a la izquierda; con el mouse la fila no se mueve
-  ESC.t = setTimeout(() => escMostrar(ESC.filas[q], ESC.filas[q].l[i]), como === 'mouse' ? 110 : 40);
+/** Medidas: w y h, la tarjeta común; W y H, la elegida; p, de una a la siguiente; d, lo que crece; ve, el ancho donde entran enteras. */
+function escMide(){
+  const e = app.querySelector('.esc'), c = e.querySelector('.esc-c'), W = c ? parseFloat(getComputedStyle(c).width) : 320, H = W * .5625, w = W / 1.44, r = e.querySelector('.esc-riel');
+  ESC.m = { W, H, w, h: H / 1.44, p: w + 14, d: W - w, ve: r ? r.offsetWidth : innerWidth - 160 };
 }
-function escRiel(f, k, i){
-  const m = escMide(), n = f.querySelectorAll('.esc-c').length, paso = m.w + m.g, max = Math.max(0, n * paso + m.w * .44 + m.lado * 2 - m.W);
-  ESC.x[k] = nTope(i * paso, 0, max); f.querySelector('.esc-riel').style.transform = `translate3d(${-ESC.x[k]}px,0,0)`; f.classList.toggle('hay-i', ESC.x[k] > 4); f.classList.toggle('hay-d', ESC.x[k] < max - 4);
+const escDonde = el => { const m = new DOMMatrixReadOnly(getComputedStyle(el).transform); return [m.m41, m.m42, m.m11]; }, escDibujo = ([x, y, s]) => `translate3d(${x}px,${y}px,0) scale(${s})`;
+/**
+ * Lleva cada elemento a su lugar ([x, y, escala]) desde donde esté ahora, aunque venga moviéndose. Salen todos juntos y con la misma
+ * curva, así la separación entre tarjetas no cambia nunca. Se mueve solo el dibujo: cambiar el ancho y el alto de verdad las hacía temblar.
+ */
+function escMueve(l, quieto){
+  const otro = (el, a) => !el._t || el._t.some((v, i) => v !== a[i]); if (!l.some(([el, a]) => otro(el, a) || (quieto && el._a))) return; quieto = quieto || nCalmo.matches;
+  l.filter(([el, a]) => el._a || otro(el, a)).map(([el, a]) => [el, a, quieto || !el._t ? null : el._a ? escDonde(el) : el._t]).forEach(([el, a, de]) => {
+    el._a?.cancel(); el._a = null; el._t = a; el.style.transform = escDibujo(a); if (!de) return;
+    const an = el._a = el.animate([{ transform: escDibujo(de) }, { transform: escDibujo(a) }], { duration: 460, easing: 'cubic-bezier(.22,.8,.2,1)' }); an.onfinish = () => { if (el._a === an) el._a = null; };
+  });
+}
+/** Acomoda las tarjetas de una fila: la elegida abierta y las que siguen corridas. Las que están lejos de la pantalla van directo. */
+function escPone(F, quieto){
+  const m = ESC.m, act = F === ESC.a, on = act ? F.on : -1, cerca = [], lejos = [];
+  F.cs.forEach((c, j) => { const x = Math.round(j * m.p + (on >= 0 && j > on ? m.d : 0)); (Math.abs(x - F.x - m.ve / 2) < m.ve + m.W ? cerca : lejos).push([c, [x, act ? 0 : Math.round(m.h - m.H), j === on ? 1 : m.w / m.W]]); });
+  escMueve(lejos, true); escMueve(cerca, quieto);
+  if (act) for (let j = Math.max(0, Math.floor(F.x / m.p) - 1); j < Math.min(F.n, (F.x + m.ve * 2.2) / m.p); j++) if (!F.cs[j]._ya){ F.cs[j]._ya = true; F.cs[j].querySelectorAll('img').forEach(i => { i.loading = 'eager'; }); }   // las de la pantalla que sigue se van bajando
+}
+/** Corre la fila hasta x, sin pasarse de las puntas. */
+function escCorre(F, x, quieto){
+  const m = ESC.m, max = F.max = Math.max(0, Math.round(F.n * m.p - 14 + m.d - m.ve)); F.x = nTope(Math.round(x), 0, max); ESC.x[F.k] = F.x / m.p;   // se guarda en tarjetas: si cambia el tamaño de la ventana, queda en la misma
+  escMueve([[F.riel, [-F.x, 0, 1]]], quieto); F.el.classList.toggle('hay-i', F.x > 2); F.el.classList.toggle('hay-d', F.x < max - 2);
+}
+/** A la fila r (-1: los banners; la última: el pie) y, si se dice, a la tarjeta c. La fila se corre lo justo para que la elegida se vea entera, o hasta x. */
+function escIr(r, c, como, x){
+  const root = app.querySelector('.esc'); if (!root) return; const n = ESC.F.length, q = ESC.r = nTope(r, ESC.ban ? -1 : 0, n), quieto = como === 'ya', deja = ESC.a, F = ESC.a = ESC.F[q] || null, m = ESC.m;
+  root.classList.toggle('en-ban', q < 0); root.classList.toggle('en-pie', q === n); root.querySelector('.esc-filas').style.setProperty('--r', Math.max(0, q)); if (BAN.el) BAN.el.inert = q >= 0; root.querySelector('.esc-pie').inert = q !== n;
+  ESC.F.forEach((f, j) => { f.el.classList.toggle('esc-a', j === q); f.el.classList.toggle('pas', j < q); }); if (deja && deja !== F) escPone(deja, quieto); clearTimeout(ESC.t); if (q < 0){ banTinte(); return; } if (!F) return;
+  const i = nTope(c ?? F.on, 0, F.n - 1); F.cs[F.on]?.classList.remove('on'); F.cs[i].classList.add('on'); F.on = ESC.c[F.k] = i;
+  if (x == null){ const a = i * m.p; x = Math.min(Math.max(F.x, a + m.W - m.ve), a); } escCorre(F, x, quieto); escPone(F, quieto);
+  ESC.t = setTimeout(() => escMostrar(ESC.filas[q], ESC.filas[q].l[i]), como === 'mouse' ? 170 : 40);   // al pasar rápido el fondo espera a que te quedes en una
+}
+/** Al volver a Inicio desde el menú: los banners, y cada fila desde su primer título. */
+function escInicio(){ const act = ESC.a; ESC.c = {}; ESC.x = {}; ESC.r = -1; if (S.route !== 'home') return; ESC.F.forEach(F => { F.cs[F.on]?.classList.remove('on'); F.on = 0; escCorre(F, 0, F !== act); escPone(F, F !== act); }); escIr(-1); }
+/** Una pantalla para el costado: la primera que quedó cortada pasa a ser la primera entera, así no se saltea ninguna. */
+function escPagina(d){
+  const F = ESC.a, m = ESC.m; if (!F) return; const izq = j => j * m.p + (j > F.on ? m.d : 0) - F.x, der = j => izq(j) + (j === F.on ? m.W : m.w); let j;
+  if (d > 0){ j = F.cs.findIndex((_, k) => der(k) > m.ve + 2); if (j < 0) j = F.n - 1; } else { const a = F.cs.findIndex((_, k) => izq(k) > -2); j = Math.max(0, (a < 0 ? F.n : a) - Math.max(1, Math.floor((m.ve - m.d + 14) / m.p))); }
+  escIr(ESC.r, j, '', j * m.p);
 }
 function escMostrar(f, x){
   const root = app.querySelector('.esc'); if (!root || !x || ESC.r < 0) return; const cop = root.querySelector('.esc-copia'), can = f.canales, id = (can ? 'c' : 't') + x.id, n = can ? nCanal(x) : null, q = can ? null : nQueda(x);
@@ -7898,23 +7930,31 @@ function escMostrar(f, x){
   cop.classList.add('sale'); clearTimeout(ESC.cp); ESC.cp = setTimeout(() => { cop.innerHTML = `<div class="esc-in">${html}</div>`; nLogos(cop); cop.classList.remove('sale'); }, cop.firstChild ? 130 : 0);
 }
 function escArranca(){
-  const root = app.querySelector('.esc'); document.documentElement.classList.toggle('n-quieta', !!root); if (!root) return; root.classList.add('ya');
-  root.querySelectorAll('.esc-fila').forEach((f, r) => escRiel(f, ESC.filas[r].k, ESC.c[ESC.filas[r].k] || 0)); escIr(ESC.r); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('ya')));
+  const root = app.querySelector('.esc'); document.documentElement.classList.toggle('n-quieta', !!root); ESC.F = []; ESC.a = null; if (!root) return; root.classList.add('ya'); escMide();
+  ESC.F = [...root.querySelectorAll('.esc-fila')].map((el, r) => { const k = ESC.filas[r].k, cs = [...el.querySelectorAll('.esc-c')], F = { el, k, cs, n: cs.length, riel: el.querySelector('.esc-riel'), on: nTope(ESC.c[k] || 0, 0, cs.length - 1) }; escCorre(F, (ESC.x[k] || 0) * ESC.m.p, true); escPone(F, true); return F; });
+  escIr(ESC.r, null, 'ya'); requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('ya')));
 }
 (function escMandos(){
-  let mx = -1, my = -1, ac = 0, traba = 0, tq = null; const hay = () => app.querySelector('.esc') && !S.playerOpen && !pfG, corre = d => ESC.r < 0 ? banIr(0, d, .75) : ESC.r < ESC.filas.length && escIr(ESC.r, (ESC.c[ESC.filas[ESC.r].k] || 0) + d);
-  document.addEventListener('mousemove', e => { if (e.clientX === mx && e.clientY === my) return; mx = e.clientX; my = e.clientY; const c = e.target.closest?.('.esc-a .esc-c'); if (c && !c.classList.contains('on')) escIr(ESC.r, +c.dataset.c, 'mouse'); });
+  let mx = -1, my = -1, ac = 0, traba = 0, tq = null, tm = 0, tc = -1; const hay = () => app.querySelector('.esc') && !S.playerOpen && !pfG, corre = d => ESC.r < 0 ? banIr(0, d, .75) : ESC.a && escIr(ESC.r, ESC.a.on + d);
+  document.addEventListener('mousemove', e => { if (e.clientX === mx && e.clientY === my) return; mx = e.clientX; my = e.clientY; const c = e.target.closest?.('.esc-a .esc-c'), F = ESC.a, m = ESC.m; if (!c || !F){ clearTimeout(tm); tm = 0; return; } const i = +c.dataset.c; if (i === F.on || (tm && tc === i)) return; clearTimeout(tm); tm = 0; const l = i * m.p + (i > F.on ? m.d : 0) - F.x;
+    // una que asoma cortada corre la fila: solo si el mouse se queda, no si va de paso a la flecha
+    if (l < -2 || l + m.w > m.ve + 2){ tc = i; tm = setTimeout(() => { tm = 0; if (F === ESC.a && document.elementFromPoint(mx, my)?.closest('.esc-c') === c) escIr(ESC.r, i, 'mouse'); }, 160); } else escIr(ESC.r, i, 'mouse'); });
   app.addEventListener('focusin', e => { const c = e.target.closest('.esc-c'); if (c && c.matches(':focus-visible')) escIr(+c.closest('.esc-fila').dataset.r, +c.dataset.c); });
   // tocar una fila que asoma la trae; recién ahí se abre lo que tiene
   app.addEventListener('click', e => { const c = e.target.closest('.esc-fila:not(.esc-a)'); if (!c) return; e.preventDefault(); e.stopPropagation(); const t = e.target.closest('.esc-c'); escIr(+c.dataset.r, t ? +t.dataset.c : null, t ? 'mouse' : ''); }, true);
+  // deslizar para el costado: la fila acompaña a los dedos y, al frenar, queda elegida la que está abajo del mouse
+  const D = { F: null, x: 0, meta: 0, raf: 0, t: 0, fin: 0, hasta: 0 }, desliza = now => {
+    const F = D.F; if (F !== ESC.a || !F.el.isConnected){ D.raf = 0; return; } D.x += (D.meta - D.x) * (1 - Math.exp(-Math.min(50, now - D.t) / 45)); D.t = now; const ya = Math.abs(D.meta - D.x) < .5; escCorre(F, ya ? D.meta : D.x, true); D.raf = ya ? 0 : requestAnimationFrame(desliza);
+  }, frena = () => { const F = ESC.a, m = ESC.m; if (!F || F !== D.F) return; if (D.raf){ D.fin = setTimeout(frena, 60); return; } const c = document.elementFromPoint(mx, my)?.closest('.esc-a .esc-c'), i = F.on * m.p - F.x; if (c) escIr(ESC.r, +c.dataset.c, 'mouse'); else if (i < -2 || i + m.W > m.ve + 2) escIr(ESC.r, Math.ceil((F.x - 2) / m.p), 'mouse'); };
   document.addEventListener('wheel', e => {
-    if (!hay() || e.ctrlKey || e.target.closest?.('.acc-menu,.overlay,.trailer-pop')) return; e.preventDefault(); const now = performance.now(), lado = Math.abs(e.deltaX) > Math.abs(e.deltaY), v = lado ? e.deltaX : e.deltaY;
-    if (now < traba){ if (Math.abs(v) > 4) traba = Math.max(traba, now + 90); return; } ac += v; if (Math.abs(ac) < (lado ? 60 : 40)) return;
-    lado ? corre(Math.sign(ac)) : escIr(ESC.r + Math.sign(ac)); ac = 0; traba = now + (lado && ESC.r >= 0 ? 140 : 430);
+    if (!hay() || e.ctrlKey || e.target.closest?.('.acc-menu,.overlay,.trailer-pop')) return; e.preventDefault(); const now = performance.now(), lado = Math.abs(e.deltaX) > Math.abs(e.deltaY), v = lado ? e.deltaX : e.deltaY, F = ESC.a;
+    if (lado && F){ if (!D.raf || D.F !== F){ D.F = F; D.x = D.meta = -escDonde(F.riel)[0]; D.t = now; D.raf = requestAnimationFrame(desliza); } D.meta = nTope(D.meta + v * (e.deltaMode ? 40 : 1), 0, F.max); D.hasta = now + 160; ac = 0; clearTimeout(D.fin); D.fin = setTimeout(frena, 160); return; }
+    if (now < D.hasta) return; if (now < traba){ if (Math.abs(v) > 4) traba = Math.max(traba, now + 90); return; } ac += v; if (Math.abs(ac) < (lado ? 60 : 40)) return;
+    lado ? corre(Math.sign(ac)) : escIr(ESC.r + Math.sign(ac)); ac = 0; traba = now + 430;
   }, { passive: false });
   document.addEventListener('touchstart', e => { const t = e.touches[0]; tq = app.querySelector('.esc') && e.target.closest?.('.esc') ? [t.clientX, t.clientY] : null; }, { passive: true });
-  document.addEventListener('touchend', e => { if (!tq) return; const t = e.changedTouches[0], dx = t.clientX - tq[0], dy = t.clientY - tq[1]; tq = null; if (Math.max(Math.abs(dx), Math.abs(dy)) < 45) return; if (Math.abs(dy) > Math.abs(dx)) escIr(ESC.r - Math.sign(dy)); else if (ESC.r >= 0) corre(-Math.sign(dx) * 2); });
-  app.addEventListener('click', e => { const b = e.target.closest('[data-esc-x]'); if (!b) return; const k = ESC.filas[ESC.r].k, m = escMide(), ve = Math.max(1, Math.floor((m.W - m.lado * 2) / (m.w + m.g)) - 1); escIr(ESC.r, nTope((ESC.c[k] || 0) + +b.dataset.escX * ve, 0, ESC.filas[ESC.r].l.length - 1)); });
+  document.addEventListener('touchend', e => { if (!tq) return; const t = e.changedTouches[0], dx = t.clientX - tq[0], dy = t.clientY - tq[1]; tq = null; if (Math.max(Math.abs(dx), Math.abs(dy)) < 45) return; if (Math.abs(dy) > Math.abs(dx)) escIr(ESC.r - Math.sign(dy)); else if (ESC.r >= 0) escPagina(-Math.sign(dx)); });
+  app.addEventListener('click', e => { const b = e.target.closest('[data-esc-x]'); if (b) escPagina(+b.dataset.escX); });
   document.addEventListener('keydown', e => { if (!hay() || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){ e.preventDefault(); corre(e.key === 'ArrowRight' ? 1 : -1); } else if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown'].includes(e.key)){ e.preventDefault(); escIr(ESC.r + (/Down/.test(e.key) ? 1 : -1)); } else if (e.key === 'Home') escIr(-1);
     else if (e.key === 'Enter' && e.target === document.body) (ESC.r < 0 ? BAN.s[BAN.i]?.querySelector('.n-b') : app.querySelector('.esc-a .esc-c.on'))?.click(); });

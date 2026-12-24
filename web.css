@@ -51,16 +51,19 @@ html.n-quieta,html.n-quieta body{overflow:hidden;height:100%}
 .n-nch{position:absolute;left:8%;right:8%;bottom:9%;font:700 clamp(14px,1.25vw,20px)/1.1 var(--display);color:#fff;text-align:left}
 .n-pro{position:absolute;left:8px;top:8px;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,.7);color:#fff;font:600 11.5px/1.2 var(--sans)}
 .n-vivo{display:inline-block;align-self:flex-start;padding:5px 9px;border-radius:6px;background:#ff2e93;color:#fff;font:700 12.5px/1 var(--sans)}
-.esc-c .n-vivo,.nr-c .n-vivo{position:absolute;left:8px;top:8px;font-size:11.5px;padding:4px 7px}
+.nr-c .n-vivo{position:absolute;left:8px;top:8px;font-size:11.5px;padding:4px 7px}
 .n-pb{position:absolute;left:10px;right:10px;bottom:9px;height:4px;border-radius:9px;background:rgba(255,255,255,.34);overflow:hidden}
 .n-pb i{display:block;height:100%;border-radius:9px;background:#fff}
 
 /* fondo: la foto a la derecha y arriba, fundida con un color que sale de la misma foto */
 .n-raiz{position:relative;isolation:isolate;background:var(--tinte);transition:background-color .8s}
 .n-fondo{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
-.n-f{position:absolute;inset:0;background:var(--tinte);opacity:0;transition:opacity .75s ease}
+.n-f{--fw:max(84vw,calc(82vh * 1.7778));position:absolute;inset:0;background:var(--tinte);opacity:0;transition:opacity .75s ease}
 .n-f.on{opacity:1}
-.n-f img{position:absolute;right:0;top:0;width:max(84vw,calc(82vh * 1.7778));aspect-ratio:16/9;object-fit:cover;object-position:50% 22%;-webkit-mask-image:linear-gradient(90deg,transparent 2%,rgba(0,0,0,.24) 20%,rgba(0,0,0,.8) 40%,#000 54%),linear-gradient(0deg,transparent 0,rgba(0,0,0,.5) 24%,#000 52%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent 2%,rgba(0,0,0,.24) 20%,rgba(0,0,0,.8) 40%,#000 54%),linear-gradient(0deg,transparent 0,rgba(0,0,0,.5) 24%,#000 52%);mask-composite:intersect}
+.n-f img{position:absolute;right:0;top:0;width:var(--fw);aspect-ratio:16/9;object-fit:cover;object-position:50% 22%}
+/* la foto se funde con el color tapándola con el mismo color (se ve igual que con una máscara y le cuesta mucho menos a la placa de video) */
+/* sobresale 2px: si no, en pantallas con zoom asoma el borde de la foto como una línea */
+.n-f::after{content:"";position:absolute;right:0;top:0;width:calc(var(--fw) + 2px);height:calc(var(--fw) * .5625 + 2px);background:linear-gradient(0deg,var(--tinte) 0,color-mix(in srgb,var(--tinte) 50%,transparent) 24%,transparent 52%),linear-gradient(90deg,var(--tinte) 2%,color-mix(in srgb,var(--tinte) 76%,transparent) 20%,color-mix(in srgb,var(--tinte) 20%,transparent) 40%,transparent 54%)}
 .n-fondo::after{content:"";position:absolute;inset:0 0 auto;height:150px;background:linear-gradient(rgba(0,0,0,.42),transparent)}
 
 /* el Escenario */
@@ -85,16 +88,25 @@ html.n-quieta,html.n-quieta body{overflow:hidden;height:100%}
 .esc-fila.esc-a{opacity:1}
 .esc-fila.pas{opacity:0;pointer-events:none;transition-duration:.13s}
 .esc-fila h2{margin:0;padding:0 var(--lado);height:40px;font:600 clamp(19px,1.15vw,26px)/26px var(--sans);color:#fff}
-.esc-riel{display:flex;gap:14px;padding:0 var(--lado);height:var(--gh);transition:transform .6s var(--sua);will-change:transform}
-.esc-c{position:relative;flex:none;width:var(--cw);height:var(--ch);padding:0;border:0;border-radius:11px;background:#1a1a1f;overflow:hidden;cursor:pointer;transition:width .46s var(--sua),height .46s var(--sua),transform .46s var(--sua),box-shadow .2s}
-.esc-fila.esc-a .esc-c{transform:translate3d(0,calc(var(--gh) - var(--ch)),0)}
-.esc-fila.esc-a .esc-c.on{width:var(--gw);height:var(--gh);transform:none;box-shadow:0 0 0 3px var(--tinte),0 0 0 6px #fff;border-radius:13px}
+.esc-riel{position:relative;margin:0 var(--lado);height:var(--gh);will-change:transform}
+/* todas miden lo mismo (el tamaño de la elegida) y el resto se dibuja achicado: lo pone escMueve */
+.esc-c{position:absolute;left:0;bottom:0;width:var(--gw);height:var(--gh);padding:0;border:0;background:none;color:inherit;cursor:pointer;transform-origin:0 100%}
+.esc-a .esc-c{will-change:transform}
+.esc-v{position:absolute;inset:0;border-radius:15px;overflow:hidden;background:#1a1a1f}
+.esc-c::after{content:"";position:absolute;inset:0;border-radius:15px;box-shadow:0 0 0 3px var(--tinte),0 0 0 6px #fff;opacity:0;transition:opacity .2s;pointer-events:none}
+.esc-a .esc-c.on::after{opacity:1}
+.esc-v .n-vivo,.esc-v .n-pro{position:absolute;left:12px;top:12px;padding:6px 10px;border-radius:9px;font-size:16.5px}
+.esc-v .n-pb{left:14px;right:14px;bottom:13px;height:6px}
+.esc-v .n-nch{font-size:clamp(20px,1.8vw,29px)}
+.nv .esc-v .n-nch:has(+.n-pb){bottom:30px}
+.esc-v .n-sin{font-size:clamp(26px,2.9vw,48px)}
 .esc-c:focus-visible{outline:0}
 .esc-fl{position:absolute;top:calc(40px + var(--gh) - var(--ch));height:var(--ch);width:calc(var(--lado) - 14px);border:0;background:none;color:#fff;display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .2s}
 .esc-fl svg{width:34px;height:34px}
 .esc-fl.l{left:0}.esc-fl.r{right:0}
 .esc-fila.esc-a.hay-i .esc-fl.l,.esc-fila.esc-a.hay-d .esc-fl.r{opacity:.75}
-.esc-fila.esc-a .esc-fl:hover{opacity:1!important}
+.esc-fila.esc-a.hay-i .esc-fl.l:hover,.esc-fila.esc-a.hay-d .esc-fl.r:hover{opacity:1}
+.esc-fila:not(.hay-i) .esc-fl.l,.esc-fila:not(.hay-d) .esc-fl.r{pointer-events:none}
 .esc-fila:not(.esc-a) .esc-fl{pointer-events:none}
 
 /* ficha */
@@ -251,6 +263,7 @@ body.nv.r-title{background:#000}
   /* ficha */
   .nf{padding-bottom:30px}
   .nf .n-fondo{height:510px}
+  .nf .n-f::after{display:none}
   .nf .n-f img{width:100%;height:100%;aspect-ratio:auto;object-position:var(--fo,50%) 0;-webkit-mask-image:linear-gradient(0deg,transparent 2%,#000 62%);mask-image:linear-gradient(0deg,transparent 2%,#000 62%)}
   .nf-arr{min-height:0;padding:270px var(--lado) 14px}
   .nf-copia{align-items:center;gap:13px}
