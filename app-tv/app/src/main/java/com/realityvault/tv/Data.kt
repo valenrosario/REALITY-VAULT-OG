@@ -105,8 +105,20 @@ data class Banner(
     val id: String, val titleId: String, val image: String, val headline: String,
     val text: String, val active: Boolean, val order: Int, val imageMobile: String = "",
     /** Banner de un canal en vivo (en vez de un título). */
-    val channelId: String = ""
+    val channelId: String = "",
+    /** Cómo se encuadró la foto en el panel. */
+    val frame: Marco? = null,
+    val logo: String = "", val logoOff: Boolean = false, val video: String = ""
 )
+
+/** Encuadre de una foto: posición (0 a 100), zoom y proporción de la foto. [logo]: tamaño del logo elegido en el editor nuevo. */
+data class Marco(val x: Float, val y: Float, val z: Float, val ar: Float, val logo: Float = 1f)
+private fun marcoDe(o: JSONObject?): Marco? {
+    val ar = o?.optDouble("ar", 0.0)?.toFloat() ?: return null
+    if (!(ar > 0f)) return null
+    fun n(k: String, d: Double) = o.optDouble(k, d).let { if (it.isNaN()) d else it }.toFloat()
+    return Marco(n("x", 50.0), n("y", 50.0), n("z", 1.0).coerceIn(1f, 5f), ar, if (o.optInt("v") == 2) n("ls", 1.0).coerceIn(.4f, 2.2f) else 1f)
+}
 
 data class FeatItem(val titleId: String, val label: String, val image: String)
 data class FeatRow(val id: String, val title: String, val items: List<FeatItem>)
@@ -454,7 +466,7 @@ object Store {
         banners = (0 until bs.length()).mapNotNull { k ->
             val d = bs.optJSONObject(k)?.optJSONObject("data") ?: return@mapNotNull null
             Banner(d.s("id").ifBlank { bs.optJSONObject(k)?.s("id") ?: "" }, d.s("titleId"), d.s("image"), d.s("headline"), d.s("text"),
-                d.opt("active") != false, d.i("order"), d.s("imageMobile"), d.s("channelId"))
+                d.opt("active") != false, d.i("order"), d.s("imageMobile"), d.s("channelId"), marcoDe(d.optJSONObject("frame")), d.s("logo").trim(), d.optBoolean("logoOff"), d.s("video").trim())
         }.filter { it.active }.sortedBy { it.order }
         val site = j.optJSONArray("site") ?: JSONArray()
         var rows = emptyList<FeatRow>()
