@@ -78,21 +78,13 @@ class PantallasTest {
     @Test fun videoIntro() = grabar("intro", true) { roll(200); roll(2300); press('R', 1200) }
     @Test fun video1() = grabar("inicio") {
         Assume.assumeTrue(real)
-        roll(900); press('R', 1300); press('R', 420); press('R', 420); press('R', 1300)
-        press('D', 1200); press('R', 1000); press('D', 1100); press('R', 500); press('R', 1100); press('D', 1000)
-        press('U', 400); press('U', 400); press('U', 900); repeat(4) { press('L', 200) }; roll(400); press('L', 1000); press('U', 900); press('O', 1300)
-        // buscar: p, a, r, i, s
-        fun to(from: Int, dest: Int) = repeat(kotlin.math.abs(dest - from)) { press(if (dest > from) 'R' else 'L', 60) }
-        val abc = "abcdefghijklmnñopqrstuvwxyz"; var at = 0
-        for (c in "paris") { to(at, abc.indexOf(c)); at = abc.indexOf(c); roll(120); press('O', 420) }
-        roll(700); press('D', 900); press('R', 900); press('R', 900); press('U', 300); press('B', 300); press('B', 500)
+        roll(1200); press('R', 1500); press('R', 1300); press('D', 1100); press('R', 500); press('R', 700); press('D', 800); press('R', 450); press('R', 700); press('D', 700); press('D', 1100); press('R', 800)
+        press('R', 330); press('R', 330); press('R', 900); press('B', 1300); press('U', 700); press('R', 400); press('O', 1700); press('D', 900); press('R', 900)
     }
-    @Test fun videoVivo() = grabar("envivo") { nav.section(Screen.Live); roll(1500); press('R', 1300); press('R', 1300); press('R', 1300); press('L', 1000) }
+    @Test fun videoVivo() = grabar("envivo") { nav.section(Screen.Live); roll(1500); press('R', 1300); press('R', 1300); press('L', 1000) }
     @Test fun video2() = grabar("ficha") {
         Assume.assumeTrue(real)
-        val k = slides().mapNotNull { it.t?.title }.distinct().indexOf("The Simple Life")
-        roll(500); repeat(k) { press('R', if (it == k - 1) 1300 else 230) }; press('O', 200); roll(2200); press('R', 500); press('R', 500); press('L', 400); press('L', 600); press('D', 1500); press('R', 450); press('R', 450); press('R', 1300); press('D', 1300); press('R', 1100); press('U', 700); press('U', 900); press('O', 2600)
-        press('R', 260); press('R', 260); press('R', 900); press('O', 2300); press('O', 900); press('D', 900); press('R', 500); press('D', 900); press('R', 500); press('R', 1200); press('B', 1200)
+        roll(600); press('R', 1300); press('D', 700); press('D', 500); press('R', 500); press('O', 2000); press('R', 500); press('L', 500); press('D', 1300); press('R', 450); press('R', 900); press('D', 1000); press('U', 600); press('U', 600); press('R', 1200); press('U', 600); press('R', 1200); press('D', 900); press('R', 600); press('B', 1100); press('B', 1300)
     }
     private fun f(k: String) = if (k.isBlank()) "" else "file://$fotos/$k.jpg"
 
@@ -118,7 +110,7 @@ class PantallasTest {
         Assume.assumeTrue("falta RV_FOTOS", fotos.isNotBlank())
         if (real) File(fotos, "catalog.json").copyTo(File(rule.activity.filesDir, "catalog.json"), true)
         val ctx = rule.activity
-        Coil.setImageLoader(ImageLoader.Builder(ctx).allowHardware(false).interceptorDispatcher(Dispatchers.Main.immediate).fetcherDispatcher(Dispatchers.Unconfined).decoderDispatcher(Dispatchers.Unconfined).eventListener(object : coil.EventListener { override fun onError(request: coil.request.ImageRequest, result: coil.request.ErrorResult) { println("IMG ERROR ${request.data} ${result.throwable}") } }).build())
+        Coil.setImageLoader(ImageLoader.Builder(ctx).allowHardware(false).interceptorDispatcher(Dispatchers.Main).fetcherDispatcher(Dispatchers.Unconfined).decoderDispatcher(Dispatchers.Unconfined).eventListener(object : coil.EventListener { override fun onError(request: coil.request.ImageRequest, result: coil.request.ErrorResult) { println("IMG ERROR ${request.data} ${result.throwable}") } }).build())
         Store.init(ctx)
         I18n.en = false
         Store.session = Session("a", "b", "u", "a@a.com", Long.MAX_VALUE)
@@ -136,8 +128,9 @@ class PantallasTest {
         } else prueba()
         Store.loaded = true
         LiveUi.signal = false
-        if (real) (1L..400L).first { Store.bannerSeed = it; slides().mapNotNull { x -> x.t?.title }.distinct().let { l -> l.getOrNull(1) == "The Simple Life" && slides()[0].t?.isSoon != true } }
-        nav = Nav(); nav.section(Screen.Home); Intro.open = 1f; Intro.done = true
+        nav = Nav(); nav.section(Screen.Home)
+        if (real) (1L..900L).first { Store.bannerSeed = it; laminas(Screen.Home, nav).mapNotNull { x -> x.t?.title }.let { l -> l.getOrNull(1) == "The Simple Life" && l[0].startsWith("iHeart") } }
+       ; Intro.open = 1f; Intro.done = true
         rule.setContent { MaterialTheme(colorScheme = darkColorScheme()) { key(vuelta) { CompositionLocalProvider(LocalStage provides remember { StageCtl() }) { if (video && nav.top is Screen.Player) DemoPlayer(nav.top as Screen.Player, nav) else App(nav) {} } } } }
         tick(1200)
     }
@@ -186,31 +179,57 @@ class PantallasTest {
         if (foto.isNotBlank()) {
             val v = rule.activity.window.decorView
             val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
-            rule.runOnUiThread { v.draw(Canvas(b)) }
+            // las fotos aparecen de a poco desde la primera vez que se dibujan: se dibuja una vez, se espera y se saca
+            rule.runOnUiThread { v.draw(Canvas(b)) }; tick(400); rule.runOnUiThread { v.draw(Canvas(b)) }
             File(out, "%02d_%s.png".format(++n, foto)).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
         }
         println("$keys $foto → ${nav.top} foco=${nav.memory.focus}")
     }
 
     @Test fun inicio() {
-        go("", "inicio"); go("RR", "inicio3"); go("D", "seguir"); go("RR", "seguir3"); go("D", "fila3"); go("D", "fila4"); go("RR", "fila4-3"); go("DDDDD", "mas-abajo"); go("B", "volver-arriba"); go("LLLL", "menu"); go("R", "cierra-menu")
-        go("LD", "menu-baja"); go("O", "series"); go("R", "series2"); go("O", "ficha"); go("B", "vuelve")
-        nav.section(Screen.Search); go("", "buscar"); go("RO", "buscar-letra"); go("D", "resultado"); go("RR", "resultado3"); go("O", "de-buscar"); go("B", "vuelve-buscar"); go("B", "teclado"); go("B", "vacio"); go("LLLLLLL", "menu-buscar")
+        go("", "inicio"); go("R", "banner2"); go("R", "banner3"); go("L"); go("U", "menu"); go("RR", "menu-peliculas"); go("D"); go("D", "seguir"); go("RR", "seguir3"); go("D", "top"); go("RR", "top3"); go("D", "novedades"); go("D", "posters"); go("RR", "posters3"); go("DDD", "mas-abajo"); go("DDDDDD", "abajo"); go("B", "volver-arriba")
+        org.junit.Assert.assertEquals("0", nav.memory.focus["esc-Home-r"])
+        go("DD"); go("O", "ficha"); go("B", "vuelve")
+    }
+    @Test fun secciones() {
+        go("U"); go("R"); go("O", "series"); go("D", "series-filas"); go("R", "series-filas2"); go("BU"); go("R"); go("O", "peliculas"); go("D"); go("D", "peliculas-genero")
+        nav.section(Screen.Search); go("", "buscar"); go("RRR", "buscar-letra"); go("O", "buscar-d"); go("LLLO", "buscar-da"); go("RRRRRR", "resultado"); go("RD", "resultado2"); go("O", "de-buscar"); go("B", "vuelve-buscar"); go("B", "teclado"); go("B", "vacio"); go("U", "menu-buscar"); go("B")
         nav.section(Screen.MyList); go("", "milista"); nav.section(Screen.Account); go("", "cuenta")
+        Store.myList = emptyList(); nav.section(Screen.MyList); go("", "milista-vacia")
+    }
+    /** Aprieta cualquier cosa durante un rato, mientras los datos cambian por atrás: nada se tiene que romper. */
+    @Test fun cualquierTecla() {
+        val r = kotlin.random.Random(5); val todo = Store.titles; val ban = Store.banners; val prog = Store.progress; val visto = HashSet<String>()
+        repeat(900) { v ->
+            val k = "RRRRLLDDDDUUOBU"[r.nextInt(15)]
+            rule.runOnUiThread { rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, codes[k]!!)); rule.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, codes[k]!!)) }
+            tick(if (r.nextInt(4) == 0) 500 else 100); visto += nav.top::class.simpleName.orEmpty()
+            if (nav.top is Screen.Player || nav.top is Screen.LiveTv || rule.activity.isFinishing) rule.runOnUiThread { nav.section(com.realityvault.tv.secciones()[r.nextInt(7)].first) }
+            if (PfUi.open.isNotBlank() && r.nextInt(6) == 0) PfUi.open = ""
+            if (Store.session == null) rule.runOnUiThread { Store.session = Session("a", "b", "u", "a@a.com", Long.MAX_VALUE); Store.profile = Profile("main", "Valen", "", emptyList()); Store.profiles = listOf(Store.profile!!); nav.section(Screen.Home) }
+            if (v % 60 == 59) rule.runOnUiThread { when (r.nextInt(6)) { 0 -> Store.progress = if (Store.progress.isEmpty()) prog else emptyList(); 1 -> Store.banners = if (Store.banners.isEmpty()) ban else emptyList(); 2 -> Store.titles = if (Store.titles.size < 9) todo else todo.shuffled(r).take(7); 3 -> Store.titles = todo; 4 -> Store.myList = todo.shuffled(r).take(r.nextInt(20)).map { it.id }; 5 -> Store.top10 = todo.shuffled(r).take(r.nextInt(11)).map { it.id } } }
+        }
+        println("VISTO $visto")
+    }
+    /** Sin cuenta: la entrada con el código para el celular, y pide entrar también al reproducir algo. */
+    @Test fun entrada() {
+        rule.runOnUiThread { Store.session = null; nav.section(Screen.Login(required = true)) }; go("", "login"); go("O", "login-email")
+        rule.runOnUiThread { nav.section(Screen.Home); Store.titles.firstOrNull { !it.isSerie && it.url.startsWith("http") }?.let { nav.play(it, it.url, null, null) } }; go("", "login-al-reproducir")
+        org.junit.Assert.assertTrue(nav.top is Screen.Login)
     }
     /** Menú → tu nombre: la cuenta con los perfiles; se edita, se cambia y se agrega sin preguntar quién mira. */
     @Test fun perfiles() {
         rule.runOnUiThread { Store.session = Session("a", "b", "u", "a@a.com", Long.MAX_VALUE); Store.profile = Profile("main", "Valen", "", emptyList()); Store.profiles = listOf(Store.profile!!, Profile("p2", "Paris", "", emptyList())) }
-        go("", "sin-pregunta"); go("LLLL"); go("DDDDDD", "menu-cuenta"); go("O", "cuenta-perfiles"); go("O", "editar"); go("B", "cuenta-vuelve"); go("RR", "agregar-foco"); go("O", "nuevo"); go("B"); go("R"); go("O", "cambiado")
+        go("", "sin-pregunta"); go("U"); go("RRRRRR", "menu-cuenta"); go("O", "cuenta-perfiles"); go("O", "editar"); go("B", "cuenta-vuelve"); go("RR", "agregar-foco"); go("O", "nuevo"); go("B"); go("R"); go("O", "cambiado")
         println("PERFIL ${Store.profile?.name}"); org.junit.Assert.assertEquals("Paris", Store.profile?.name)
     }
     @Test fun ficha() {
-        val serie = Store.titles.first { it.isSerie && it.cast.isNotEmpty() && it.seasons.any { s -> s.episodes.size > 3 } }
-        nav.go(Screen.Detail(serie.id)); go("", "ficha"); go("D", "episodios"); go("RR", "episodios3"); go("D", "ficha-2"); go("D", "ficha-3"); go("D", "ficha-4"); go("B", "ficha-atras"); go("B", "ficha-atras2")
+        val serie = Store.titles.firstOrNull { it.title == "The Simple Life" } ?: Store.titles.first { it.isSerie && it.cast.isNotEmpty() && it.seasons.any { s -> s.episodes.size > 3 } }
+        nav.go(Screen.Detail(serie.id)); go("", "ficha"); go("D", "episodios"); go("RD", "episodios2"); go("UU", "temporadas"); go("R", "temporada2"); go("U", "pestanas"); go("R", "extras"); go("R", "sugeridos"); go("D", "sugeridos-foco"); go("UR", "reparto"); go("D", "reparto-foco"); go("B", "ficha-atras"); go("B", "ficha-atras2")
         nav.go(Screen.Person(serie.cast.first().name)); go("", "persona"); go("B")
         Store.colls.firstOrNull()?.let { nav.go(Screen.Collection(it.id)); go("", "coleccion") }
     }
-    /** Un canal en vivo como banner: primero en la fila de la portada, con su etiqueta, y al entrar abre el canal. */
+    /** Un canal en vivo como banner: con su etiqueta, y al entrar abre el canal. */
     @Test fun bannerEnVivo() {
         val ch = liveChannels().first()
         Store.banners = listOf(Banner("bv", "", "", "", "", true, 0, "", ch.id)); tick(600)

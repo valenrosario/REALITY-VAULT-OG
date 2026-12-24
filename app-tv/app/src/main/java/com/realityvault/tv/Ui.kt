@@ -319,7 +319,7 @@ fun Img(url: String, modifier: Modifier = Modifier, scale: ContentScale = Conten
 }
 
 /** Android no dibuja SVG: TMDB tiene el mismo logo en PNG. */
-private fun imgUrl(u: String) = if ("image.tmdb.org" in u && u.endsWith(".svg")) u.dropLast(3) + "png" else u
+internal fun imgUrl(u: String) = if ("image.tmdb.org" in u && u.endsWith(".svg")) u.dropLast(3) + "png" else u
 
 /** Imagen de relleno cuando un título no tiene foto (pastel, como en el sitio). */
 @Composable

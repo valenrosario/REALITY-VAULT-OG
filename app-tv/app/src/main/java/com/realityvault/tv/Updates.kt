@@ -1,10 +1,5 @@
 package com.realityvault.tv
 
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -33,18 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
 
 /* ---------------- diálogo de actualización, estilo TV ---------------- */
 
@@ -54,7 +36,7 @@ import java.security.MessageDigest
  * versión puntual — no insiste en cada pantalla, pero vuelve a avisar si se reabre la app.
  */
 @Composable
-fun UpdateOverlay(nav: Nav) {
+fun UpdateOverlay(nav: Nav, cerrada: () -> Unit = {}) {
     val info = Updater.available ?: return
     val top = nav.top
     if (top is Screen.Player || top is Screen.LiveTv || top is Screen.Splash || (top is Screen.Login && top.required)) return
@@ -89,7 +71,7 @@ fun UpdateOverlay(nav: Nav) {
                     Spacer(Modifier.height(26.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         PillButton(L("Actualizar ahora", "Update now"), { Updater.startDownload(info, scope) }, icon = null, requester = req)
-                        if (!info.mandatory) TextButtonTv(L("Más tarde", "Later"), { dismissed = true })
+                        if (!info.mandatory) TextButtonTv(L("Más tarde", "Later"), { dismissed = true; cerrada() })
                     }
                 }
                 is DownloadState.Progress -> {
@@ -127,7 +109,7 @@ fun UpdateOverlay(nav: Nav) {
                     Spacer(Modifier.height(22.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         PillButton(L("Reintentar", "Retry"), { Updater.startDownload(info, scope) }, icon = null, requester = req)
-                        TextButtonTv(L("Cerrar", "Close"), { dismissed = true })
+                        TextButtonTv(L("Cerrar", "Close"), { dismissed = true; cerrada() })
                     }
                 }
             }

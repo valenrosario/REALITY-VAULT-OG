@@ -46,6 +46,8 @@ object Intro {
     /** 0 = tapado, 1 = la app a la vista. Las pantallas lo usan para entrar junto con la estrella. */
     var open by mutableFloatStateOf(0f)
     var done by mutableStateOf(false)
+    /** El inicio ya tiene su primera foto: se puede abrir. */
+    var lista by mutableStateOf(false)
 }
 
 /** Navidad y Año Nuevo: nieva apenas sobre la intro. */
@@ -53,7 +55,6 @@ private fun snowSeason(): Boolean { val c = Calendar.getInstance(); val m = c.ge
 
 @Composable
 fun IntroGate(nav: Nav, content: @Composable () -> Unit) {
-    val stage = LocalStage.current
     val ms = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         if (Intro.done) return@LaunchedEffect
@@ -63,7 +64,7 @@ fun IntroGate(nav: Nav, content: @Composable () -> Unit) {
         while (Intro.open < 1f) withFrameMillis { now ->
             val e = now - t0; ms.floatValue = e.toFloat()
             if (!gone && nav.top == Screen.Splash && (Store.loaded || e > 1500)) { gone = true; nav.section(if (Store.session != null) Screen.Home else Screen.Login(required = true)) }
-            val ready = nav.top != Screen.Splash && (nav.top is Screen.Login || stage.layers.any { it.ready } || e > 2600)
+            val ready = nav.top != Screen.Splash && (nav.top is Screen.Login || Intro.lista || e > 2600)
             if (openAt < 0 && ready && e >= LOGO_MS) openAt = now
             if (openAt >= 0) Intro.open = c01((now - openAt) / OPEN_MS)
         }

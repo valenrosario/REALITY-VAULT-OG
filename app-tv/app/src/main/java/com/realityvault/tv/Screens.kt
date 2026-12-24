@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,9 +26,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Brush
@@ -61,8 +67,6 @@ sealed class Screen {
     data class Collection(val id: String) : Screen()
 }
 
-private val mainScreens = listOf(Screen.Search, Screen.Home, Screen.Series, Screen.Movies, Screen.MyList, Screen.Live, Screen.Account)
-
 /** Guarda dónde estaba parado el usuario en cada pantalla para volver justo ahí. */
 class Memory {
     val lists = HashMap<String, LazyListState>()
@@ -77,8 +81,9 @@ class Nav {
     val top get() = stack.last()
     val memory = Memory()
     // abrir una ficha de nuevo arranca siempre desde la primera temporada
-    fun go(s: Screen) { if (s is Screen.Detail) listOf("season-", "dtab-", "dzone-").forEach { memory.focus.remove(it + s.id) }; stack.add(s) }
-    fun section(s: Screen) { stack.clear(); stack.add(s) }
+    fun go(s: Screen) { if (s is Screen.Detail) listOf("season-", "dtab-", "dzone-", "dcel-").forEach { memory.focus.remove(it + s.id) }; stack.add(s) }
+    /** A una sección del menú: siempre se ve desde el principio, con las filas en la primera. */
+    fun section(s: Screen) { memory.focus.keys.removeAll { it.startsWith("esc-") || it.startsWith("rej-") }; stack.clear(); stack.add(s) }
     fun back(): Boolean { if (stack.size > 1) { stack.removeAt(stack.lastIndex); return true }; return false }
     fun replace(s: Screen) { stack[stack.lastIndex] = s }
 
@@ -226,44 +231,48 @@ fun EmailLogin(nav: Nav, done: () -> Unit, note: String?, required: Boolean = fa
 
 @Composable
 fun AccountScreen(nav: Nav) {
-    val s = Store.session
+    val s = Store.session; val sc = rememberCoroutineScope()
+    val menu = LocalMenu.current; val viva = LocalViva.current; val fm = LocalFocusManager.current
     val req = remember { FocusRequester() }
-    AutoFocus(req)
-    val stage = LocalStage.current
-    DisposableEffect(Unit) { stage.dim = .72f; onDispose { stage.dim = 0f } }
-    StageBackdrop(stage)
-    Column(Modifier.fillMaxSize().padding(start = PadX, top = 44.dp)) {
-        Text(if (s != null) L("Mi cuenta", "My account") else L("Entrar", "Sign in"), style = td(38))
-        Spacer(Modifier.height(6.dp))
-        if (s != null) {
-            Text(s.email, style = ts(15, color = C.fg2))
-            Spacer(Modifier.height(18.dp))
-            // los perfiles: con otro se cambia, con el que está en uso se edita
-            val sc = rememberCoroutineScope()
-            Row(Modifier.offset(x = (-10).dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Store.profiles.forEach { p -> val mio = p.id == Store.profile?.id
-                    PerfilTv(p.name, if (mio) L("Editar", "Edit") else L("Cambiar", "Switch"), mio, if (mio) req else null, { if (mio) PfUi.open = "edit" else sc.launch { Store.useProfile(p); nav.section(Screen.Home) } }) { ProfileAvatar(p, 64.dp) }
+    AutoFocus(req, menu.foco)
+    LaunchedEffect(viva) { if (viva) menu.oculto = false; Intro.lista = true }
+    Box(
+        Modifier.fillMaxSize().background(Tono(0f, 0f, false).color())
+            .onPreviewKeyEvent { e -> if (menu.abierto) menu.tecla(e, nav) else false }
+            // arriba de todo no queda nada más: se pasa al menú
+            .onKeyEvent { e -> if (e.baja && e.key == Key.DirectionUp) { if (!fm.moveFocus(FocusDirection.Up) && !e.repite) menu.abrir(nav); true } else if (e.baja && e.key == Key.Menu) { menu.abrir(nav); true } else false }
+    ) {
+        Row(Modifier.padding(start = PadX, end = PadX, top = 92.dp).graphicsLayer { alpha = if (menu.abierto) .5f else 1f }, horizontalArrangement = Arrangement.spacedBy(56.dp)) {
+            Column(Modifier.width(470.dp)) {
+                Text(if (s != null) L("Mi cuenta", "My account") else L("Entrar", "Sign in"), style = td(40))
+                if (s != null) {
+                    Text(s.email, style = ts(16, color = Tenue), maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                    // los perfiles: con otro se cambia, con el que está en uso se edita
+                    Row(Modifier.padding(top = 30.dp).offset(x = (-10).dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Store.profiles.forEach { p -> val mio = p.id == Store.profile?.id
+                            PerfilTv(p.name, if (mio) L("Editar", "Edit") else L("Cambiar", "Switch"), mio, if (mio) req else null, { if (mio) PfUi.open = "edit" else sc.launch { Store.useProfile(p); nav.section(Screen.Home) } }) { ProfileAvatar(p, 66.dp) }
+                        }
+                        if (Store.profiles.size < 5) PerfilTv(L("Agregar", "Add"), "", false, null, { PfUi.open = "new" }) { Box(Modifier.size(66.dp).background(Color.White.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) { Text("+", style = ts(28, color = Color.White)) } }
+                    }
+                    Spacer(Modifier.height(34.dp))
+                    TextButtonTv(L("Cerrar sesión", "Sign out"), { Store.logout(); nav.section(Screen.Home) })
+                } else {
+                    Text(L("Con tu cuenta podés ver capítulos, guardar series en Mi lista y seguir donde dejaste.", "With your account you can watch episodes, save series to My List and pick up where you left off."), style = ts(16, color = Tenue), modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
+                    TextButtonTv(L("Entrar o crear cuenta", "Sign in or create account"), { nav.go(Screen.Login()) }, requester = req)
                 }
-                if (Store.profiles.size < 5) PerfilTv(L("Agregar", "Add"), "", false, null, { PfUi.open = "new" }) { Box(Modifier.size(64.dp).background(Color.White.copy(alpha = .12f), CircleShape), contentAlignment = Alignment.Center) { Text("+", style = ts(28, color = Color.White)) } }
             }
-            Spacer(Modifier.height(18.dp))
-            TextButtonTv(L("Cerrar sesión", "Sign out"), { Store.logout(); nav.section(Screen.Home) })
-        } else {
-            Text(L("Con tu cuenta podés ver capítulos, guardar series en Mi lista y seguir donde dejaste.", "With your account you can watch episodes, save series to My List and pick up where you left off."), style = ts(15, color = C.fg2), modifier = Modifier.width(560.dp))
-            Spacer(Modifier.height(22.dp))
-            TextButtonTv(L("Entrar o crear cuenta", "Sign in or create account"), { nav.go(Screen.Login()) }, requester = req)
+            Column(Modifier.padding(top = 14.dp)) {
+                // idioma de toda la app: se guarda en la cuenta (vale también en la web y en el celular)
+                Text(L("Idioma", "Language"), style = ts(17, FontWeight.Bold, Color.White))
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    TextButtonTv((if (!I18n.en) "✓  " else "") + "Español", { sc.launch { Store.setLang(false) } })
+                    TextButtonTv((if (I18n.en) "✓  " else "") + "English", { sc.launch { Store.setLang(true) } })
+                }
+                Spacer(Modifier.height(38.dp))
+                AboutSection()
+            }
         }
-        Spacer(Modifier.height(24.dp))
-        // idioma de toda la app: se guarda en la cuenta (vale también en la web y en el celular)
-        val scope = rememberCoroutineScope()
-        Text(L("Idioma", "Language"), style = ts(16, FontWeight.Bold, Color.White))
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            TextButtonTv((if (!I18n.en) "✓  " else "") + "Español", { scope.launch { Store.setLang(false) } })
-            TextButtonTv((if (I18n.en) "✓  " else "") + "English", { scope.launch { Store.setLang(true) } })
-        }
-        Spacer(Modifier.height(24.dp))
-        AboutSection()
     }
 }
 
@@ -271,8 +280,8 @@ fun AccountScreen(nav: Nav) {
 @Composable
 private fun PerfilTv(nombre: String, accion: String, enUso: Boolean, req: FocusRequester?, ok: () -> Unit, foto: @Composable () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    Column(Modifier.width(84.dp).onFocusChanged { f = it.hasFocus }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Focusable(ok, Modifier.size(64.dp), shape = CircleShape, scale = 1.1f, requester = req) { foto() }
+    Column(Modifier.width(86.dp).onFocusChanged { f = it.hasFocus }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Focusable(ok, Modifier.size(66.dp), shape = CircleShape, scale = 1.1f, requester = req) { foto() }
         Text(if (f && accion.isNotBlank()) accion else nombre, style = ts(13, FontWeight.Bold, Color.White.copy(alpha = if (f || enUso) 1f else .6f)), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 9.dp))
     }
 }
@@ -282,16 +291,12 @@ private fun PerfilTv(nombre: String, accion: String, enUso: Boolean, req: FocusR
 @Composable
 private fun AboutSection() {
     val scope = rememberCoroutineScope()
-    Column(Modifier.width(560.dp)) {
-        Text(L("Acerca de", "About"), style = ts(16, FontWeight.Bold, Color.White))
-        Spacer(Modifier.height(8.dp))
-        Text(L("Versión ${BuildConfig.VERSION_NAME}", "Version ${BuildConfig.VERSION_NAME}"), style = ts(13, color = C.muted))
+    Column {
+        Text(L("Acerca de", "About"), style = ts(17, FontWeight.Bold, Color.White))
+        Text(L("Versión ${BuildConfig.VERSION_NAME}", "Version ${BuildConfig.VERSION_NAME}"), style = ts(14, color = Tenue), modifier = Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             TextButtonTv(if (Updater.checking) L("Buscando…", "Checking…") else L("Buscar actualizaciones", "Check for updates"), { scope.launch { Updater.checkManually() } })
-            // Herramienta de prueba: muestra el aviso real (con el manifiesto/APK publicados de
-            // verdad) sin esperar a que exista una versión nueva. Pensada para verificar el
-            // diálogo y la descarga/instalación sin tener que subir una build falsa.
         }
         Updater.lastResult?.let {
             Spacer(Modifier.height(10.dp))

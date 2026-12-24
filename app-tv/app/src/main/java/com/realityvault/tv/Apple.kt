@@ -1,9 +1,10 @@
 package com.realityvault.tv
 
-import android.graphics.drawable.BitmapDrawable
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.*
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,8 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,12 +44,10 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.Player as M3Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import coil.imageLoader
-import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 
 /* ======================================================================
-   Diseño estilo Apple TV
+   La app: qué pantalla va y cómo se pasa de una a otra
    ====================================================================== */
 
 @Composable
@@ -70,65 +71,49 @@ private fun AppBody(nav: Nav, onExit: () -> Unit) {
         ProfileGate(pfMode) { PfUi.open = "" }
         return
     }
+    val menu = LocalMenu.current
     Box(Modifier.fillMaxSize().background(C.bg)) {
         when (val s = nav.top) {
+            // con video en pantalla completa no queda nada más armado: toda la tele para el video
             is Screen.Player -> PlayerScreen(s, nav)
             is Screen.LiveTv -> LiveWatch(s, nav)
-            // key: al pasar de una ficha a otra se arma una nueva desde cero, en vez de reusar la anterior con su foco
-            is Screen.Detail -> androidx.compose.runtime.key(s.id) { FichaScreen(s.id, nav) }
-            Screen.Home, Screen.Series, Screen.Movies, Screen.MyList, is Screen.Person, is Screen.Collection -> androidx.compose.runtime.key(s, Store.profile?.id) { EscenarioScreen(s, nav) }
-            Screen.Live -> EnVivoScreen(nav)
-            Screen.Search -> BuscarScreen(nav)
-            Screen.Account -> AccountScreen(nav)
-            else -> {}
+            is Screen.Login -> LoginScreen(s, nav)
+            Screen.Splash -> {}
+            else -> {
+                // de una pantalla a otra: la nueva aparece encima; al volver, la de encima se va y abajo ya está la anterior
+                AnimatedContent(Paso(s, nav.stack.size, Store.profile?.id), transitionSpec = {
+                    (if (targetState.n < initialState.n) EnterTransition.None togetherWith fadeOut(tween(240)) else fadeIn(tween(240)) togetherWith fadeOut(snap(240)))
+                        .apply { targetContentZIndex = targetState.n.toFloat() } using null
+                }, contentKey = { it.s to it.perfil }, label = "paso") { p ->
+                    CompositionLocalProvider(LocalViva provides (transition.targetState == EnterExitState.Visible)) { Pantalla(p.s, nav) }
+                }
+                MenuArriba(nav)
+            }
         }
         // Aviso de actualización: se dibuja último para quedar siempre arriba de todo, pero
         // UpdateOverlay se oculta solo mientras se está reproduciendo un video.
-        UpdateOverlay(nav)
+        UpdateOverlay(nav) { menu.foco++ }
     }
 }
 
-/* ---------------- desplazamiento: fila enfocada arriba ---------------- */
-
-/* ---------------- color de fondo sacado de la imagen ---------------- */
-
-private val tintCache = HashMap<String, Color>()
+private data class Paso(val s: Screen, val n: Int, val perfil: String?)
 
 @Composable
-fun rememberTint(url: String): Color {
-    val ctx = LocalContext.current
-    var c by remember(url) { mutableStateOf(tintCache[url] ?: Color(0xFF1C1A24)) }
-    LaunchedEffect(url) {
-        if (url.isBlank() || tintCache.containsKey(url)) return@LaunchedEffect
-        val r = runCatching { ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(48).allowHardware(false).build()) }.getOrNull()
-        val bmp = (r?.drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
-        val w = bmp.width; val h = bmp.height
-        val px = IntArray(w * h); bmp.getPixels(px, 0, w, 0, 0, w, h)
-        val hist = FloatArray(36); val hsv = FloatArray(3)
-        px.forEach { p -> android.graphics.Color.colorToHSV(p, hsv); if (hsv[2] > .2f) hist[(hsv[0] / 10).toInt().coerceIn(0, 35)] += hsv[1] * hsv[1] }
-        val best = hist.indices.maxByOrNull { hist[it] } ?: 0
-        val sat = if (hist[best] < 0.5f) .12f else .55f
-        val col = Color.hsl(best * 10f + 5f, sat, .30f)
-        tintCache[url] = col; c = col
+private fun Pantalla(s: Screen, nav: Nav) {
+    when (s) {
+        Screen.Home, Screen.Series, Screen.Movies -> InicioScreen(s, nav)
+        is Screen.Detail -> FichaScreen(s.id, nav)
+        Screen.MyList -> MiListaScreen(nav)
+        is Screen.Collection -> ColeccionScreen(s.id, nav)
+        is Screen.Person -> PersonaScreen(s.name, nav)
+        Screen.Live -> EnVivoScreen(nav)
+        Screen.Search -> BuscarScreen(nav)
+        Screen.Account -> AccountScreen(nav)
+        else -> {}
     }
-    return c
 }
 
-/* ---------------- inicio ---------------- */
-
-data class Slide(val t: Title?, val image: String, val headline: String, val text: String, val live: LiveCard? = null)
-
-fun slides(): List<Slide> {
-    // Mismo orden "al azar pero fijo durante la sesión" que usa el sitio web (ver Store.bannerSeed).
-    val seededRandom = kotlin.random.Random(Store.bannerSeed)
-    val fromBanners = Store.banners.shuffled(seededRandom).mapNotNull { b ->
-        if (b.channelId.isNotBlank()) return@mapNotNull liveCard(b.channelId)?.let { c -> Slide(null, b.image.ifBlank { c.art }, b.headline.ifBlank { c.ch.name }, b.text.ifBlank { L("Ahora: ", "Now: ") + c.prog }, c) }
-        val t = Store.byId(b.titleId)?.takeIf { it.status != "borrador" } ?: return@mapNotNull null
-        Slide(t, t.bannerTv.ifBlank { t.backdropTv.ifBlank { t.backdrop.ifBlank { b.image.ifBlank { t.tvHero } } } }, b.headline, b.text.ifBlank { t.tagline.ifBlank { t.description } })
-    }
-    if (fromBanners.isNotEmpty()) return fromBanners
-    return Store.published().filter { it.featured }.shuffled(seededRandom).take(6).map { Slide(it, it.tvHero, "", it.tagline.ifBlank { it.description }) }
-}
+/* ---------------- botones del reproductor ---------------- */
 
 @Composable
 fun PlayPill(text: String, icon: ImageVector?, req: FocusRequester? = null, onFocus: (() -> Unit)? = null, onClick: () -> Unit) {
@@ -149,40 +134,22 @@ fun GlassButton(icon: ImageVector, onFocus: (() -> Unit)? = null, onClick: () ->
     }
 }
 
-/* ---------------- colección "de borde a borde" (opcional, se elige en el panel) ---------------- */
+/* ---------------- video de vista previa ---------------- */
 
 /**
- * Vista previa en video de un título, dibujada ENCIMA de la imagen sin tocar el tamaño de
- * nada — el agrandado al enfocar sigue siendo puramente la escala visual de Focusable (la
- * que no tiembla). La imagen se ve siempre primero; recién cuando el video (campo
- * "previewVideo" del panel — el mismo que usa el banner de la versión web, NO el tráiler)
- * tiene su primer cuadro listo aparece con un crossfade. Si no hay video cargado, tarda
- * demasiado o falla, se queda con la imagen y listo — nunca pantalla negra ni carga visible.
+ * Video de vista previa (campo "previewVideo" del panel, el mismo que usa la web, NO el tráiler), encima de la foto.
+ * La foto se ve siempre primero; el video aparece de a poco recién cuando tiene su primer cuadro. Si tarda demasiado
+ * o falla, queda la foto: nunca pantalla negra ni carga a la vista.
  */
 @Composable
-fun PreviewOverlay(t: Title, focused: Boolean) {
-    val media = remember(t.previewVideo) { mediaFor(t.previewVideo) as? Media.Native }
-    var showVideo by remember(t.id) { mutableStateOf(false) }
-    var videoReady by remember(t.id) { mutableStateOf(false) }
-    LaunchedEffect(focused, media) {
-        showVideo = false; videoReady = false
-        if (focused && media != null) {
-            // espera breve: si el usuario ya pasó de largo, nunca llega a pedir el video
-            delay(550)
-            showVideo = true
-            // si tarda demasiado en estar listo, se abandona y se queda con la imagen
-            delay(6000)
-            if (!videoReady) showVideo = false
-        }
-    }
-    // OJO: el reproductor tiene que estar montado DE VERDAD para poder avisar que ya
-    // tiene su primer cuadro — por eso esto no puede depender de "videoReady" para
-    // mostrarse (quedaría esperando algo que nunca llega a pasar). Se monta apenas hay
-    // que mostrar video, y el crossfade es solo la opacidad, no el montaje.
-    if (showVideo && media != null) {
-        val alpha by animateFloatAsState(if (videoReady) 1f else 0f, tween(380), label = "pv")
-        PreviewLayer(media, Modifier.graphicsLayer { this.alpha = alpha }) { videoReady = true }
-    }
+fun VideoPrevio(url: String, activo: Boolean, empieza: () -> Unit = {}) {
+    val media = remember(url) { mediaFor(url) as? Media.Native } ?: return
+    var listo by remember(url) { mutableStateOf(false) }; var sigue by remember(url) { mutableStateOf(false) }
+    LaunchedEffect(url, activo) { if (activo) { sigue = true; delay(7000); if (!listo) sigue = false } }
+    // el reproductor tiene que estar montado de verdad para poder avisar: solo cambia la opacidad
+    val a = animateFloatAsState(if (listo && activo) 1f else 0f, tween(if (activo) 600 else 280), label = "pv")
+    val seVe by remember { derivedStateOf { a.value > .01f } }
+    if (sigue && (activo || seVe)) { DisposableEffect(Unit) { onDispose { listo = false } }; PreviewLayer(media, Modifier.graphicsLayer { alpha = a.value }) { listo = true; empieza() } }
 }
 
 /** Reproductor de la vista previa: se monta solo mientras hace falta y se desmonta

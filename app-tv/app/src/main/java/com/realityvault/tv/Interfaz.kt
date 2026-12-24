@@ -59,22 +59,22 @@ fun homeRows(): List<RowSpec> {
     val rows = mutableListOf<RowSpec>()
     val cont = Store.progress.mapNotNull { p -> Store.byId(p.titleId)?.takeIf { it.status != "borrador" } }
     if (cont.isNotEmpty()) rows += RowSpec("cont", L("Seguir viendo", "Continue Watching"), "cont", cont)
-    val colls = Store.colls.map { c -> c to c.items.mapNotNull { i -> pub.firstOrNull { it.id == i } } }.filter { it.second.isNotEmpty() }
-    val tiles = colls.filter { !it.first.full }.map { it.first }
-    val collRow = tiles.takeIf { it.isNotEmpty() }?.let { RowSpec("colls", L("Colecciones", "Collections"), "colls", emptyList(), colls = it) }
-    if (collRow != null && tiles.size > 2) rows += collRow
     val top = Store.top10.mapNotNull { id -> pub.firstOrNull { it.id == id } }.take(10)
     if (top.isNotEmpty()) rows += RowSpec("top", L("Top 10 de la semana", "Top 10 this week"), "top", top)
+    val newest = pub.sortedByDescending { it.createdAt }.take(20)
+    if (newest.isNotEmpty()) rows += RowSpec("new", L("Novedades", "New releases"), "wide", newest)
+    // con tres colecciones o más van en su propia fila; con una o dos, cada una se muestra abierta
+    val colls = Store.colls.map { c -> c to c.items.mapNotNull { i -> pub.firstOrNull { it.id == i } } }.filter { it.second.isNotEmpty() }
+    val tiles = colls.filter { !it.first.full }
+    if (tiles.size > 2) rows += RowSpec("colls", L("Colecciones", "Collections"), "colls", emptyList(), colls = tiles.map { it.first })
+    else tiles.forEach { (c, l) -> rows += RowSpec("c-" + c.id, c.name, "coll", l, coll = c) }
     val rec = Store.recommendedTitles()
     if (rec.size >= 3) rows += RowSpec("rec", if (Store.profiles.size > 1) L("Recomendado para ${Store.profile?.name}", "Recommended for ${Store.profile?.name}") else L("Recomendado para vos", "Recommended for you"), "wide", rec)
     val list = Store.myList.mapNotNull { id -> pub.firstOrNull { it.id == id } }
     if (list.isNotEmpty()) rows += RowSpec("list", L("Mi lista", "My List"), "wide", list)
-    if (collRow != null && tiles.size <= 2) rows += collRow   // con una o dos, la fila va más abajo
     val rest = mutableListOf<RowSpec>()
     val series = pub.filter { it.isSerie }; if (series.isNotEmpty()) rest += RowSpec("series", "Series", "wide", series)
     val movies = pub.filter { !it.isSerie }; if (movies.isNotEmpty()) rest += RowSpec("movies", L("Películas", "Movies"), "wide", movies)
-    val newest = pub.sortedByDescending { it.createdAt }.take(20)
-    if (newest.isNotEmpty()) rest += RowSpec("new", L("Novedades", "New releases"), "wide", newest)
     val feat = pub.filter { it.featured }
     if (feat.isNotEmpty()) rest += RowSpec("feat", L("Destacados", "Featured"), "wide", feat)
     pub.flatMap { t -> t.genres.map { it to t } }.groupBy({ it.first }, { it.second })
