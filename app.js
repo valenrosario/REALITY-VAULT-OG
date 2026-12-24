@@ -5129,7 +5129,7 @@ function refreshListButtons(){
     if (lh){ // se actualiza en el lugar para que la animación se vea
       const on = S.myList.has(b.dataset.mylist), was = b.classList.contains('on');
       b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
-      const txt = on ? 'Quitar de Mi lista' : 'Agregar a Mi lista'; b.setAttribute('aria-label', txt); b.title = txt;
+      const txt = on ? 'Quitar de Mi lista' : 'Agregar a Mi lista'; b.setAttribute('aria-label', txt); if (b.title) b.title = txt;
       lh.dataset.liked = on; if (on && !was) likeBurst(lh);
       return;
     }
@@ -7561,7 +7561,7 @@ const nMin = m => m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` 
 function nQueda(t){
   const p = S.progress.get(t.id); if (!p) return null; const tg = playTarget(t); if (!tg) return null;
   const s = t.type === 'serie', lp = getPos(t.id, s ? tg.season : null, s ? tg.episode : null); if (!posResumable(lp)) return s && tg.cont ? { pct: 0, txt: nTE(tg.season, tg.episode) } : null;
-  return { pct: nTope(lp.t / lp.d * 100, 3, 100), txt: (s ? nTE(tg.season, tg.episode) + '. ' : '') + nT(`Quedan ${nMin(Math.max(1, Math.round((lp.d - lp.t) / 60)))}`) };
+  const falta = nT(`Quedan ${nMin(Math.max(1, Math.round((lp.d - lp.t) / 60)))}`); return { pct: nTope(lp.t / lp.d * 100, 3, 100), falta, txt: (s ? nTE(tg.season, tg.episode) + '. ' : '') + falta };
 }
 const nOrden = l => [...l.filter(t => !isSoon(t)), ...l.filter(isSoon)];       // primero lo que ya se puede ver
 /** Las filas del inicio como datos. Cada una arranca con títulos que no estén ya al principio de las de arriba. */
@@ -7630,10 +7630,10 @@ function nLogos(root){
 }
 const nPronto = t => { const d = fechaDe(t), h = hoyAr(); return d && d >= h ? (d === h ? 'Se estrena hoy' : `Se estrena el ${fechaLarga(d)}`) : 'Próximamente'; };
 const nRot = tg => { const m = /^(\D+?) T(\d+):E(\d+)$/.exec(tg.label || 'Ver'); return m ? `${nT(m[1])} ${nTE(m[2], m[3])}` : tg.label || 'Ver'; };
+const nVer = (t, tg, cta) => isSoon(t) ? `<span class="n-b quieto">${esc(nPronto(t))}</span>` : tg ? `<a class="n-b" ${watchAttrs(t, tg.season, tg.episode)} href="${esc(watchHref(t, tg.season, tg.episode))}">${N_I.play}<span>${esc((!tg.cont && cta) || nRot(tg))}</span></a>` : '';
 function nBotones(t, ficha, cta){
   const tg = playTarget(t), rs = ficha ? restartTarget(t) : null, on = S.myList.has(t.id);
-  const ver = isSoon(t) ? `<span class="n-b quieto">${esc(nPronto(t))}</span>` : tg ? `<a class="n-b" ${watchAttrs(t, tg.season, tg.episode)} href="${esc(watchHref(t, tg.season, tg.episode))}">${N_I.play}<span>${esc((!tg.cont && cta) || nRot(tg))}</span></a>` : '';
-  return ver + `<button class="n-b s i list-btn ${on ? 'on' : ''}" data-mylist="${esc(t.id)}" aria-pressed="${on}" aria-label="${on ? 'Quitar de Mi lista' : 'Agregar a Mi lista'}" title="${on ? 'Quitar de Mi lista' : 'Agregar a Mi lista'}">${ICON_LIST_HEART(on)}<em>Mi lista</em></button>`
+  return nVer(t, tg, cta) + `<button class="n-b s i list-btn ${on ? 'on' : ''}" data-mylist="${esc(t.id)}" aria-pressed="${on}" aria-label="${on ? 'Quitar de Mi lista' : 'Agregar a Mi lista'}" title="${on ? 'Quitar de Mi lista' : 'Agregar a Mi lista'}">${ICON_LIST_HEART(on)}<em>Mi lista</em></button>`
     + (ficha ? (rs ? `<a class="n-b s i" data-restart ${watchAttrs(t, rs.season, rs.episode)} href="${esc(watchHref(t, rs.season, rs.episode))}" aria-label="Desde el principio" title="Desde el principio">${N_I.otra}<em>De cero</em></a>` : '')
       + (safeUrl(t.trailer) ? `<button class="n-b s" data-trailer="${esc(t.id)}">${N_I.trailer}<span>Tráiler</span></button>` : '')
       + (tg && !isSoon(t) && S.wpOn ? `<button class="n-b s" data-wp-new="${esc(t.id)}">${WPI.users}<span>Ver con amigos</span></button>` : '')
@@ -7705,7 +7705,7 @@ function nFoco(url){
 S.nTab = '';
 function nEpisodios(t, ss){
   const s = ss[S.tpSeason] || ss[0]; if (!s) return '';
-  return `${ss.length > 1 ? `<div class="nf-ts" role="tablist" aria-label="Temporadas">${ss.map((x, i) => `<button role="tab" data-nf-s="${i}" aria-selected="${i === S.tpSeason}">Temporada ${esc(x.number)}</button>`).join('')}</div>` : ''}
+  return `${ss.length > 1 && !nCompu() ? `<div class="nf-ts" role="tablist" aria-label="Temporadas">${ss.map((x, i) => `<button role="tab" data-nf-s="${i}" aria-selected="${i === S.tpSeason}">Temporada ${esc(x.number)}</button>`).join('')}</div>` : ''}
     <div class="nf-eps">${s.episodes.map(e => { const pr = itemSoon(t, s, e), u = pr ? '' : safeUrl(e.url), tag = u ? 'a' : 'div', ps = getPos(t.id, s.number, e.number), va = posResumable(ps), visto = (S.progress.get(t.id)?.watched || []).includes(epKey(s.number, e.number)) && !va;
       return `<${tag} class="nf-ep" ${u ? `${watchAttrs(t, s.number, e.number)} href="${esc(watchHref(t, s.number, e.number))}"` : ''}><span class="nf-et">${e.thumb ? `<img class="n-im" src="${esc(e.thumb)}" alt="" loading="lazy" decoding="async">` : `<img class="n-im tenue" src="${esc(nFoto(t))}" alt="" loading="lazy">`}${u ? `<i class="nf-pl">${N_I.play}</i>` : ''}${va ? nBarra({ pct: ps.t / ps.d * 100 }) : ''}</span>
         <b>${esc(e.number)}. ${esc(e.title || 'Episodio ' + e.number)}</b><small>${esc([pr ? 'Próximamente' : e.duration, va ? `quedan ${nMin(Math.max(1, Math.round((ps.d - ps.t) / 60)))}` : visto ? 'visto' : ''].filter(Boolean).join(', '))}</small>${e.description ? `<p>${esc(e.description)}</p>` : ''}</${tag}>`; }).join('')}</div>`;
@@ -7724,26 +7724,47 @@ function nSecciones(t){
   const se = t.type === 'serie', ss = se ? sortedSeasons(t) : [], ex = se ? ss.flatMap(s => extrasOf(s).map(x => ({ x, n: s.number }))) : extrasOf({ extras: t.extras }).map(x => ({ x, n: 0 })), su = nSugeridos(t), re = (t.cast || []).some(c => c.name) || t.director;
   return [ss.length && ['ep', 'Episodios', () => nEpisodios(t, ss)], ex.length && ['ex', 'Extras', () => nExtras(t, ex)], su.length && ['su', 'Sugeridos', () => `<div class="nf-afs">${su.map(nAfiche).join('')}</div>`], re && ['re', 'Reparto', () => nReparto(t)]].filter(Boolean);
 }
+/** En la compu queda un solo botón. Lo demás son dibujos que no se mueven, y el nombre del señalado sale siempre al final de la fila. */
+function nIconos(t){
+  const tg = playTarget(t), rs = restartTarget(t), on = S.myList.has(t.id), ic = (tag, at, d, n) => `<${tag} class="nf-i" ${at}>${d}<em>${n}</em></${tag}>`;
+  return `<div class="nf-is"><button class="nf-i${on ? ' on' : ''}" data-mylist="${esc(t.id)}" aria-pressed="${on}" aria-label="${on ? 'Quitar de Mi lista' : 'Agregar a Mi lista'}">${ICON_LIST_HEART(on)}<em>Mi lista</em></button>`
+    + (rs ? ic('a', `data-restart ${watchAttrs(t, rs.season, rs.episode)} href="${esc(watchHref(t, rs.season, rs.episode))}"`, N_I.otra, 'Desde el principio') : '')
+    + (safeUrl(t.trailer) ? ic('button', `data-trailer="${esc(t.id)}"`, N_I.trailer, 'Tráiler') : '')
+    + (tg && !isSoon(t) && S.wpOn ? ic('button', `data-wp-new="${esc(t.id)}"`, WPI.users, 'Ver con amigos') : '') + '</div>';
+}
+/** Las temporadas, en la misma línea que las pestañas: la elegida lleva la palabra y las demás son solo el número. */
+const nTemporadas = ss => ss.length < 2 ? '' : `<div class="nf-ns${ss.length > 10 ? ' mu' : ''}${S.nTab === 'ep' ? '' : ' no'}" role="tablist" aria-label="Temporadas">${ss.map((x, i) => `<button role="tab" data-nf-s="${i}" aria-selected="${i === S.tpSeason}" aria-label="Temporada ${esc(x.number)}"><span><b>Temporada</b></span>${esc(x.number)}</button>`).join('')}</div>`;
+/** Si son tantas que no entran, la fila se corre hasta la elegida y se esfuma del lado donde hay más. */
+function nNumeros(f, como = 'instant'){
+  const n = f.querySelector('.nf-ns'), x = n?.querySelector('[aria-selected="true"]'); if (!x) return;
+  n.onscroll = () => { n.style.setProperty('--i', Math.min(40, n.scrollLeft) + 'px'); n.style.setProperty('--d', Math.min(40, n.scrollWidth - n.clientWidth - n.scrollLeft) + 'px'); };
+  n.scrollTo({ left: x.offsetLeft - (n.clientWidth - x.offsetWidth) / 2, behavior: como }); n.onscroll();
+}
 function renderFichaN(id){
   const t = byId(id); if (!t || (t.status === 'borrador' && !S.owner)) return `<div class="lock"><h1>No encontramos este título</h1><p>Puede que lo hayan quitado del catálogo.</p><a class="btn btn-line" href="/">Volver al inicio</a></div>`;
   if (S.nPara !== t.id){ S.nPara = t.id; S.nTab = ''; const tg = playTarget(t); S.tpSeason = Math.max(0, sortedSeasons(t).findIndex(s => tg && +s.number === +tg.season)); }
   if (!(S.tpSeason < (t.seasons || []).length)) S.tpSeason = 0;
-  const sec = nSecciones(t); if (!sec.some(x => x[0] === S.nTab)) S.nTab = sec[0]?.[0] || ''; const q = nQueda(t);
-  return `<div class="nf n-raiz" data-nf="${esc(t.id)}"><div class="n-fondo" aria-hidden="true"></div>
+  const sec = nSecciones(t); if (!sec.some(x => x[0] === S.nTab)) S.nTab = sec[0]?.[0] || ''; const q = nQueda(t), c = nCompu();
+  const pes = `<nav class="nf-tabs" role="tablist">${sec.map(x => `<button role="tab" data-nf-t="${x[0]}" aria-selected="${x[0] === S.nTab}">${x[1]}</button>`).join('')}</nav>`;
+  return `<div class="nf n-raiz${c ? ' nf-c' : ''}" data-nf="${esc(t.id)}"><div class="n-fondo" aria-hidden="true"></div>
     <section class="nf-arr"><div class="nf-copia">${nTitulo(t)}<p class="n-datos">${esc(nDatos(t))}${nBadges(t)}</p>${t.description || t.tagline ? `<p class="n-desc">${esc(t.description || t.tagline)}</p>` : ''}
-      <div class="n-bs">${nBotones(t, true)}</div>${q && q.pct ? `<div class="nf-va">${nBarra(q)}<span>${esc(q.txt)}</span></div>` : ''}</div></section>
-    ${sec.length ? `<nav class="nf-tabs" role="tablist">${sec.map(x => `<button role="tab" data-nf-t="${x[0]}" aria-selected="${x[0] === S.nTab}">${x[1]}</button>`).join('')}</nav><section class="nf-sec">${sec.find(x => x[0] === S.nTab)[2]()}</section>` : ''}</div>`;
+      <div class="n-bs">${c ? nVer(t, playTarget(t)) + nIconos(t) : nBotones(t, true)}</div>${q && q.pct ? `<div class="nf-va">${nBarra(q)}<span>${esc(c ? q.falta : q.txt)}</span></div>` : ''}</div></section>
+    ${sec.length ? `${c ? `<div class="nf-barra">${pes}${t.type === 'serie' ? nTemporadas(sortedSeasons(t)) : ''}</div>` : pes}<section class="nf-sec">${sec.find(x => x[0] === S.nTab)[2]()}</section>` : ''}</div>`;
 }
 /** En el celular la foto se recorta angosta: la deja centrada en lo importante. */
 function nCorte(caja, p){ const v = caja.clientWidth / caja.clientHeight / 1.7778; caja.parentElement.style.setProperty('--fo', `${(nTope((p - v / 2) / (1 - v), 0, 1) * 100).toFixed(1)}%`); }
 function nFichaArranca(){
   const f = app.querySelector('.nf:not(.nv-p)'); if (!f) return; const caja = f.querySelector('.n-fondo'), t = byId(f.dataset.nf), foto = f.dataset.foto || (!nCompu() && t.backdropMobile) || nFoto(t);
   if (!nCompu()) Promise.resolve(foto === t?.backdropMobile ? .5 : t ? nPunto(t) : nFoco(foto)).then(p => { nCorte(caja, p); });
-  nFondo(caja, foto, t ? [nFoto(t), t.poster] : []);
+  nFondo(caja, foto, t ? [nFoto(t), t.poster] : []); nNumeros(f);
 }
+let nSalto = false;
 document.addEventListener('click', e => {
   const b = e.target.closest?.('[data-nf-t],[data-nf-s]'); if (!b) return; const f = b.closest('.nf'), t = byId(f.dataset.nf); if (b.dataset.nfT) S.nTab = b.dataset.nfT; else S.tpSeason = +b.dataset.nfS;
-  f.querySelectorAll('[data-nf-t]').forEach(x => x.setAttribute('aria-selected', x.dataset.nfT === S.nTab)); const s = f.querySelector('.nf-sec'); s.innerHTML = nSecciones(t).find(x => x[0] === S.nTab)[2](); s.classList.remove('entra'); void s.offsetWidth; s.classList.add('entra');
+  f.querySelectorAll('[data-nf-t]').forEach(x => x.setAttribute('aria-selected', x.dataset.nfT === S.nTab)); const s = f.querySelector('.nf-sec'); s.innerHTML = nSecciones(t).find(x => x[0] === S.nTab)[2](); s.classList.remove('entra');
+  const ba = f.querySelector('.nf-barra'), d = f.getBoundingClientRect().top + s.offsetTop - (ba ? ba.getBoundingClientRect().bottom : 0); s.classList.add('entra'); if (!ba) return;
+  ba.querySelector('.nf-ns')?.classList.toggle('no', S.nTab !== 'ep'); ba.querySelectorAll('[data-nf-s]').forEach((x, i) => x.setAttribute('aria-selected', i === S.tpSeason)); setTimeout(() => nNumeros(f, 'smooth'), 430);
+  if (d < -1){ nSalto = true; scrollBy({ top: d, behavior: 'instant' }); }   // la barra queda a la vista al bajar: si se cambia desde ahí, lo nuevo se muestra desde el principio
 });
 /* ---------- filas y tarjetas ---------- */
 /** Afiche que al pasar el mouse se abre a lo ancho: la foto, el logo y los datos. */
@@ -8103,7 +8124,7 @@ function nFocos2(){
 }
 
 /* la barra se va al bajar y vuelve al subir */
-(function barraN(){ let y0 = 0; addEventListener('scroll', () => { const y = scrollY, d = y - y0; if (Math.abs(d) < 6) return; document.body.classList.toggle('n-baja', d > 0 && y > 90); document.body.classList.toggle('n-lejos', y > 90); y0 = y; const ab = document.querySelector('.n-abajo'); if (ab) setTimeout(() => nVidrio(ab), 520); }, { passive: true }); })();
+(function barraN(){ let y0 = 0; addEventListener('scroll', () => { const y = scrollY, d = y - y0; if (nSalto){ nSalto = false; y0 = y; return; } if (Math.abs(d) < 6) return; document.body.classList.toggle('n-baja', d > 0 && y > 90); document.body.classList.toggle('n-lejos', y > 90); y0 = y; const ab = document.querySelector('.n-abajo'); if (ab) setTimeout(() => nVidrio(ab), 520); }, { passive: true }); })();
 /* antes y después de dibujar cada página */
 new MutationObserver(() => { if (S.route === 'admin'){ banFijas(); nFocos2(); } }).observe(app, { childList: true, subtree: true });
 let nEra = null, nAnt = innerWidth;
@@ -8114,7 +8135,7 @@ function nArranca(){
   nAbajo(); nVidrios(); escArranca(); nFichaArranca(); nLogos(app); banMonta(); gvFondo();
   const c = app.querySelector('.np-g'), x = c?.querySelector('[aria-selected="true"]'); if (x) c.scrollLeft = x.offsetLeft - (c.clientWidth - x.offsetWidth) / 2;
 }
-addEventListener('resize', () => { clearTimeout(ESC.rz); ESC.rz = setTimeout(() => { if (innerWidth === nAnt || S.route === 'admin') return; nAnt = innerWidth; if (nCompu() !== nEra && !S.playerOpen) return render(); app.querySelectorAll('.n-logo.ok').forEach(i => { i.dataset.nl = i.src; }); nLogos(app); escArranca(); nVidrios(); }, 180); });
+addEventListener('resize', () => { clearTimeout(ESC.rz); ESC.rz = setTimeout(() => { if (innerWidth === nAnt || S.route === 'admin') return; nAnt = innerWidth; if (nCompu() !== nEra && !S.playerOpen) return render(); app.querySelectorAll('.n-logo.ok').forEach(i => { i.dataset.nl = i.src; }); nLogos(app); escArranca(); nNumeros(app); nVidrios(); }, 180); });
 /* <<< web nueva <<< */
 function render(){
   nPrevia(); queueMicrotask(deepLinks);

@@ -126,6 +126,36 @@ body.nv.r-title{background:#000}
 .nf-tabs button[aria-selected="true"]{color:#fff}
 .nf-tabs button[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:12px;height:3px;border-radius:3px;background:#fff}
 .nf-sec{padding:14px var(--lado) 0}
+/* en la compu: los demás botones son dibujos y el nombre del señalado sale al final; las temporadas van en la línea de las pestañas */
+/* la foto se termina de fundir justo arriba de esa línea, en cualquier tamaño de ventana */
+.nf-c{--alto:min(calc(100vh - 118px),900px)}
+.nf-c .n-f img{clip-path:inset(0 0 calc(100% - var(--alto)))}
+.nf-c .n-f::after{height:calc(min(var(--fw)*.5625,var(--alto)) + 2px)}
+.nf-is{position:relative;display:flex;align-items:center;margin-left:4px}
+.nf-i{--c:clamp(50px,3.05vw,68px);--s:clamp(24px,1.46vw,32px);width:calc(var(--c) + 4px);height:var(--c);padding:0 2px;border:0;border-radius:50%;display:grid;place-items:center;background:none;background-clip:content-box;color:#fff;text-decoration:none;cursor:pointer;transition:background-color .18s}
+.nf-i:hover{background-color:rgba(255,255,255,.17)}
+.nf-i svg,.nf-i .lh{width:var(--s);height:var(--s)}
+.nf-i>svg,.nf-i>.lh{transition:scale .18s var(--sua)}
+.nf-i:active>svg,.nf-i:active>.lh{scale:.86}
+.nf-i em{position:absolute;left:calc(100% + 10px);top:50%;translate:0 -50%;font:600 clamp(17px,1.05vw,23px)/1 var(--sans);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .1s}
+.nf-i:hover em,.nf-i:focus-visible em{opacity:1;transition-duration:.2s}
+.nf-is:hover .nf-i:not(:hover) em{opacity:0}
+.nf-barra{position:sticky;top:0;z-index:20;display:flex;justify-content:space-between;gap:34px;padding:0 var(--lado);background:linear-gradient(var(--tinte) 78%,transparent);transition:top .45s var(--sua)}
+.nv:not(.n-baja) .nf-barra{top:76px}
+.nf-barra .nf-tabs{position:static;flex:none;padding:0;background:none}
+.nf-barra+.nf-sec{padding-top:18px;overflow-anchor:none}
+.nf-ns{--p:15px;position:relative;display:flex;min-width:0;margin-right:calc(var(--p)*-1);overflow-x:auto;scrollbar-width:none;--m:linear-gradient(90deg,transparent,#000 var(--i,0px),#000 calc(100% - var(--d,0px)),transparent);-webkit-mask-image:var(--m);mask-image:var(--m);transition:opacity .2s,visibility .2s}
+.nf-ns::-webkit-scrollbar{display:none}
+.nf-ns.mu{--p:10px}
+.nf-ns.no{opacity:0;visibility:hidden}
+.nf-ns button{flex:none;display:inline-flex;align-items:center;height:66px;padding:0 var(--p);border:0;background:none;color:rgba(255,255,255,.56);font:600 19px/1 var(--sans);cursor:pointer;transition:color .2s}
+.nf-ns button:hover,.nf-ns [aria-selected="true"]{color:#fff}
+.nf-ns button:focus-visible{outline-offset:-12px}
+.nf-ns span{display:inline-grid;grid-template-columns:0fr;transition:grid-template-columns .4s var(--sua)}
+.nf-ns b{min-width:0;overflow:hidden;white-space:nowrap;font-weight:600;opacity:0;transition:opacity .22s}
+.nf-ns b::after{content:"";display:inline-block;width:.3em}
+.nf-ns [aria-selected="true"] span{grid-template-columns:1fr}
+.nf-ns [aria-selected="true"] b{opacity:1}
 .nf-sec.entra{animation:nEntra .34s var(--sua)}
 @keyframes nEntra{from{opacity:0;translate:0 8px}}
 .nf-ts{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 calc(var(--lado) * -1) 26px;padding:0 var(--lado)}
