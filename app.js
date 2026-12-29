@@ -1000,7 +1000,7 @@ function renderAdmin(){
     ['pedidos','Pedidos', prCount() || ''],
     ['stats','Estadísticas', null],
     ['sitio','Sitio', null],
-  ];
+  ].filter(x => !S.editor || x[0] === 'catalogo');
   if (!admClassic()) return renderAdminApple(tab, sections);
   return `<div class="admin admin-light">
     <div class="adm-top">
@@ -1013,6 +1013,8 @@ function renderAdmin(){
 }
 const admSec = t => ['banners','filas','colecciones'].includes(t) ? 'inicio' : t === 'etiquetas' ? 'catalogo' : t;
 function admPanelHtml(tab){
+  if (S.editor) tab = S.adminTab = 'catalogo';
+  if (tab === 'sitio') setTimeout(equipoCargar);
   if (['banners','filas','colecciones'].includes(tab)) return iniNav() + (tab === 'banners' ? renderBanners() : tab === 'filas' ? renderFrowsAdmin() : renderCollsAdmin());
   return tab==='resumen' ? renderResumen() : tab==='inicio' ? renderInicioAdmin() : tab==='pedidos' ? renderPedidos() : tab==='catalogo' ? (S.editing && !S.quick ? renderEditor() : renderCatalog()) : tab==='banners' ? renderBanners() : tab==='sitio' ? renderSite() : tab==='filas' ? renderFrowsAdmin() : tab==='canales' ? renderLiveAdmin() : tab==='stats' ? renderStats() : tab==='colecciones' ? renderCollsAdmin() : renderTaxonomy();
 }
@@ -2978,7 +2980,7 @@ function lvMainBug(ch, lib){
 /** Canales que ya existían: los que usan un screen bug propio y todavía no tienen su logo ni su miniatura los reciben solos al entrar a Canales. */
 let lvFixing = false;
 async function lvFixLogos(){
-  if (lvFixing || !S.owner || !S.live || !S.loaded.t || S.live.updatedAt == null) return;
+  if (lvFixing || !S.owner || S.editor || !S.live || !S.loaded.t || S.live.updatedAt == null) return;
   const todo = (S.live.channels || []).map(c => [c, c.lk === undefined && lvMainBug(c, S.live.bugs)]).filter(x => x[1]); if (!todo.length) return;
   lvFixing = true; toast(`Poniéndole el logo y la miniatura a ${todo.length} ${todo.length > 1 ? 'canales' : 'canal'}…`);
   const got = []; let bad = 0;
@@ -4495,6 +4497,7 @@ app.addEventListener('click', async e => {
   if (d.logout !== undefined){ await doLogout(); return; }
   if (d.admStyle){ try { localStorage.setItem('rv.admin.style', d.admStyle); } catch(_){} render(); return; }
   if (!S.owner) return;
+  if (S.editor && ((d.tab && d.tab !== 'catalogo') || d.del || d.bdel || d.seasonX !== undefined || d.epX || d.bulk === 'bor' || d.backupDl !== undefined || d.backupUp !== undefined)){ toast('Tu usuario no tiene permiso para eso', true); return; }
   if (d.backupDl !== undefined){ downloadBackup(); return; }
   if (d.backupUp !== undefined){ importBackup(); return; }
   if (d.tab){ if (S.dirty && S.editing){ toast('Guardá o cancelá los cambios primero', true); return; } if (S.lvEd?.dirty && d.tab !== 'canales'){ toast('Guardá o descartá los cambios del canal primero', true); return; } if (d.tab !== 'canales') S.lvEd = null; S.adminTab = d.tab; S.editing=null; render(); animatePanel(); return; }
@@ -8294,6 +8297,10 @@ async function checkOwner(){
   if (!session){ S.owner = false; relocalize(); return; }
   const { data, error } = await S.sb.rpc('is_admin');
   S.owner = !error && data === true;
+  // usuario del equipo: entra al panel, pero solo al catálogo (los límites los hace cumplir la base)
+  S.editor = false;
+  if (!S.owner){ const r = await S.sb.rpc('is_editor'); S.editor = !r.error && r.data === true; if (S.editor){ S.owner = true; S.adminTab = 'catalogo'; } }
+  document.body.classList.toggle('rv-editor', S.editor);
   relocalize();
 }
 (async () => {
@@ -8362,3 +8369,41 @@ async function checkOwner(){
   render();
 })();
 })();
+
+/* ---------- usuarios del equipo (Admin → Sitio) ---------- */
+async function equipoCargar(){
+  const panel = document.getElementById('panel'); if (!panel || !S.owner || S.editor || S.adminTab !== 'sitio') return;
+  let box = document.getElementById('equipo');
+  if (!box){
+    box = document.createElement('div'); box.id = 'equipo'; box.style.cssText = 'margin-top:40px;max-width:520px';
+    box.innerHTML = `<h3>Usuarios del equipo</h3><p>Pueden crear y editar contenido. No pueden borrar ni cambiar banners o el diseño.</p>
+      <label class="field">Mail <input class="input" type="email" id="eq-mail" autocomplete="off"></label>
+      <label class="field">Contraseña <input class="input" type="password" id="eq-pass" autocomplete="new-password"></label>
+      <button class="btn btn-primary" id="eq-add">Crear usuario</button><div id="eq-list" style="margin-top:20px"></div>`;
+    panel.appendChild(box);
+    box.querySelector('#eq-add').onclick = equipoCrear;
+  }
+  const { data, error } = await S.sb.rpc('rv_editor_lista');
+  const list = box.querySelector('#eq-list');
+  if (error){ list.textContent = 'Falta correr supabase/14-equipo.sql en Supabase.'; return; }
+  list.innerHTML = (data || []).map(u => `<div style="display:flex;gap:12px;align-items:center;justify-content:space-between;padding:8px 0"><span>${esc(u.email)}</span><button class="btn btn-line btn-sm" data-eq="${esc(u.user_id)}">Quitar acceso</button></div>`).join('');
+  list.querySelectorAll('[data-eq]').forEach(b => b.onclick = async () => {
+    b.disabled = true; const { error } = await S.sb.rpc('rv_editor_quitar', { p_id: b.dataset.eq });
+    if (error) toast('No se pudo quitar el acceso', true); equipoCargar();
+  });
+}
+async function equipoCrear(){
+  const email = document.getElementById('eq-mail').value.trim(), password = document.getElementById('eq-pass').value, btn = document.getElementById('eq-add');
+  if (!email || password.length < 8){ toast('Poné un mail y una contraseña de 8 caracteres o más', true); return; }
+  btn.disabled = true;
+  // cliente aparte: crear la cuenta no tiene que cerrar tu sesión
+  const cfg = window.RV_CONFIG, alta = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'rv-alta' } });
+  const r = await alta.auth.signUp({ email, password });
+  const existia = !!r.error && /already/i.test(r.error.message);
+  const e = r.error && !existia ? r.error : (await S.sb.rpc('rv_editor_add', { p_email: email })).error;
+  btn.disabled = false;
+  if (e){ toast('No se pudo crear: ' + e.message, true); return; }
+  document.getElementById('eq-mail').value = document.getElementById('eq-pass').value = '';
+  toast(existia ? 'Ese mail ya tenía cuenta: le di acceso, con la contraseña que ya usaba' : 'Usuario creado');
+  equipoCargar();
+}

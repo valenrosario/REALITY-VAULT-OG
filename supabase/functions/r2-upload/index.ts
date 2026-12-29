@@ -25,7 +25,8 @@ Deno.serve(async (req) => {
       global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
       auth: { persistSession: false },
     });
-    const { data: ok } = await sb.rpc("is_admin");
+    let { data: ok } = await sb.rpc("is_admin");
+    if (ok !== true) ok = (await sb.rpc("is_editor")).data; // usuarios del equipo: también suben
     if (ok !== true) return json({ error: "solo el administrador puede subir" }, 403);
 
     const body = await req.json();

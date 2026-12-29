@@ -6,7 +6,10 @@ const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJ
 async function isAdmin(auth){
   if (!/^Bearer\s+\S+/.test(auth || '')) return false;
   const r = await fetch(SB_URL + '/rest/v1/rpc/is_admin', { method: 'POST', headers: { apikey: SB_KEY, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
-  return r.ok && (await r.text()).trim() === 'true';
+  if (r.ok && (await r.text()).trim() === 'true') return true;
+  // usuarios del equipo: también traducen lo que cargan
+  const e = await fetch(SB_URL + '/rest/v1/rpc/is_editor', { method: 'POST', headers: { apikey: SB_KEY, Authorization: auth, 'Content-Type': 'application/json' }, body: '{}' });
+  return e.ok && (await e.text()).trim() === 'true';
 }
 async function gtx(lines){
   const body = new URLSearchParams({ q: lines.join('\n') });
