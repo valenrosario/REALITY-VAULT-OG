@@ -3772,7 +3772,7 @@ function renderSite(){
       <p class="hint">Pueden crear y editar series/películas y subir contenido. No pueden borrar ni cambiar los enlaces de video que ya están en Cloudflare.</p>
       <label class="field">Mail <input class="input" type="email" id="eq-mail" autocomplete="off"></label>
       <label class="field">Contraseña <input class="input" type="password" id="eq-pass" autocomplete="new-password"></label>
-      <button class="btn btn-primary" id="eq-add">Crear usuario</button>
+      <button class="btn btn-primary" id="eq-add" data-eq-crear>Crear usuario</button>
       <div id="eq-list" style="margin-top:20px"></div>
     </div>`;
 }
@@ -8410,3 +8410,41 @@ async function equipoCrear(){
 }
 
 
+
+
+// Crear usuario del equipo (siempre enganchado)
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-eq-crear]');
+  if (!b || !S.owner || S.editor) return;
+  e.preventDefault();
+  const emailEl = document.getElementById('eq-mail');
+  const passEl = document.getElementById('eq-pass');
+  if (!emailEl || !passEl) { toast('No se encontraron los campos', true); return; }
+  const email = emailEl.value.trim();
+  const password = passEl.value;
+  if (!email || password.length < 8) { toast('Poné un mail y una contraseña de 8 caracteres o más', true); return; }
+  b.disabled = true;
+  b.textContent = 'Creando…';
+  try {
+    const cfg = window.RV_CONFIG;
+    if (!cfg || !window.supabase) throw new Error('Falta la configuración de Supabase');
+    const alta = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'rv-alta' } });
+    const r = await alta.auth.signUp({ email, password });
+    const existia = !!r.error && /already/i.test(r.error.message || '');
+    let err = r.error && !existia ? r.error : null;
+    if (!err) {
+      const rpc = await S.sb.rpc('rv_editor_add', { p_email: email });
+      err = rpc.error;
+    }
+    if (err) throw err;
+    emailEl.value = passEl.value = '';
+    toast(existia ? 'Ese mail ya tenía cuenta: le di acceso, con la contraseña que ya usaba' : 'Usuario creado');
+    if (typeof equipoCargar === 'function') equipoCargar();
+  } catch (err) {
+    console.error(err);
+    toast('No se pudo crear: ' + (err.message || String(err)), true);
+  } finally {
+    b.disabled = false;
+    b.textContent = 'Crear usuario';
+  }
+});
