@@ -3767,6 +3767,13 @@ function renderSite(){
       <div class="toolbar"><button class="btn btn-line" data-backup-dl>Descargar respaldo</button><button class="btn btn-line" data-backup-up>Importar respaldo</button></div>
       <span class="hint">Importar agrega o reemplaza títulos, banners y la configuración del sitio con los del archivo. Las imágenes incluidas dentro del archivo se suben solas.</span>
       <span class="hint" id="importStatus"></span>
+    </div>
+    <div class="fs" id="equipo"><h3>Usuarios del equipo</h3>
+      <p class="hint">Pueden crear y editar series/películas y subir contenido. No pueden borrar ni cambiar los enlaces de video que ya están en Cloudflare.</p>
+      <label class="field">Mail <input class="input" type="email" id="eq-mail" autocomplete="off"></label>
+      <label class="field">Contraseña <input class="input" type="password" id="eq-pass" autocomplete="new-password"></label>
+      <button class="btn btn-primary" id="eq-add">Crear usuario</button>
+      <div id="eq-list" style="margin-top:20px"></div>
     </div>`;
 }
 function renderTaxonomy(){
@@ -8374,15 +8381,9 @@ async function checkOwner(){
 async function equipoCargar(){
   const panel = document.getElementById('panel'); if (!panel || !S.owner || S.editor || S.adminTab !== 'sitio') return;
   let box = document.getElementById('equipo');
-  if (!box){
-    box = document.createElement('div'); box.id = 'equipo'; box.style.cssText = 'margin-top:40px;max-width:520px';
-    box.innerHTML = `<h3>Usuarios del equipo</h3><p>Pueden crear y editar contenido. No pueden borrar ni cambiar banners o el diseño.</p>
-      <label class="field">Mail <input class="input" type="email" id="eq-mail" autocomplete="off"></label>
-      <label class="field">Contraseña <input class="input" type="password" id="eq-pass" autocomplete="new-password"></label>
-      <button class="btn btn-primary" id="eq-add">Crear usuario</button><div id="eq-list" style="margin-top:20px"></div>`;
-    panel.appendChild(box);
-    box.querySelector('#eq-add').onclick = equipoCrear;
-  }
+  if (!box) return;
+  const addBtn = box.querySelector('#eq-add');
+  if (addBtn && !addBtn.onclick) addBtn.onclick = equipoCrear;
   const { data, error } = await S.sb.rpc('rv_editor_lista');
   const list = box.querySelector('#eq-list');
   if (error){ list.textContent = 'Falta correr supabase/14-equipo.sql en Supabase.'; return; }
@@ -8407,4 +8408,5 @@ async function equipoCrear(){
   toast(existia ? 'Ese mail ya tenía cuenta: le di acceso, con la contraseña que ya usaba' : 'Usuario creado');
   equipoCargar();
 }
+
 
